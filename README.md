@@ -2,6 +2,15 @@
 
 Self-hosted Japanese immersion logger (local SQLite, optional Sheets / Tadoku queue / YouTube extension).
 
+**Experimental Fushi activity preview:** authenticated offline aggregate upload at
+`/fushi-preview`; no saved imports or cross-source reconciliation.
+See [Fushi preview scope, safety limits, and usage](docs/fushi-preview.md).
+
+**Optional shared Fushi/Mokuro manga tracking:** a pinned NAS poller synchronizes
+bookmarks and creates pending page claims through one shared ledger. Historical
+status is baselined, not backfilled; video/audio remain excluded. See
+[configuration and limitations](docs/FUSHI.md).
+
 > Vibe-coded personal project, shared as-is — no support SLA. Fork if you need it to evolve. Back up your data.
 
 ---

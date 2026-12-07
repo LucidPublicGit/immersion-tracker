@@ -716,6 +716,18 @@ def poll_mokuro(
             pass
         return result
 
+    # Mapped volumes have exactly one owner: the combined Fushi/Mokuro poller.
+    # Exclude even during outages; falling back would re-credit mirrored pages.
+    if get_settings().yaml_config.fushi.enabled:
+        from app.ingest.fushi import load_mapping
+
+        try:
+            managed = load_mapping(get_settings().yaml_config.fushi)
+            volumes = {key: rec for key, rec in volumes.items() if key not in managed}
+        except Exception:
+            result.ok = False
+            result.message = "Fushi mapping unavailable; refusing unsafe manga fallback"
+            return result
     result = ingest_volumes(db, volumes, dry_run=dry_run)
     try:
         _save_poll_meta(db, result)

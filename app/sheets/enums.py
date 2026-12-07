@@ -62,6 +62,7 @@ SOURCES = [
     "mpv",
     "asbplayer",
     "mokuro",
+    "fushi",
     "sheet",
     "other",
 ]

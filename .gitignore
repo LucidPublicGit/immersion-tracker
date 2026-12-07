@@ -12,6 +12,8 @@ env/
 # Local secrets & runtime config (never commit)
 .env
 config/settings.yaml
+config/fushi-token.txt
+*.fushiaggregate
 
 # Local data, credentials, databases, exports (never commit)
 data/**

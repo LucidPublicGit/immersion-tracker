@@ -121,7 +121,7 @@ def create_log(
     unit_key = (unit or "").strip().lower().replace(" ", "_")
     src = (source or "").strip().lower()
     # Mokuro is comic pages (0.2). Other manga stays pages; tadoku.app maps comic_pages → page + manga tag.
-    if src == "mokuro":
+    if src in {"mokuro", "fushi"}:
         unit = "comic_pages"
     else:
         if unit_key in ("comic_pages", "comic_page"):

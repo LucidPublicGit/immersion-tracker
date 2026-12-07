@@ -70,6 +70,90 @@ def test_auth_required_even_when_ui_auth_disabled(sync):
     assert client.get(prefix.replace(prefix.split('/')[-1],'wrong')+"/state").status_code == 404
 
 
+def heartbeat(sync, **overrides):
+    client, prefix, _, _ = sync
+    body = {"id": "a" * 32, "name": "test-pc", "lines": 1, "pending": 0,
+            "cursor": 0, "latest_id": "existing", "success": True, "error": None}
+    return client.post(prefix + "/heartbeat", json={**body, **overrides})
+
+
+def test_delivery_monitor_checks_actual_arrival_and_recovers(sync, monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(gsm_sync.time, "time", lambda: now)
+    assert heartbeat(sync, latest_id="missing").json()["latest_delivered"] is False
+    device = gsm_sync.device_status()["devices"][0]
+    assert device["status"] == "catching_up"
+    assert device["last_success"] is None
+    monkeypatch.setattr(gsm_sync.time, "time", lambda: now + 300)
+    heartbeat(sync, latest_id="missing")
+    monkeypatch.setattr(gsm_sync.time, "time", lambda: now + 601)
+    assert heartbeat(sync, latest_id="missing").status_code == 200
+    assert gsm_sync.device_status()["devices"][0]["status"] == "needs_attention"
+    _, _, cipher, _ = sync
+    exchange(sync, [event(cipher, record("missing"))])
+    assert heartbeat(sync, latest_id="missing", cursor=1).json()["latest_delivered"] is True
+    device = gsm_sync.device_status()["devices"][0]
+    assert device["status"] == "up_to_date"
+    assert device["last_success"] == now + 601
+    assert not device["alert"]
+
+
+def test_delivery_monitor_stale_worker_queue_lag_and_legacy_devices(sync, monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(gsm_sync.time, "time", lambda: now)
+    client, prefix, cipher, _ = sync
+    client.post(prefix + "/device", json={"id": "b"*32, "name": "legacy", "platform": "Windows", "lines": 1})
+    exchange(sync, [event(cipher, record())])
+    assert heartbeat(sync, pending=5).status_code == 200
+    d = next(d for d in gsm_sync.device_status()["devices"] if d["monitored"])
+    assert d["pending"] == 5 and d["incoming"] == 1
+    monkeypatch.setattr(gsm_sync.time, "time", lambda: now + 601)
+    status = gsm_sync.device_status()
+    assert status["healthy"]
+    assert next(d for d in status["devices"] if d["monitored"])["status"] == "offline"
+    assert not next(d for d in status["devices"] if d["monitored"])["alert"]
+    assert next(d for d in status["devices"] if not d["monitored"])["status"] == "not_monitored"
+    assert heartbeat(sync, pending=5).status_code == 200
+    assert next(d for d in gsm_sync.device_status()["devices"] if d["monitored"])["status"] == "catching_up"
+    assert gsm_sync.device_status()["healthy"]
+    # Continued heartbeats while the queue remains stuck still raise an alert.
+    # Keep contacts fresh throughout the new ten-minute delivery window.
+    monkeypatch.setattr(gsm_sync.time, "time", lambda: now + 900)
+    heartbeat(sync, pending=5)
+    monkeypatch.setattr(gsm_sync.time, "time", lambda: now + 1202)
+    heartbeat(sync, pending=5)
+    assert next(d for d in gsm_sync.device_status()["devices"] if d["monitored"])["status"] == "needs_attention"
+    assert heartbeat(sync, pending=0, cursor=1).status_code == 200
+    assert gsm_sync.device_status()["healthy"]
+
+
+def test_delivery_report_validation_and_auth(sync):
+    client, prefix, _, _ = sync
+    assert client.post(prefix + "/heartbeat", json={}, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert heartbeat(sync, pending=-1).status_code == 400
+    assert heartbeat(sync, cursor=True).status_code == 400
+    assert heartbeat(sync, error="secret-containing-error").status_code == 400
+    assert heartbeat(sync).status_code == 200
+    assert "isolated-test-token" not in json.dumps(gsm_sync.device_status())
+
+
+def test_incoming_replay_alerts_on_stall_not_continued_progress(sync, monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(gsm_sync.time, "time", lambda: now)
+    _, _, cipher, _ = sync
+    exchange(sync, [event(cipher, record("one")), event(cipher, record("two"))])
+    heartbeat(sync, success=False)
+    monkeypatch.setattr(gsm_sync.time, "time", lambda: now + 601)
+    heartbeat(sync, cursor=1, success=False)
+    assert gsm_sync.device_status()["devices"][0]["status"] == "catching_up"
+    assert gsm_sync.device_status()["healthy"]
+    monkeypatch.setattr(gsm_sync.time, "time", lambda: now + 900)
+    heartbeat(sync, cursor=1, success=False)
+    monkeypatch.setattr(gsm_sync.time, "time", lambda: now + 1202)
+    heartbeat(sync, cursor=1, success=False)
+    assert gsm_sync.device_status()["devices"][0]["status"] == "needs_attention"
+
+
 def test_repeat_event_no_double_count_no_sequence_gap(sync):
     _,_,cipher,path = sync
     first = event(cipher,record())

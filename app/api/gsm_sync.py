@@ -113,6 +113,9 @@ def _connect() -> sqlite3.Connection:
             PRIMARY KEY(id,part));
         CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY, name TEXT,
             platform TEXT, lines INTEGER, paired_at REAL);
+        CREATE TABLE IF NOT EXISTS device_delivery(id TEXT PRIMARY KEY,
+            report TEXT NOT NULL, contacted REAL NOT NULL, succeeded REAL,
+            pending_since REAL);
     """)
     for key, value in (("generation", uuid.uuid4().hex), ("floor", "0"), ("head", "0")):
         con.execute("INSERT OR IGNORE INTO meta VALUES (?,?)", (key, value))
@@ -393,9 +396,75 @@ async def register_device(room: str, request: Request):
     return {"ok":True,"device":name}
 
 
+@router.post("/sync/v2/{room}/heartbeat")
+async def device_heartbeat(room: str, request: Request):
+    _auth(request, room)
+    body = await _body(request)
+    identity = body.get("id")
+    if (not isinstance(identity, str) or not re.fullmatch(r"[a-f0-9]{32}", identity)
+            or not isinstance(body.get("name"), str) or not 1 <= len(body["name"]) <= 100
+            or any(type(body.get(k)) is not int or body[k] < 0
+                   for k in ("lines", "pending", "cursor"))
+            or not isinstance(body.get("latest_id"), str) or len(body["latest_id"]) > 512
+            or type(body.get("success")) is not bool
+            or body.get("error") not in (None, "sync_failed", "gsm_starting", "settings_disabled")):
+        raise HTTPException(400, "Invalid delivery report")
+    report = {k: body[k] for k in ("name", "lines", "pending", "cursor", "latest_id", "success", "error")}
+    with _lock, _connect() as con:
+        now = time.time()
+        old = con.execute("SELECT report,contacted,succeeded,pending_since FROM device_delivery WHERE id=?", (identity,)).fetchone()
+        delivered = _delivered(report["latest_id"])
+        behind = report["cursor"] < int(_meta(con, "head"))
+        waiting = bool(report["pending"] or behind or not delivered or report["error"])
+        pending_since = ((old["pending_since"] if old else None) or now) if waiting else None
+        # Time powered off is not time spent failing delivery. Give returning
+        # devices a fresh delivery window instead of immediately alarming.
+        if waiting and old and now - old["contacted"] > 600:
+            pending_since = now
+        # Healthy incoming replay may take a long time. Alert on a stalled replay,
+        # while still timing undelivered local activity and queued uploads.
+        if (waiting and not report["pending"] and delivered and not report["error"]
+                and old and report["cursor"] > json.loads(old["report"])["cursor"]):
+            pending_since = now
+        succeeded = now if report["success"] and not waiting else old["succeeded"] if old else None
+        con.execute("INSERT OR REPLACE INTO device_delivery VALUES(?,?,?,?,?)",
+                    (identity, json.dumps(report), now, succeeded, pending_since))
+    return {"ok": True, "latest_delivered": delivered}
+
+
+def _delivered(identity):
+    if not identity:
+        return True
+    path = Path(os.environ.get("GSM_SHARED_DB", "/app/data/gsm-shared/gsm.db"))
+    with sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=10) as con:
+        return con.execute("SELECT 1 FROM game_lines WHERE id=?", (identity,)).fetchone() is not None
+
+
 def device_status():
     enabled=bool(os.environ.get("GSM_SYNC_TOKEN") and os.environ.get("GSM_SYNC_KEY"))
     if not enabled:return {"enabled":False,"devices":[]}
     with _lock,_connect() as con:
-        return {"enabled":True,"devices":[dict(row) for row in con.execute(
-            "SELECT name,platform,lines,paired_at FROM devices ORDER BY name")]}
+        devices = {row["id"]: {**dict(row), "monitored": False, "status": "not_monitored"}
+                   for row in con.execute("SELECT * FROM devices ORDER BY name")}
+        now, head = time.time(), int(_meta(con, "head"))
+        for row in con.execute("SELECT * FROM device_delivery"):
+            report = json.loads(row["report"])
+            stale = now - row["contacted"] > 600
+            delivered = _delivered(report["latest_id"])
+            lag = max(0, head - report["cursor"])
+            waiting = bool(report["pending"] or lag or not delivered or report["error"])
+            overdue = waiting and row["pending_since"] is not None and now - row["pending_since"] > 600
+            status = "offline" if stale else "needs_attention" if overdue else "catching_up" if waiting else "up_to_date"
+            devices[row["id"]] = {**devices.get(row["id"], {}),
+                "name": report["name"], "lines": report["lines"], "monitored": True,
+                "status": status, "last_contact": row["contacted"],
+                "last_success": row["succeeded"], "pending": report["pending"],
+                "incoming": lag, "latest_delivered": delivered,
+                "error": report["error"], "alert": not stale and overdue}
+        return {"enabled": True, "devices": sorted(devices.values(), key=lambda d: d["name"]),
+                "healthy": not any(d.get("alert") for d in devices.values())}
+
+
+@router.get("/gsm/sync-health")
+def delivery_health():
+    return device_status()

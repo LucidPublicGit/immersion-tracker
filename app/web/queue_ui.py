@@ -1522,6 +1522,32 @@ function gsmToggleSelectAll(ev){
   else _gsmDeselected=new Set((_gsmLastEntries||[]).map(e=>String(e.game_key)));
   gsmSyncSelectionUI();
 }
+let _gsmSyncTimer=null;
+function gsmRenderConnection(st){
+    const syncDevices=(st.device_sync?.devices||[]);
+    const syncWarning=syncDevices.some(d=>d.monitored && ['catching_up','needs_attention'].includes(d.status));
+    const syncDetails=syncDevices.map(d=>{
+      if(!d.monitored) return `${escapeHtml(d.name)}: paired · monitoring not installed`;
+      if(d.status==='offline') return `${escapeHtml(d.name)}: Offline · sync resumes when available`+
+        ` · last contact: ${escapeHtml(new Date(d.last_contact*1000).toLocaleString())}`;
+      const labels={up_to_date:'Up to date',catching_up:'Catching up',offline:'Worker offline',needs_attention:'Delivery delayed'};
+      const success=d.last_success ? new Date(d.last_success*1000).toLocaleString() : 'not yet confirmed';
+      return `${escapeHtml(d.name)}: <strong>${escapeHtml(labels[d.status]||d.status)}</strong>`+
+        ` · ${Number(d.pending||0).toLocaleString()} queued · ${Number(d.incoming||0).toLocaleString()} incoming`+
+        ` · last successful sync: ${escapeHtml(success)}`+
+        (d.latest_delivered===false ? ' · newest activity has not arrived' : '');
+    }).join('<br>');
+    gsmSetBanner(
+      st.device_sync && st.device_sync.enabled
+        ? `Shared GSM history · ${syncDevices.length} paired device(s)`+(syncDetails?`<br>${syncDetails}`:'')
+        : st.cursor_sync_pending
+        ? 'Connected · counter reset locally (GSM file sync pending)'
+        : (st.writable_cursor
+          ? 'Connected to GameSentenceMiner'
+          : 'Connected · GSM file is locked for write (counter still resets in this app)'),
+      syncWarning ? 'warn' : 'ok'
+    );
+}
 async function loadGsmPanel(opts){
   if(!document.getElementById('gsm-fold')) return;
   const fromUser=!!(opts&&opts.fromUser);
@@ -1558,16 +1584,7 @@ async function loadGsmPanel(opts){
       if(fromUser) gsmSetMsg(st.message||'GSM not connected.','bad');
       return;
     }
-    gsmSetBanner(
-      st.device_sync && st.device_sync.enabled
-        ? `Shared GSM history · ${(st.device_sync.devices||[]).length} paired device(s)`
-        : st.cursor_sync_pending
-        ? 'Connected · counter reset locally (GSM file sync pending)'
-        : (st.writable_cursor
-          ? 'Connected to GameSentenceMiner'
-          : 'Connected · GSM file is locked for write (counter still resets in this app)'),
-      'ok'
-    );
+    gsmRenderConnection(st);
     if(sub) sub.textContent=gsmModeSubLabel(st.prefs);
     gsmShowReadyUI(true);
     // Keep Refresh disabled until the full user-triggered load finishes
@@ -1872,6 +1889,15 @@ function bindGsmPanel(){
   document.getElementById('gsm-pref-collapse-blocks')?.addEventListener('change', gsmOnCountingToggle);
   document.getElementById('gsm-pref-require-jp')?.addEventListener('change', gsmOnCountingToggle);
   loadGsmPanel();
+  if(!_gsmSyncTimer) _gsmSyncTimer=setInterval(async()=>{
+    if(document.hidden || !document.getElementById('gsm-fold')) return;
+    try{
+      const response=await fetch('/api/gsm/status',{cache:'no-store'});
+      if(!response.ok) throw new Error('status unavailable');
+      const st=await response.json();
+      if(st.enabled && st.ok) gsmRenderConnection(st);
+    }catch(e){gsmSetBanner('Could not refresh device sync status.','warn');}
+  },30000);
 }
 
 /* ── Audiobookshelf panel (rolling minutes) ─────────────────────────────── */

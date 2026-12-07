@@ -841,7 +841,11 @@ def infer_content_type(
         return "study"
     ct = (content_type or "other").strip().lower()
     sk = (series_key or "").strip().lower()
-    if sk.startswith("vn:") or sk.startswith("gsm:"):
+    if source.strip().lower() == "gsm" or sk.startswith("gsm:"):
+        # GSM captures both games and VNs. Character counts are not evidence
+        # for either medium; preserve the importer's metadata classification.
+        return "visual_novel" if ct == "vn" else ct
+    if sk.startswith("vn:"):
         return "visual_novel"
     if sk.startswith("yt:"):
         return "youtube"

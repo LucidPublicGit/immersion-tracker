@@ -19,7 +19,8 @@ COPY config/settings.example.yaml ./config/settings.example.yaml
 COPY scripts ./scripts
 COPY docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh \
-    && mkdir -p /app/data /app/data/tadoku_export \
+    && mkdir -p /app/data /app/data/tadoku_export /var/lib/immersion-fushi-access \
+    && chmod 700 /var/lib/immersion-fushi-access \
     && cp /app/config/settings.example.yaml /app/config/settings.yaml
 
 EXPOSE 8000

@@ -154,6 +154,19 @@ class HoshiConfig(BaseModel):
     tadoku_default: str = ""
 
 
+class FushiConfig(BaseModel):
+    enabled: bool = False
+    url: str = ""
+    certificate_sha256: str = ""
+    token_file: str = ""
+    mapping_file: str = ""
+    poll_seconds: int = 300
+    sync_to_fushi: bool = True
+    sync_to_mokuro: bool = False
+    volume_data_file_id: str = ""
+    positions_file_id: str = ""
+
+
 class MokuroConfig(BaseModel):
     """Mokuro Reader Google Drive progress → manga page logs (Tadoku pending)."""
 
@@ -452,6 +465,7 @@ class AppYamlConfig(BaseModel):
     jellyfin: JellyfinConfig = Field(default_factory=JellyfinConfig)
     hoshi: HoshiConfig = Field(default_factory=HoshiConfig)
     mokuro: MokuroConfig = Field(default_factory=MokuroConfig)
+    fushi: FushiConfig = Field(default_factory=FushiConfig)
     gsm: GsmConfig = Field(default_factory=GsmConfig)
     audiobookshelf: AudiobookshelfConfig = Field(default_factory=AudiobookshelfConfig)
     steam: SteamConfig = Field(default_factory=SteamConfig)

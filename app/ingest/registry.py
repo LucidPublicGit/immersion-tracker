@@ -48,6 +48,10 @@ class IntegrationSpec:
 # Poll-based integrations (webhook-only sources like youtube/plex/asbplayer stay out)
 POLL_INTEGRATIONS: list[IntegrationSpec] = [
     IntegrationSpec(
+        name="fushi", config_attr="fushi", poll_path="app.ingest.fushi:poll_fushi",
+        default_poll_seconds=300, job_id="fushi_poll",
+    ),
+    IntegrationSpec(
         name="steam",
         config_attr="steam",
         poll_path="app.ingest.steam:poll_steam",

@@ -166,6 +166,83 @@ def test_status_and_preview(gsm_db):
     assert preview_d["duplicates_excluded"] == 1
 
 
+@pytest.mark.parametrize("game_type,vndb_id,expected", [
+    ("Game", "v123", "game"),
+    ("Video_Game", "", "game"),
+    ("JRPG", "", "game"),
+    ("Visual Novel", "", "visual_novel"),
+    ("", "v123", "visual_novel"),
+    ("Adventure", "v123", "visual_novel"),
+    ("Adventure", "", "other"),
+    ("", "https://example.invalid", "other"),
+    ("Steam", "", "other"),
+])
+def test_gsm_type_evidence(game_type, vndb_id, expected):
+    from app.ingest.gsm import _content_type_for_game
+
+    assert _content_type_for_game(game_type, "other", vndb_id=vndb_id) == expected
+
+
+def test_gsm_game_stays_game_through_queue_and_tadoku_tag(gsm_db):
+    con = sqlite3.connect(gsm_db)
+    con.execute("UPDATE games SET type='Game', title_original='Final Fantasy Resonance'")
+    con.commit()
+    con.close()
+    db = _db()
+    try:
+        assert build_preview(db=db)["entries"][0]["content_type"] == "game"
+        result = queue_from_preview(db, deduplicate=True, submit=False)
+        log = db.get(LogEntry, result["created"][0]["id"])
+        assert log.content_type == "game"
+        assert log.tags == "game"
+        from app.tadoku.client import TadokuClient
+        assert TadokuClient(dry_run=True)._tags_for(log) == ["game"]
+    finally:
+        db.close()
+
+
+def test_gsm_missing_type_uses_vndb_metadata(gsm_db):
+    con = sqlite3.connect(gsm_db)
+    con.execute("ALTER TABLE games ADD COLUMN vndb_id TEXT")
+    con.execute("UPDATE games SET type='', vndb_id='v123'")
+    con.commit()
+    con.close()
+    get_settings().yaml_config.gsm.content_type = "other"
+    assert build_preview()["entries"][0]["content_type"] == "visual_novel"
+
+
+def test_relay_without_game_metadata_uses_saved_game_and_legacy_catalog_key(gsm_db):
+    from app.db.models import CatalogItem
+    con = sqlite3.connect(gsm_db)
+    con.execute("DELETE FROM games")
+    con.execute("UPDATE game_lines SET game_id='', game_name='FINAL FANTASY RESONANCE'")
+    con.commit()
+    con.close()
+    db = _db()
+    try:
+        legacy_key = "vn:scene:final fantasy resonance"
+        # This suite shares its SQLite fixture across tests; remove the work
+        # created by the earlier direct-metadata regression before simulating
+        # the production relay's single, saved legacy catalog identity.
+        db.query(CatalogItem).filter(
+            CatalogItem.display_title.ilike("Final Fantasy Resonance")
+        ).delete(synchronize_session=False)
+        db.add(CatalogItem(series_key=legacy_key, display_title="Final Fantasy Resonance",
+                           content_type="game", aliases="FF Resonance"))
+        db.commit()
+        assert build_preview(db=db)["entries"][0]["content_type"] == "game"
+        result = queue_from_preview(db, deduplicate=True, submit=False)
+        log = db.get(LogEntry, result["created"][0]["id"])
+        assert log.content_type == "game"
+        assert log.tags == "game"
+        assert log.series_key == legacy_key
+        from app.tadoku.client import TadokuClient
+        assert TadokuClient(dry_run=True)._tags_for(log) == ["game"]
+        assert db.query(CatalogItem).filter(CatalogItem.series_key == legacy_key).count() == 1
+    finally:
+        db.close()
+
+
 def test_line_has_japanese():
     assert line_has_japanese("ダルによれば、数日前に")
     assert not line_has_japanese("https://github.com/herdr")

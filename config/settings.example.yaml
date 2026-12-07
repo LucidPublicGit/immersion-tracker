@@ -172,6 +172,18 @@ hoshi:
 # Drive folder `mokuro-reader` / volume-data.json (same Google auth as Hoshi).
 # Share that folder with the Sheets SA, or use OAuth Drive scope.
 # First poll baselines current pages. Tadoku stays pending (approve in Queue).
+fushi:
+  enabled: false
+  url: ""                              # HTTPS Interconnect WebUI/admin endpoint
+  certificate_sha256: ""               # exact certificate pin, checked before auth
+  token_file: /app/config/fushi-token.txt
+  mapping_file: /app/config/fushi-mapping.json
+  poll_seconds: 300
+  sync_to_fushi: true
+  sync_to_mokuro: false                 # requires write permission on both files
+  volume_data_file_id: ""
+  positions_file_id: ""
+
 mokuro:
   enabled: false
   root_folder_name: "mokuro-reader"

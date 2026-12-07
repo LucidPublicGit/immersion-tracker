@@ -2,6 +2,7 @@ name: immersion-tracker
 services:
   immersion-tracker:
     environment:
+      FUSHI_ACCESS_DIR: /var/lib/immersion-fushi-access
       FORWARDED_ALLOW_IPS: "127.0.0.1,172.18.0.1,172.30.50.2"
       # Reach NAS HTTP APIs through the existing userspace Tailscale node.
       # Keep native host/local services on their existing direct paths.
@@ -12,6 +13,9 @@ services:
     ports: !override
       - "127.0.0.1:8000:8000"
     volumes:
+      - type: volume
+        source: fushi-access
+        target: /var/lib/immersion-fushi-access
       - type: bind
         source: ${GSM_DATA_DIR}
         target: /gsm
@@ -46,6 +50,8 @@ services:
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
+volumes:
+  fushi-access:
 networks:
   apps:
     name: mini-services

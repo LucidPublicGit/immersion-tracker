@@ -362,3 +362,15 @@ def test_normalize_library_fixup(client):
         or "italki" in (i.get("series_key") or "")
         for i in items
     )
+
+def test_gsm_identity_preserves_medium_instead_of_assuming_vn():
+    from app.media.work_identity import infer_content_type
+
+    for medium in ("game", "visual_novel", "other"):
+        assert infer_content_type(
+            "Final Fantasy Resonance", medium, source="gsm", series_key="gsm:123",
+            unit="characters", activity="reading",
+        ) == medium
+    assert infer_content_type("A VN", "vn", series_key="gsm:456") == "visual_novel"
+    assert infer_content_type("FF Resonance", "game", source="gsm",
+                              series_key="vn:scene:final fantasy resonance") == "game"

@@ -12,6 +12,9 @@ from fastapi.staticfiles import StaticFiles
 from app import __version__
 from app.api.deps import UiBasicAuthMiddleware
 from app.api.integrations import router as integrations_router
+from app.api.fushi_preview import router as fushi_preview_router
+from app.api.fushi_staging import router as fushi_staging_router
+from app.api.fushi_reconciliation import router as fushi_reconciliation_router
 from app.api.gsm_sync import router as gsm_sync_router
 from app.api.gsm_games import router as gsm_games_router
 from app.api.routes import router
@@ -88,6 +91,9 @@ app.add_middleware(UiBasicAuthMiddleware)
 
 app.include_router(router, prefix="/api")
 app.include_router(integrations_router, prefix="/api")
+app.include_router(fushi_preview_router)
+app.include_router(fushi_staging_router)
+app.include_router(fushi_reconciliation_router)
 app.include_router(gsm_sync_router, prefix="/api")
 app.include_router(gsm_games_router, prefix="/api")
 

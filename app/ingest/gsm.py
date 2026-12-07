@@ -33,7 +33,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.db.models import LogEntry, TadokuStatus, utcnow
+from app.db.models import CatalogItem, LogEntry, TadokuStatus, utcnow
+from app.media.catalog_resolve import catalog_match_names, normalize_title
 from app.ingest.service import DuplicateLogError, create_log
 from app.sheets.state import get_state, set_state
 
@@ -1069,17 +1070,48 @@ def _game_key(game_id: Optional[str], game_name: Optional[str]) -> str:
     return f"scene:{game_name or 'Unknown Game'}"
 
 
-def _content_type_for_game(game_type: str, default_ct: str) -> str:
-    gt = (game_type or "").strip().lower()
+def _gsm_catalog_matches(db: Optional[Session]) -> dict[str, CatalogItem]:
+    """Exact saved names/aliases only; ambiguous identities stay unresolved.
+
+    The encrypted GSM relay syncs lines, not games metadata. A previously
+    classified catalog work supplies the missing medium without guessing from
+    the capture tool, genre, or an obsolete vn: key.
+    """
+    if db is None:
+        return {}
+    matches: dict[str, CatalogItem] = {}
+    ambiguous: set[str] = set()
+    for item in db.query(CatalogItem).all():
+        if item.content_type not in ("game", "visual_novel", "vn"):
+            continue
+        for name in catalog_match_names(item):
+            name = normalize_title(name)
+            if not name or name in ambiguous:
+                continue
+            previous = matches.get(name)
+            if previous and previous.series_key != item.series_key:
+                matches.pop(name)
+                ambiguous.add(name)
+            else:
+                matches[name] = item
+    return matches
+
+
+def _content_type_for_game(game_type: str, default_ct: str, *, vndb_id: str = "") -> str:
+    """Explicit GSM type wins; VNDB is a fallback, never Steam/platform alone."""
+    gt = re.sub(r"[\s_-]+", " ", (game_type or "").strip().casefold())
     if "visual" in gt and "novel" in gt:
         return "visual_novel"
-    if gt in ("vn", "visual_novel", "visual novel"):
+    if gt in ("vn", "visual novel", "visualnovel", "novel", "ビジュアルノベル"):
         return "visual_novel"
-    if "novel" in gt:
-        return "visual_novel"
-    if gt in ("game", "pc game", "console"):
+    if gt in ("game", "video game", "videogame", "pc game", "console",
+              "console game", "rpg", "jrpg", "role playing game", "action",
+              "action rpg", "strategy", "puzzle",
+              "platformer", "ゲーム"):
         return "game"
-    return default_ct
+    if re.fullmatch(r"v\d+", str(vndb_id or "").strip(), re.I):
+        return "visual_novel"
+    return "visual_novel" if default_ct == "vn" else default_ct
 
 
 def _dedupe_ids(
@@ -1215,6 +1247,7 @@ def build_preview(
     cutoff = float(upper_bound if upper_bound is not None else time.time())
     min_chars = int(prefs["min_submit_characters"])
     idle_m = float(prefs["auto_submit_idle_minutes"])
+    catalog_matches = _gsm_catalog_matches(db)
 
     with _connect_ro(path) as con:
         gsm_cursor = _read_cursor(con)
@@ -1266,7 +1299,7 @@ def build_preview(
 
         games: dict[str, sqlite3.Row] = {}
         for grow in con.execute(
-            f'SELECT id, title_original, type FROM "{TABLE_GAMES}"'
+            f'SELECT * FROM "{TABLE_GAMES}"'
         ).fetchall():
             games[str(grow["id"])] = grow
 
@@ -1354,7 +1387,12 @@ def build_preview(
                     game_name=name or "Unknown Game",
                     characters=0,
                     lines=0,
-                    content_type=_content_type_for_game(gtype, default_ct),
+                    content_type=_content_type_for_game(
+                        gtype, catalog_matches[normalize_title(name)].content_type
+                        if normalize_title(name) in catalog_matches else default_ct,
+                        vndb_id=str(gmeta["vndb_id"] or "")
+                        if gmeta and "vndb_id" in gmeta.keys() else "",
+                    ),
                     game_type=gtype,
                     latest_created_at=created_at,
                 )
@@ -1843,6 +1881,7 @@ def queue_from_preview(
     created: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
     source_refs: list[str] = []
+    catalog_matches = _gsm_catalog_matches(db)
 
     for ent in entries:
         game_key = ent["game_key"]
@@ -1851,6 +1890,7 @@ def queue_from_preview(
         if chars <= 0:
             continue
         ct = ent.get("content_type") or "visual_novel"
+        catalog = catalog_matches.get(normalize_title(title))
         ref = _source_ref(game_key, float(preview["upper_bound"]))
         source_refs.append(ref)
         try:
@@ -1862,7 +1902,8 @@ def queue_from_preview(
                 amount=float(chars),
                 unit="characters",
                 activity="reading",
-                series_key=_series_key(game_key),
+                series_key=catalog.series_key if catalog and catalog.content_type == ct
+                else _series_key(game_key),
                 source_ref=ref,
                 language="ja",
                 notes=(
@@ -1981,6 +2022,7 @@ def _preview_with_cursor(
     require_jp = bool(require_japanese)
     max_line_chars = int(prefs.get("max_line_characters") or 0)
     default_ct = (getattr(cfg, "content_type", None) or "visual_novel").strip() or "visual_novel"
+    catalog_matches = _gsm_catalog_matches(db)
     with _connect_ro(path) as con:
         rows = con.execute(
             f"""
@@ -1992,7 +2034,7 @@ def _preview_with_cursor(
         ).fetchall()
         games: dict[str, sqlite3.Row] = {}
         for grow in con.execute(
-            f'SELECT id, title_original, type FROM "{TABLE_GAMES}"'
+            f'SELECT * FROM "{TABLE_GAMES}"'
         ).fetchall():
             games[str(grow["id"])] = grow
         game_cursors = _get_game_cursors(db)
@@ -2076,7 +2118,12 @@ def _preview_with_cursor(
                     game_name=name or "Unknown Game",
                     characters=0,
                     lines=0,
-                    content_type=_content_type_for_game(gtype, default_ct),
+                    content_type=_content_type_for_game(
+                        gtype, catalog_matches[normalize_title(name)].content_type
+                        if normalize_title(name) in catalog_matches else default_ct,
+                        vndb_id=str(gmeta["vndb_id"] or "")
+                        if gmeta and "vndb_id" in gmeta.keys() else "",
+                    ),
                     game_type=gtype,
                     latest_created_at=created_at,
                 )

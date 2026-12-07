@@ -6,6 +6,7 @@ from typing import Optional
 
 from sqlalchemy import (
     Boolean,
+    BigInteger,
     DateTime,
     Float,
     Index,
@@ -247,3 +248,38 @@ class TitleIdentity(Base):
     provider_id: Mapped[str] = mapped_column(String(128))
     provider_url: Mapped[str] = mapped_column(String(512))
     confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# Isolated Fushi observation ledger. No relationship to formal logs or exports.
+class FushiStageState(Base):
+    __tablename__ = "fushi_stage_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)  # singleton, id=1
+    revision: Mapped[int] = mapped_column(Integer, default=0)
+    baseline_confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    legacy_reading_present: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class FushiStageSegment(Base):
+    __tablename__ = "fushi_stage_segments"
+
+    uid: Mapped[str] = mapped_column(String(1024), primary_key=True)
+    # JSON contains ONLY validated, recognized segment fields, never the snapshot.
+    facts_json: Mapped[str] = mapped_column(Text)
+    baseline: Mapped[bool] = mapped_column(Boolean, default=False)
+    first_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    facts_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    first_source: Mapped[str] = mapped_column(String(32))
+    facts_source: Mapped[str] = mapped_column(String(32))
+
+
+class FushiStageTombstone(Base):
+    __tablename__ = "fushi_stage_tombstones"
+
+    profile_name: Mapped[str] = mapped_column(String(1024), primary_key=True)
+    media_kind: Mapped[str] = mapped_column(String(1024), primary_key=True)
+    media_key: Mapped[str] = mapped_column(String(1024), primary_key=True)
+    # Millisecond safe-JSON integers require 64 bits, not SQL INTEGER on all DBs.
+    deleted_at: Mapped[int] = mapped_column(BigInteger)
+    facts_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    facts_source: Mapped[str] = mapped_column(String(32))
