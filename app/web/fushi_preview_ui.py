@@ -9,7 +9,7 @@ def fushi_preview_page():
 body{font:17px system-ui;margin:0 auto;padding:20px;max-width:900px;line-height:1.5}
 label{display:block;margin-top:20px}input,textarea,button{font:inherit;max-width:100%;box-sizing:border-box}
 input,button{min-height:48px}textarea{width:100%;min-height:130px}button{margin:20px 0;padding:10px 24px}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:16px}a{color:#1458a0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#141a26;padding:16px;color:#eef2f7;border:1px solid #232d40;border-radius:8px}a{color:#38bdf8}
 </style></head><body><a href="/">Tracker home</a>
 <h1>Fushi activity preview</h1>
 <p><strong>Preview only — nothing is saved or submitted.</strong> G1 activity inspection / G2 explicit identity linking.

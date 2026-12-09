@@ -209,10 +209,10 @@ table.logs-table td input.cell-se { max-width: 3.2rem; font-family: var(--mono);
   background: var(--panel-2);
   border-radius: 2px;
 }
-.badge-status.pending { background: var(--amber-bg); border-color: #d4b86a; color: var(--amber); }
-.badge-status.ready { background: var(--blue-bg); border-color: #8aadc8; color: var(--blue); }
-.badge-status.pushed { background: var(--green-bg); border-color: #8fbf95; color: var(--green); }
-.badge-status.failed { background: var(--red-bg); border-color: #d4a09a; color: var(--red); }
+.badge-status.pending { background: var(--amber-bg); border-color: rgba(251, 191, 36, 0.35); color: var(--amber); }
+.badge-status.ready { background: var(--blue-bg); border-color: rgba(56, 189, 248, 0.35); color: var(--blue); }
+.badge-status.pushed { background: var(--green-bg); border-color: rgba(52, 211, 153, 0.35); color: var(--green); }
+.badge-status.failed { background: var(--red-bg); border-color: rgba(251, 113, 133, 0.35); color: var(--red); }
 .badge-status.skipped, .badge-status.n\\/a { opacity: 0.75; }
 .logs-create {
   margin-top: 1rem;

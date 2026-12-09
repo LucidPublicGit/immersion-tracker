@@ -72,6 +72,74 @@ def health():
     return {"status": "ok", "service": "immersion-tracker"}
 
 
+def _clean_cover_queries(title: str) -> list[str]:
+    """Strip release tags/brackets and split bilingual titles for cover lookup."""
+    import re
+
+    raw = (title or "").strip()
+    if not raw:
+        return []
+    # Strip (...) / [...] / （...） / 【...】 release tags
+    cleaned = re.sub(r"[\(\[（【][^\)\]）】]*[\)\]）】]", " ", raw)
+    cleaned = re.sub(r"[\s　]+", " ", cleaned).strip(" -·:/")
+    queries: list[str] = []
+    if cleaned and cleaned.lower() != raw.lower():
+        queries.append(cleaned)
+    # If bilingual (ASCII + CJK), try the CJK part and the ASCII part separately
+    cjk_parts = re.findall(r"[぀-ヿ㐀-鿿][぀-ヿ㐀-鿿　\sー・！？!?:0-9]*", cleaned)
+    for part in cjk_parts:
+        p = part.strip(" 　-·:/")
+        if len(p) >= 2 and p not in queries:
+            queries.append(p)
+    ascii_part = re.sub(r"[぀-ヿ㐀-鿿]+.*$", "", cleaned).strip(" 　-·:/")
+    if len(ascii_part) >= 3 and ascii_part not in queries:
+        queries.append(ascii_part)
+    return queries
+
+
+def _slug_series_key(content_type: str, title: str) -> str:
+    import re
+    slug = re.sub(r"[^a-z0-9぀-ヿ㐀-鿿]+", "-", (title or "").lower()).strip("-")
+    return f"{content_type}:{slug}" if slug else ""
+
+
+def _meta_cover_src(meta) -> Optional[str]:
+    if not meta or meta.source == "none":
+        return None
+    if meta.cover_local_path:
+        return f"/media-cache/{meta.cover_local_path.lstrip('/')}"
+    if meta.cover_url:
+        return meta.cover_url
+    return None
+
+
+def _cover_url_for_entry(db: Optional[Session], entry) -> Optional[str]:
+    """Fast, local-only cover/thumbnail URL for a log entry."""
+    import re
+    from app.media.metadata_cache import get_cached
+
+    if entry.source == "youtube" or entry.content_type == "youtube":
+        vid = (entry.source_ref or "").split(":")[0].strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
+            return f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"
+        return None
+    if db is None:
+        return None
+    keys_to_try: list[str] = []
+    if entry.series_key:
+        keys_to_try.append(entry.series_key.strip())
+    ctype = (entry.content_type or "anime").strip()
+    for q in _clean_cover_queries(entry.title or ""):
+        k = _slug_series_key(ctype, q)
+        if k and k not in keys_to_try:
+            keys_to_try.append(k)
+    for key in keys_to_try:
+        src = _meta_cover_src(get_cached(db, key))
+        if src:
+            return src
+    return None
+
+
 def _log_out(entry) -> LogOut:
     from app.media.title_identity import export_title, mapping_for
 
@@ -93,6 +161,8 @@ def _log_out(entry) -> LogOut:
         data.title_identity = {'title': identity.canonical_title, 'provider': identity.provider,
                                'provider_id': identity.provider_id, 'url': identity.provider_url,
                                'original_title': identity.original_title}
+    from sqlalchemy.orm import object_session
+    data.cover_url = _cover_url_for_entry(object_session(entry), entry)
     return data
 
 
@@ -283,6 +353,53 @@ def get_queue(
             db, status=status, limit=limit, include_pushed=include_pushed
         )
     ]
+
+
+@router.post("/queue/covers")
+def resolve_queue_covers(db: Session = Depends(get_db)):
+    """Lazily fetch & cache covers for pending queue works missing metadata."""
+    from app.media.metadata_cache import SKIP_LOOKUP_TYPES, ensure_metadata, get_cached
+
+    pending = tadoku_queue.list_queue(db, limit=200)
+    covers: dict[str, str] = {}
+    fetched = 0
+    seen: set[str] = set()
+    for e in pending:
+        key = (e.series_key or "").strip()
+        if not key or key in seen:
+            continue
+        if e.source == "youtube" or (e.content_type or "") in SKIP_LOOKUP_TYPES:
+            continue
+        seen.add(key)
+        # First check local cache (including cleaned-title fallback keys)
+        url = _cover_url_for_entry(db, e)
+        if url:
+            covers[key] = url
+            continue
+        existing = get_cached(db, key)
+        clean_queries = _clean_cover_queries(e.title or "")
+        # Skip if already negatively cached and we have no cleaner query to retry
+        if existing is not None and not clean_queries:
+            continue
+        if fetched >= 6:
+            continue
+        try:
+            lookup_title = clean_queries[0] if clean_queries else (e.title or key)
+            meta = ensure_metadata(
+                db,
+                series_key=key,
+                title=lookup_title,
+                content_type=e.content_type or "anime",
+                force=bool(existing is not None and existing.source == "none" and clean_queries),
+                search_queries=clean_queries or None,
+            )
+            fetched += 1
+            src = _meta_cover_src(meta)
+            if src:
+                covers[key] = src
+        except Exception:
+            fetched += 1
+    return {"covers": covers, "fetched": fetched}
 
 
 @router.get("/tadoku/recent", response_model=list[LogOut])

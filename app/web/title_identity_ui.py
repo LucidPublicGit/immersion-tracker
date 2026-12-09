@@ -12,27 +12,46 @@ function cachedTitlePreview(entry){
   const saved=titlePreviewCache.get(titlePreviewKey(entry));
   return saved&&Date.now()-saved.at<300000?saved.data:null;
 }
+function normalizeTitleCmp(s){
+  return String(s||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLowerCase();
+}
+function titleAlreadyMatches(entry,candidate){
+  if(!candidate||!candidate.title)return false;
+  const suggested=normalizeTitleCmp(candidate.title);
+  if(!suggested)return false;
+  const raw=normalizeTitleCmp(entry.title);
+  const current=normalizeTitleCmp(entry.tadoku_title||entry.title);
+  return raw===suggested||current===suggested;
+}
 function paintTitlePreview(entry){
   const data=cachedTitlePreview(entry);if(!data)return;
   const exact=(data.candidates||[]).filter(c=>c.text_match);
-  const text=exact.length===1?`Suggested: ${exact[0].title}`:
-    data.candidates?.length?`${data.candidates.length} provider candidates to review`:'No title suggestion available';
+  const singleExact=exact.length===1?exact[0]:null;
+  const alreadyMatches=Boolean(singleExact&&titleAlreadyMatches(entry,singleExact));
+  const text=alreadyMatches?`✓ Matches ${singleExact.provider_label||'catalog'}`:
+    singleExact?`→ ${singleExact.title}`:
+    data.candidates?.length?`${data.candidates.length} candidates`:'';
   for(const slot of document.querySelectorAll('[data-title-preview-key]')){
     if(slot.dataset.titlePreviewKey===titlePreviewKey(entry)){
       slot.textContent=text;
+      slot.classList.toggle('matched',alreadyMatches);
+      slot.title=alreadyMatches?`Title already matches “${singleExact.title}”.`:'';
       const existing=slot.parentElement.querySelector('[data-title-accept-key]');
       if(existing)existing.remove();
-      if(data.available&&data.token&&exact.length===1){
+      if(data.available&&data.token&&singleExact&&!alreadyMatches){
         const accept=document.createElement('button');
-        accept.type='button';accept.className='primary';accept.textContent='Accept suggestion';
+        accept.type='button';accept.className='primary ti-btn';accept.textContent='Accept';
         accept.dataset.titleAcceptKey=titlePreviewKey(entry);
-        accept.title=`Save “${exact[0].title}” for unsent logs and future imports with this source title. Already sent logs stay unchanged.`;
+        accept.title=`Save “${singleExact.title}” for unsent logs and future imports with this source title. Already sent logs stay unchanged.`;
         accept.disabled=titleAcceptBusy.has(titlePreviewKey(entry));
-        accept.onclick=()=>acceptTitleSuggestion(entry,data,exact[0]);
+        accept.onclick=()=>acceptTitleSuggestion(entry,data,singleExact);
         slot.after(accept);
       }
       const button=slot.parentElement.querySelector('button[onclick]');
-      if(button&&data.candidates?.length)button.textContent=exact.length===1?'Review suggestion':'Review title candidates';
+      if(button){
+        if(alreadyMatches)button.textContent='Link';
+        else if(data.candidates?.length)button.textContent='Review';
+      }
     }
   }
 }
@@ -90,10 +109,10 @@ async function autoSuggestQueueTitles(entries){
 }
 function titleIdentityActionsHtml(entry){
   if(!TITLE_IDENTITY_TYPES.includes(entry.content_type))return '';
-  return `<div class="title-identity-actions" style="display:flex;flex-wrap:wrap;gap:0.35rem;margin-top:0.35rem">
-    ${!entry.title_identity?`<span class="muted" data-title-preview-key="${escapeHtml(titlePreviewKey(entry))}" style="flex-basis:100%"></span>`:''}
-    <button type="button" class="secondary" onclick="identifyTitle(${entry.id})">${entry.title_identity?'Change title mapping':'Identify title'}</button>
-    ${entry.title_identity?`<button type="button" class="secondary" onclick="clearTitleIdentity(${entry.id})">Remove mapping</button>`:''}
+  return `<div class="title-identity-actions">
+    ${!entry.title_identity?`<span class="ti-hint muted" data-title-preview-key="${escapeHtml(titlePreviewKey(entry))}"></span>`:''}
+    <button type="button" class="secondary ti-btn" onclick="identifyTitle(${entry.id})">${entry.title_identity?'Change':'Identify'}</button>
+    ${entry.title_identity?`<button type="button" class="secondary ti-btn" onclick="clearTitleIdentity(${entry.id})">Remove</button>`:''}
   </div>`;
 }
 function refreshTitleIdentityViews(){
@@ -116,7 +135,7 @@ async function identifyTitle(id){
     entry=await er.json();
   }catch(err){alert(err.message);return;}
   if(document.querySelector('dialog[data-title-identification]'))return;
-  if(!settings.web_enabled){alert('Title provider lookup is disabled. Enable title provider lookup in More → Settings. Saved mappings still work.');return;}
+  if(!settings.web_enabled){alert('Title provider lookup is disabled. Enable title provider lookup in Settings. Saved mappings still work.');return;}
   const provider=settings.provider_by_type?.[entry.content_type]==='jiten'?'Jiten':'AniList';
   const dialog=document.createElement('dialog');
   dialog.dataset.titleIdentification='true';
@@ -150,7 +169,7 @@ async function identifyTitle(id){
       status.textContent=data.candidates.length?`${data.candidates.length} candidate(s) for ${lookup}. ${aiMessage}`:
         `No matching ${entry.content_type} work with a Japanese title was found. Try a different title or paste a known ${provider} link or ID.`;
       for(const c of data.candidates){
-        const row=document.createElement('div');row.style.cssText='padding:12px 0;border-bottom:1px solid #888';
+        const row=document.createElement('div');row.style.cssText='padding:12px 0;border-bottom:1px solid var(--line)';
         row.innerHTML=`<strong>${escapeHtml(c.title)}</strong> ${data.suggested_ids.includes(c.provider_id)?' · AI suggestion':''}
           ${c.text_match?`<div>${c.text_match==='native_exact'?'Search exactly matches the Japanese title.':c.text_match==='alias_normalized'?'Search matches a provider alias after spacing and punctuation are normalized.':'Search exactly matches a provider alias.'}</div>`:''}
           ${c.shared_title_prefix?'<p>Another candidate shares this title prefix. Check the full title and publication; shared names or staff do not confirm the same work.</p>':''}

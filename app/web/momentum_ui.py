@@ -70,7 +70,7 @@ MOMENTUM_CSS = """
 .race-actions .btn-refresh,
 .race-actions button.primary {
   appearance: none;
-  border: 1px solid #8f3f14;
+  border: 1px solid rgba(45, 212, 191, 0.45);
   background: var(--accent);
   color: var(--accent-ink);
   font-family: var(--font);
@@ -107,8 +107,9 @@ MOMENTUM_CSS = """
   justify-content: space-between;
   gap: 0.4rem 1rem;
   padding: 0.6rem 0.95rem;
-  background: var(--ink);
-  color: var(--panel);
+  background: var(--panel-2);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
 }
 .race-scoreboard-head h2 {
   margin: 0;
@@ -176,7 +177,7 @@ MOMENTUM_CSS = """
 }
 .sb-bar {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), #d97706);
+  background: linear-gradient(90deg, var(--accent), #38bdf8);
   min-width: 3px;
 }
 .sb-meta {
@@ -432,7 +433,7 @@ table.race-table .col-adv { }
 .race-actions .btn-refresh,
 .race-actions button.primary {
   appearance: none;
-  border: 1px solid #8f3f14;
+  border: 1px solid rgba(45, 212, 191, 0.45);
   background: var(--accent);
   color: var(--accent-ink);
   font-family: var(--font);
@@ -689,7 +690,7 @@ table.race-table .col-adv { }
   position: absolute;
   pointer-events: none;
   z-index: 5;
-  background: var(--ink);
+  background: var(--panel-2);
   color: var(--accent-ink);
   font-size: 0.75rem;
   padding: 0.45rem 0.6rem;
@@ -827,10 +828,10 @@ table.race-table tr.hl td:first-child {
   border-radius: 3px;
   border: 1px solid var(--line);
 }
-.pill.heating { background: var(--green-bg); color: var(--green); border-color: #b5d4b8; }
-.pill.cooling { background: var(--red-bg); color: var(--red); border-color: #e0c0bc; }
+.pill.heating { background: var(--green-bg); color: var(--green); border-color: rgba(52, 211, 153, 0.35); }
+.pill.cooling { background: var(--red-bg); color: var(--red); border-color: rgba(251, 113, 133, 0.35); }
 .pill.steady { background: var(--paper-2); color: var(--muted); }
-.pill.idle { background: var(--amber-bg); color: var(--amber); border-color: #e0d0a0; }
+.pill.idle { background: var(--amber-bg); color: var(--amber); border-color: rgba(251, 191, 36, 0.35); }
 
 .spark {
   display: block;
@@ -1325,7 +1326,7 @@ MOMENTUM_JS = r"""
     ctx.clearRect(0, 0, W, H);
 
     // paper grid
-    ctx.fillStyle = '#fffaf0';
+    ctx.fillStyle = '#141a26';
     ctx.fillRect(0, 0, W, H);
 
     const projDays = Math.floor(resolveProjectDays());
@@ -1337,7 +1338,7 @@ MOMENTUM_JS = r"""
     }).filter(s => s.pts.length);
 
     if (!seriesList.length) {
-      ctx.fillStyle = '#9a9182';
+      ctx.fillStyle = '#72839e';
       ctx.font = '600 14px IBM Plex Sans, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('No series to plot — try showing more runners', W / 2, H / 2);
@@ -1367,7 +1368,7 @@ MOMENTUM_JS = r"""
     ctx.strokeStyle = 'rgba(180,168,140,0.35)';
     ctx.lineWidth = 1;
     ctx.font = '600 10px IBM Plex Mono, monospace';
-    ctx.fillStyle = '#9a9182';
+    ctx.fillStyle = '#72839e';
     ctx.textAlign = 'right';
     for (let g = 0; g <= 5; g++) {
       const v = (maxY / 5) * g;
@@ -1393,7 +1394,7 @@ MOMENTUM_JS = r"""
       ctx.lineTo(x0, pad.t + plotH);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = '#2a5278';
+      ctx.fillStyle = '#2dd4bf';
       ctx.font = '700 10px IBM Plex Sans, system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText('projected →', x0 + 6, pad.t + 12);
@@ -1401,18 +1402,18 @@ MOMENTUM_JS = r"""
 
     // x labels
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#9a9182';
+    ctx.fillStyle = '#72839e';
     ctx.font = '600 10px IBM Plex Mono, monospace';
     const labelEvery = Math.max(1, Math.floor(dates.length / 6));
     dates.forEach((d, i) => {
       if (i % labelEvery !== 0 && i !== dates.length - 1) return;
       const x = xAt(i);
-      ctx.fillStyle = i > histEndIdx ? '#2a5278' : '#9a9182';
+      ctx.fillStyle = i > histEndIdx ? '#2dd4bf' : '#72839e';
       ctx.fillText(d.slice(5), x, H - 12);
     });
 
     // axes
-    ctx.strokeStyle = '#1c1914';
+    ctx.strokeStyle = '#313f59';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([]);
     ctx.beginPath();

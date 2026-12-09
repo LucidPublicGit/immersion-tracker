@@ -36,8 +36,9 @@ PROGRESS_CSS = """
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.14em;
-  background: var(--ink);
-  color: var(--panel);
+  background: var(--panel-2);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
   padding: 0.1rem 0.45rem;
   line-height: 1.3;
 }
@@ -148,7 +149,7 @@ PROGRESS_CSS = """
   font-size: 0.92rem;
   padding: 0.45rem 0.55rem;
   border: 1px solid var(--ink);
-  background: #fff;
+  background: var(--panel-2);
   color: var(--ink);
   border-radius: 2px;
   min-height: 2.25rem;
@@ -168,7 +169,7 @@ PROGRESS_CSS = """
 }
 .prog-toolbar button.primary {
   background: var(--accent);
-  border-color: #8f3f14;
+  border-color: rgba(45, 212, 191, 0.45);
   color: var(--accent-ink);
   padding: 0.48rem 1.1rem;
   letter-spacing: 0.01em;
@@ -193,8 +194,9 @@ PROGRESS_CSS = """
 }
 .mode-toggle button:last-child { border-right: 0; }
 .mode-toggle button.active {
-  background: var(--ink);
-  color: var(--panel);
+  background: var(--panel-2);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
   box-shadow: none;
 }
 .prog-overflow { position: relative; }
@@ -286,8 +288,9 @@ PROGRESS_CSS = """
   border-radius: 2px;
 }
 .page-progress .prog-tab.active .tab-count {
-  background: var(--ink);
-  color: var(--panel);
+  background: var(--panel-2);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
   border-color: var(--ink);
 }
 .status-filters {
@@ -520,7 +523,7 @@ PROGRESS_CSS = """
   line-height: 1.25;
   color: var(--ink);
   border: 1px solid var(--accent);
-  background: #fff;
+  background: var(--panel-2);
   border-radius: 2px;
   padding: 0.15rem 0.3rem;
   margin: 0 0 0.15rem;
@@ -766,7 +769,7 @@ PROGRESS_CSS = """
 .prog-row.selected, .prog-card.selected {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
-  background: #fff6ef;
+  background: rgba(45, 212, 191, 0.08);
   z-index: 1;
 }
 .page-progress.merge-mode .prog-card:not(.selected),
@@ -882,7 +885,7 @@ PROGRESS_CSS = """
 .prog-empty-actions button.primary {
   background: var(--accent);
   color: var(--accent-ink);
-  border: 1px solid #8f3f14;
+  border: 1px solid rgba(45, 212, 191, 0.45);
   font-weight: 700;
   padding: 0.5rem 1rem;
   min-height: 2.25rem;
@@ -971,7 +974,7 @@ PROGRESS_CSS = """
   padding: 0.05rem 0.4rem;
   background: var(--accent);
   color: var(--accent-ink);
-  border: 1px solid #8f3f14;
+  border: 1px solid rgba(45, 212, 191, 0.45);
   font-size: 0.75rem;
 }
 .prog-needs .needs-sub {
@@ -1154,7 +1157,7 @@ PROGRESS_CSS = """
 .needs-form .form-actions button.primary {
   background: var(--accent);
   color: var(--accent-ink);
-  border: 1px solid #8f3f14;
+  border: 1px solid rgba(45, 212, 191, 0.45);
   font-weight: 700;
   padding: 0.45rem 0.85rem;
   min-height: 2.15rem;
@@ -3140,8 +3143,8 @@ def progress_page(
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <meta name="color-scheme" content="light"/>
-  <meta name="theme-color" content="#cfc4ae"/>
+  <meta name="color-scheme" content="dark"/>
+  <meta name="theme-color" content="#0b0e14"/>
   <title>Progress · Immersion Tracker</title>
   <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/favicon-32.png"/>
   <link rel="icon" type="image/png" sizes="16x16" href="/static/brand/favicon-16.png"/>

@@ -79,8 +79,8 @@ def _shell(title: str, body: str, active: str = "", extra_css: str = "") -> str:
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <meta name="color-scheme" content="light"/>
-  <meta name="theme-color" content="#cfc4ae"/>
+  <meta name="color-scheme" content="dark"/>
+  <meta name="theme-color" content="#0b0e14"/>
   <title>{escape(title)}</title>
   <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/favicon-32.png"/>
   <link rel="icon" type="image/png" sizes="16x16" href="/static/brand/favicon-16.png"/>
@@ -909,10 +909,10 @@ const CHART_SERIES_KEY = 'immersion.chart.series';
 const HEAT_OPEN_KEY = 'immersion.heat.open';
 const HEAT_METRIC_KEY = 'immersion.heat.metric';
 const CHART_SERIES = [
-  {{ key: 'hours', label: 'Listening', color: '#2a5278', unit: 'h', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 1}}) + ' h' }},
-  {{ key: 'characters', label: 'Characters', color: '#c45c26', unit: 'chars', fmt: (v) => Math.round(v).toLocaleString() + ' chars' }},
-  {{ key: 'pages', label: 'Pages', color: '#2f6b3a', unit: 'pages', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 1}}) + ' pages' }},
-  {{ key: 'comic_pages', label: 'Comic', color: '#7a3d6a', unit: 'pages', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 1}}) + ' comic' }},
+  {{ key: 'hours', label: 'Listening', color: '#38bdf8', unit: 'h', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 1}}) + ' h' }},
+  {{ key: 'characters', label: 'Characters', color: '#2dd4bf', unit: 'chars', fmt: (v) => Math.round(v).toLocaleString() + ' chars' }},
+  {{ key: 'pages', label: 'Pages', color: '#34d399', unit: 'pages', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 1}}) + ' pages' }},
+  {{ key: 'comic_pages', label: 'Comic', color: '#c084fc', unit: 'pages', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 1}}) + ' comic' }},
 ];
 const HEAT_METRICS = [
   {{ key: 'score', label: 'Score', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 2}}) + ' pts' }},
@@ -1060,7 +1060,7 @@ function renderHeatMetricChips() {{
     btn.type = 'button';
     btn.className = 'series-chip ' + (on ? 'on' : 'off');
     btn.dataset.key = m.key;
-    btn.innerHTML = `<span class="dot" style="background:${{on ? '#c45c26' : '#b8ad96'}}"></span>${{m.label}}`;
+    btn.innerHTML = `<span class="dot" style="background:${{on ? '#2dd4bf' : '#313f59'}}"></span>${{m.label}}`;
     btn.addEventListener('click', () => {{
       heatState.metric = m.key;
       saveHeatMetricPref();
@@ -1302,7 +1302,7 @@ function drawImmersionChart() {{
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#fffdf7';
+  ctx.fillStyle = '#141a26';
   ctx.fillRect(0, 0, W, H);
 
   if (!hasAny) {{
@@ -1331,7 +1331,7 @@ function drawImmersionChart() {{
   ctx.strokeStyle = 'rgba(180,168,140,0.35)';
   ctx.lineWidth = 1;
   ctx.font = '600 10px IBM Plex Mono, monospace';
-  ctx.fillStyle = '#6f6759';
+  ctx.fillStyle = '#8b9bb4';
   ctx.textAlign = 'right';
   for (let g = 0; g <= 4; g++) {{
     const y = pad.t + plotH - (plotH / 4) * g;
@@ -1356,7 +1356,7 @@ function drawImmersionChart() {{
   }});
 
   // axes
-  ctx.strokeStyle = '#1a1712';
+  ctx.strokeStyle = '#313f59';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(pad.l, pad.t);
@@ -1514,11 +1514,19 @@ def queue_page() -> str:
       </p>
     </div>
   </details>
-  {_queue_chrome(urls, mode="page", full_page_link=True)}
-  {_gsm_fold_html(default_open=False)}
-  {_abs_fold_html(default_open=False)}
-  {reading_fold_html(default_open=False)}
-  {_recent_logs_fold_html(default_open=False)}
+  <div class="inbox-split">
+    <div class="inbox-split-main">
+      {_queue_chrome(urls, mode="page", full_page_link=True)}
+    </div>
+    <aside class="inbox-split-side" aria-label="Source feeds">
+      {_gsm_fold_html(default_open=False)}
+      {_abs_fold_html(default_open=False)}
+      {reading_fold_html(default_open=False)}
+    </aside>
+  </div>
+  <div class="inbox-recent-full">
+    {_recent_logs_fold_html(default_open=False)}
+  </div>
 </main>
 <script>
 {QUEUE_JS}

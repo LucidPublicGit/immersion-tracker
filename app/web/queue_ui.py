@@ -54,20 +54,44 @@ function setMsg(t){
   const el=document.getElementById('msg');
   if(el) el.textContent=t||'';
 }
-function mokuroPagesHtml(e){
-  if((e.source||'')!=='mokuro') return `${e.amount} ${escapeHtml(e.unit||'')}`;
+function pendingCompletion(e){
   const notes=String(e.notes||'');
   const m=notes.match(/pages\s+(\d+)\s*→\s*(\d+)\s*\(\+(\d+)\)/i);
   const totalM=notes.match(/(?:^|[;\s])total=(\d+)/i);
-  const done=/\bcompleted\b/i.test(notes);
+  const doneNote=/\bcompleted\b/i.test(notes);
   const current=Math.max(0,Number(e.amount)||0);
   const already=Math.max(0,Number(e.mokuro_logged_pages)||0);
   const end=m?Number(m[2]):0;
+  const total=totalM?Number(totalM[1]):(doneNote?end:0);
+  const src=(e.source||'').toLowerCase();
+  if(src==='mokuro' || src==='fushi' || total>0 || m){
+    const finished=doneNote || (total>0 && (end>=total || already+current>=total));
+    const reached=Math.max(end, already+current);
+    const pct=total>0?Math.min(100, Math.round((reached/total)*100)):null;
+    const detail=total>0?`${reached}/${total} (${pct}%)`:(doneNote?'complete':'');
+    return { finished, label: finished?'Finished':'Unfinished', detail };
+  }
+  if(e.watch_ratio!=null && Number(e.watch_ratio)<0.85){
+    const pct=Math.round(Number(e.watch_ratio)*100);
+    return { finished: false, label: 'Unfinished', detail: `${pct}% watched` };
+  }
+  return { finished: true, label: 'Finished', detail: '' };
+}
+function mokuroPagesHtml(e){
+  const src=(e.source||'').toLowerCase();
+  const notes=String(e.notes||'');
+  const m=notes.match(/pages\s+(\d+)\s*→\s*(\d+)\s*\(\+(\d+)\)/i);
+  const totalM=notes.match(/(?:^|[;\s])total=(\d+)/i);
+  if(src!=='mokuro' && !(src==='fushi' && (m||totalM))) return `${e.amount} ${escapeHtml(e.unit||'')}`;
+  const done=/\bcompleted\b/i.test(notes);
+  const current=Math.max(0,Number(e.amount)||0);
+  const already=src==='mokuro'?Math.max(0,Number(e.mokuro_logged_pages)||0):(m?Math.max(0,Number(m[1])):0);
+  const end=m?Number(m[2]):0;
   const total=totalM?Number(totalM[1]):(done?end:0);
-  const ok=done||(total>0 && already+current>=total);
+  const ok=done||(total>0 && (end>=total || already+current>=total));
   const check=ok?' <span class="mokuro-ok" aria-label="complete">✓</span>':'';
   const amountLabel=e.tadoku_status==='pushed'?'Pages submitted by this log':'Pages to submit with this log';
-  return `<span class="mokuro-pages" aria-label="${already} pages already submitted by other logs, ${current} pages in this log, ${total||'unknown'} volume pages${ok?', complete':''}"><span class="mokuro-logged" title="Pages already submitted by other logs for this volume">${already}</span> + <span class="mokuro-current" title="${amountLabel}">${current}</span> / <span class="mokuro-total${ok?' done':''}" title="Volume pages${ok?' — complete':''}">${total||'?'}${check}</span></span>`;
+  return `<span class="mokuro-pages" aria-label="${already} prior pages, ${current} pages in this log, ${total||'unknown'} volume pages${ok?', complete':''}"><span class="mokuro-logged" title="Prior pages">${already}</span> + <span class="mokuro-current" title="${amountLabel}">${current}</span> / <span class="mokuro-total${ok?' done':''}" title="Volume pages${ok?' — complete':''}">${total||'?'}${check}</span></span>`;
 }
 /** Last [tadoku] … line from log notes (submit failure detail). */
 function tadokuFailFromNotes(notes){
@@ -779,7 +803,9 @@ async function loadQueue(){
     map.get(k).push(e);
   }
   const keys=[...map.keys()].sort((a,b)=>{
-    // YouTube mega-group first (common review path)
+    const aFin=map.get(a).some(x=>pendingCompletion(x).finished)?0:1;
+    const bFin=map.get(b).some(x=>pendingCompletion(x).finished)?0:1;
+    if(aFin!==bFin) return aFin-bFin;
     if(a==='yt:all') return -1;
     if(b==='yt:all') return 1;
     const ta=groupTitle(map.get(a)[0]).toLowerCase();
@@ -794,7 +820,13 @@ async function loadQueue(){
   }
   for(const k of keys){
     const yt=k==='yt:all';
-    const items=map.get(k).slice().sort(yt?sortYouTube:sortEp);
+    const baseSort=yt?sortYouTube:sortEp;
+    const items=map.get(k).slice().sort((a,b)=>{
+      const af=pendingCompletion(a).finished?0:1;
+      const bf=pendingCompletion(b).finished?0:1;
+      if(af!==bf) return af-bf;
+      return baseSort(a,b);
+    });
     const head=items[0];
     const actionIds=items.map(e=>e.id);
     const scoreSum=items.reduce((s,e)=>s+(e.tadoku_score_estimate||0),0);
@@ -812,13 +844,31 @@ async function loadQueue(){
     const skLabel=yt?'':(head.series_key?` · ${escapeHtml(head.series_key)}`:'');
     const posHead=yt?'Channel':(qlIsReadingVol(head.content_type)?'Vol':'Pos');
     const div=document.createElement('div');
-    div.className='group'+(yt?' group-youtube':'');
+    const finCount=items.filter(x=>pendingCompletion(x).finished).length;
+    const groupStateCls=finCount===items.length?' group-finished':(finCount===0?' group-unfinished':' group-mixed');
+    const groupPill=finCount===items.length
+      ?'<span class="q-state-pill finished">✓ Finished</span>'
+      :(finCount===0
+        ?'<span class="q-state-pill unfinished">◐ Unfinished</span>'
+        :`<span class="q-state-pill mixed">${finCount}/${items.length} finished</span>`);
+    div.className='group'+(yt?' group-youtube':'')+groupStateCls;
+    const gCover=!yt?(items.find(x=>x.cover_url)?.cover_url||''):'';
+    const gKey=!yt?(head.series_key||''):'';
+    const coverHtml=yt?'':`<div class="group-cover" data-cover-key="${escapeHtml(gKey)}">${
+      gCover
+        ? `<img src="${escapeHtml(gCover)}" alt="" loading="lazy" decoding="async" onerror="this.remove()"/>`
+        : `<span class="group-cover-fallback">${escapeHtml((typeLabel||'?').slice(0,2).toUpperCase())}</span>`
+    }</div>`;
     div.innerHTML=`
       <div class="group-head">
+        ${coverHtml}
+        <div class="group-head-info">
         <h2>${escapeHtml(groupTitle(head))}
+          ${groupPill}
           <span class="muted"> · ${escapeHtml(typeLabel)}${skLabel}</span>
         </h2>
         <div class="group-meta">${escapeHtml(metaBits)} · Σ ${amountSum} ${escapeHtml(unit)} · ~${scoreSum.toFixed(2)}</div>
+        </div>
         <div class="group-actions">
           <button class="approve-group" ${actionIds.length?'':'disabled'}
             onclick='batchApprove(${JSON.stringify(actionIds)})'>Approve group</button>
@@ -844,7 +894,10 @@ async function loadQueue(){
       const modeSel=modeSelectHtml(e.id, e.tadoku_mode);
       const failDetail=tadokuFailFromNotes(e.notes);
       const isFailed=(e.tadoku_status||'')==='failed';
+      const comp=pendingCompletion(e);
+      tr.classList.add(comp.finished?'row-finished':'row-unfinished');
       if(isFailed) tr.classList.add('row-failed');
+      const stateBadge=`<span class="q-state-pill ${comp.finished?'finished':'unfinished'}">${comp.finished?'✓ Finished':'◐ Unfinished'}${comp.detail?` · ${escapeHtml(comp.detail)}`:''}</span>`;
       tr.dataset.logId=String(e.id);
       const failHtml=isFailed
         ? `<div class="q-fail" title="${escapeHtml(failDetail||'Submit failed')}">${escapeHtml(failDetail||'Submit failed — open Logs for full notes')}</div>`
@@ -852,7 +905,7 @@ async function loadQueue(){
       tr.innerHTML=`
         <td class="row-id">${e.id}</td>
         <td>${(e.timestamp||'').slice(0,19)}</td>
-        <td title="${escapeHtml(e.tadoku_title||tt)}">${escapeHtml(tt)}${e.title_identity?`<div class="muted">Original: ${escapeHtml(e.title)} · <a href="${escapeHtml(e.title_identity.url)}" target="_blank" rel="noopener">${escapeHtml(e.title_identity.provider)} ${escapeHtml(e.title_identity.provider_id)}</a></div>`:''}${failHtml}${titleIdentityActionsHtml(e)}</td>
+        <td title="${escapeHtml(e.tadoku_title||tt)}"><div class="q-title-cell">${yt&&e.cover_url?`<img class="yt-thumb" src="${escapeHtml(e.cover_url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()"/>`:''}<div class="q-title-body"><div class="q-title-row">${stateBadge}</div><div>${escapeHtml(tt)}</div>${e.title_identity?`<div class="muted">Original: ${escapeHtml(e.title)} · <a href="${escapeHtml(e.title_identity.url)}" target="_blank" rel="noopener">${escapeHtml(e.title_identity.provider)} ${escapeHtml(e.title_identity.provider_id)}</a></div>`:''}${failHtml}${titleIdentityActionsHtml(e)}</div></div></td>
         <td class="ep">${mid}</td>
         <td>${mokuroPagesHtml(e)}</td>
         <td>${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}</td>
@@ -868,6 +921,31 @@ async function loadQueue(){
     root.appendChild(div);
   }
   autoSuggestQueueTitles(data);
+  hydrateQueueCovers(data);
+}
+let queueCoverFetched=false;
+async function hydrateQueueCovers(entries){
+  if(queueCoverFetched) return;
+  const needs=entries.some(e=>!e.cover_url&&e.series_key&&e.source!=='youtube'&&e.content_type!=='youtube'&&e.content_type!=='study');
+  if(!needs) return;
+  queueCoverFetched=true;
+  try{
+    const r=await fetch('/api/queue/covers',{method:'POST'});
+    if(!r.ok) return;
+    const j=await r.json();
+    const covers=j.covers||{};
+    for(const [k,url] of Object.entries(covers)){
+      if(!url) continue;
+      for(const box of document.querySelectorAll('[data-cover-key]')){
+        if(box.dataset.coverKey===k && !box.querySelector('img')){
+          const img=document.createElement('img');
+          img.src=url;img.alt='';img.loading='lazy';img.decoding='async';
+          img.onerror=()=>img.remove();
+          box.replaceChildren(img);
+        }
+      }
+    }
+  }catch(err){}
 }
 const QUEUE_MODES=['auto','pending','never'];
 function modeSelectHtml(id, selected){

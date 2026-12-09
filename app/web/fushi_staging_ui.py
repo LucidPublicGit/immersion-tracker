@@ -6,8 +6,8 @@ def fushi_staging_page():
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Fushi staging</title>
 <style>body{font:17px system-ui;margin:1rem auto;padding:0 1rem;max-width:58rem;line-height:1.5}
 textarea{font:inherit;width:95%;min-height:5rem}button,input,select{font:inherit;min-height:44px;margin:.4rem 0}button{padding:.4rem .8rem}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:1rem;color:#111}
-section{border-top:1px solid #aaa;margin-top:1rem}label{display:block}button:disabled{opacity:.5}</style>
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#141a26;padding:1rem;color:#eef2f7;border:1px solid #232d40;border-radius:8px}
+section{border-top:1px solid #232d40;margin-top:1rem}label{display:block}button:disabled{opacity:.5}</style>
 <h1>Fushi staging</h1><p><a href="/fushi-preview">Stateless preview</a> · <a href="/inbox">Tracker inbox</a> · <a href="#manual-review">Manual manga plan (not a log)</a></p>
 <p><strong>No reading credit is created.</strong> This is a separate observation inbox, not formal logs.
 Anki is unchanged; Hoshi is excluded. No Sheets or Tadoku writes.</p>
