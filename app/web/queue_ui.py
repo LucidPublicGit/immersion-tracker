@@ -118,442 +118,9 @@ function numOrNull(v){
   return Number.isFinite(n)?n:null;
 }
 
-/* —— Quick log: catalog typeahead + next ep autofill —— */
-const QL_UNIT_LABELS={
-  minutes:'minutes',
-  minutes_high_density:'minutes (dense)',
-  pages:'pages',
-  characters:'characters',
-  sentences:'sentences',
-};
-// unit locked per type (server also resolves if omitted). Manga = pages + manga tag.
-const QL_TYPE_DEFAULTS={
-  anime:{unit:'minutes',amount:24,pos:'se'},
-  show:{unit:'minutes',amount:24,pos:'se'},
-  movie:{unit:'minutes',amount:90,pos:'none'},
-  youtube:{unit:'minutes',amount:null,pos:'none'},
-  manga:{unit:'pages',amount:null,pos:'vol'},
-  book:{unit:'characters',amount:null,pos:'vol'},
-  audiobook:{unit:'minutes_high_density',amount:null,pos:'none'},
-  visual_novel:{unit:'characters',amount:null,pos:'none'},
-  game:{unit:'minutes',amount:null,pos:'none'},
-  podcast:{unit:'minutes',amount:null,pos:'none'},
-  study:{unit:'minutes',amount:null,pos:'none'},
-};
-let _qlCatalog=null;      // [{series_key,display_title,content_type,default_unit,aliases,search}]
-let _qlProgressByKey=null; // series_key → progress item
-let _qlIndexPromise=null;
-let _qlHits=[];
-let _qlActive=-1;
-let _qlSelectedKey='';
-let _qlAiController=null, _qlAiSeq=0;
-
-function qlAiCancel(){
-  _qlAiSeq++;
-  if(_qlAiController) _qlAiController.abort();
-  _qlAiController=null;
-  const find=document.getElementById('ql-ai-find'), cancel=document.getElementById('ql-ai-cancel');
-  if(find) find.disabled=false;
-  if(cancel) cancel.hidden=true;
-  const msg=document.getElementById('ql-ai-msg');
-  if(msg) msg.textContent='';
-}
-async function qlAiFind(){
-  qlAiCancel();
-  const query=(document.getElementById('ql-title')?.value||'').trim();
-  const kind=document.getElementById('ql-type')?.value||'';
-  const msg=document.getElementById('ql-ai-msg');
-  if(query.length<2||query.length>200){ if(msg) msg.textContent='Enter a title of 2–200 characters.'; return; }
-  const seq=_qlAiSeq, controller=new AbortController();
-  _qlAiController=controller;
-  document.getElementById('ql-ai-find').disabled=true;
-  document.getElementById('ql-ai-cancel').hidden=false;
-  if(msg) msg.textContent='Finding similar titles locally…';
-  const timer=setTimeout(()=>controller.abort(),31000);
-  try{
-    await qlEnsureIndex();
-    const r=await fetch('/api/catalog/suggestions',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({query,content_type:kind}),signal:controller.signal});
-    if(!r.ok) throw new Error('unavailable');
-    const data=await r.json();
-    if(seq!==_qlAiSeq||(document.getElementById('ql-title')?.value||'').trim()!==query||document.getElementById('ql-type')?.value!==kind) return;
-    if(!data.available){
-      if(msg) msg.textContent=data.reason==='scope_unverified'
-        ? 'Use normal search for a specific season or edition.' : 'Local AI unavailable. Normal title search still works.';
-      return;
-    }
-    // Normal search stays first; AI can add rows, never select one or rewrite it.
-    const hits=qlSearch(query), seen=new Set(hits.map(h=>h.c.series_key));
-    let added=0;
-    for(const row of data.suggestions||[]){
-      const c=_qlCatalog.find(c=>c.series_key===row.series_key&&c.content_type===kind&&c.display_title===row.display_title);
-      if(c&&!seen.has(c.series_key)){hits.push({c,p:_qlProgressByKey[c.series_key],ai:true});seen.add(c.series_key);added++;}
-    }
-    qlPaintSuggest(hits,true);
-    if(msg) msg.textContent=added?'Similar titles added. Choose a row; check its title and scope.':'No additional close matches. Use normal title search.';
-  }catch(e){
-    if(seq===_qlAiSeq&&msg) msg.textContent='Lookup unavailable. Normal title search still works.';
-  }finally{
-    clearTimeout(timer);
-    if(seq===_qlAiSeq){_qlAiController=null;document.getElementById('ql-ai-find').disabled=false;document.getElementById('ql-ai-cancel').hidden=true;}
-  }
-}
-
-function qlNorm(s){
-  return String(s||'').toLowerCase().normalize('NFKC').replace(/[\s\-_]+/g,' ').trim();
-}
-function qlPosMode(ct){
-  const d=QL_TYPE_DEFAULTS[(ct||'').toLowerCase()];
-  return (d&&d.pos)||'none';
-}
 function qlIsReadingVol(ct){
-  return qlPosMode(ct)==='vol';
-}
-function qlUnitFor(ct){
-  const defs=QL_TYPE_DEFAULTS[(ct||'').toLowerCase()]||QL_TYPE_DEFAULTS.anime;
-  return defs.unit||'minutes';
-}
-function qlApplyTypeFields(opts){
-  opts=opts||{};
-  const typeEl=document.getElementById('ql-type');
-  const ct=(typeEl&&typeEl.value)||'anime';
-  const defs=QL_TYPE_DEFAULTS[ct]||QL_TYPE_DEFAULTS.anime;
-  const mode=defs.pos||'none';
-  const unit=qlUnitFor(ct);
-  const wrap=document.getElementById('ql-pos-wrap');
-  const label=document.getElementById('ql-pos-label');
-  const sEl=document.getElementById('ql-season');
-  const eEl=document.getElementById('ql-episode');
-  const amtLab=document.getElementById('ql-amount-label');
-  const amtEl=document.getElementById('ql-amount');
-  if(amtLab) amtLab.textContent=`Amount (${QL_UNIT_LABELS[unit]||unit})`;
-  if(amtEl){
-    if(unit==='minutes'||unit==='minutes_high_density') amtEl.placeholder=defs.amount!=null?String(defs.amount):'24';
-    else if(unit==='pages') amtEl.placeholder='20';
-    else if(unit==='characters') amtEl.placeholder='5000';
-    else amtEl.placeholder='';
-  }
-  if(wrap){
-    if(mode==='none'){
-      wrap.hidden=true;
-      if(sEl) sEl.value='';
-      if(eEl) eEl.value='';
-    }else{
-      wrap.hidden=false;
-      if(mode==='vol'){
-        if(label) label.textContent='Volume';
-        if(sEl){ sEl.hidden=true; sEl.value=''; sEl.style.display='none'; }
-        if(eEl){ eEl.hidden=false; eEl.style.display=''; eEl.placeholder='Vol'; }
-      }else{
-        if(label) label.textContent='Season / Episode';
-        if(sEl){ sEl.hidden=false; sEl.style.display=''; sEl.placeholder='S'; }
-        if(eEl){ eEl.hidden=false; eEl.style.display=''; eEl.placeholder='E'; }
-      }
-    }
-  }
-  if(opts.applyDefaults && amtEl && defs.amount!=null && !amtEl.value){
-    amtEl.value=String(defs.amount);
-  }
-}
-function qlOnTypeChange(){
-  qlAiCancel();
-  qlHideSuggest();
-  qlApplyTypeFields({applyDefaults:true});
-  const ct=document.getElementById('ql-type')?.value||'';
-  const unit=qlUnitFor(ct);
-  const mode=qlPosMode(ct);
-  const unitLab=QL_UNIT_LABELS[unit]||unit;
-  qlSetHint(mode==='vol'
-    ? `Logs as ${unitLab} · optional volume.`
-    : mode==='se'
-      ? `Logs as ${unitLab} · optional S/E.`
-      : `Logs as ${unitLab}.`);
-}
-function qlSetHint(t){
-  const el=document.getElementById('ql-hint');
-  if(el) el.textContent=t||'';
-}
-function qlHideSuggest(){
-  const box=document.getElementById('ql-suggest');
-  if(box){ box.hidden=true; box.innerHTML=''; }
-  _qlHits=[]; _qlActive=-1;
-}
-function qlSetSelect(id, value){
-  const el=document.getElementById(id);
-  if(!el || value==null || value==='') return;
-  const want=String(value);
-  if([...el.options].some(o=>o.value===want)) el.value=want;
-}
-async function qlEnsureIndex(){
-  if(_qlCatalog && _qlProgressByKey) return;
-  if(_qlIndexPromise) return _qlIndexPromise;
-  _qlIndexPromise=(async()=>{
-    try{
-      const [cat, prog]=await Promise.all([
-        fetch('/api/catalog').then(r=>r.json()),
-        fetch('/api/progress').then(r=>r.json()),
-      ]);
-      _qlCatalog=(Array.isArray(cat)?cat:[]).map(c=>{
-        const aliases=String(c.aliases||'').split(/[|\n;]/).map(s=>s.trim()).filter(Boolean);
-        const blob=[c.display_title,c.series_key,...aliases].join(' ');
-        return {
-          series_key:c.series_key,
-          display_title:c.display_title||c.series_key,
-          content_type:c.content_type||'anime',
-          default_unit:c.default_unit||null,
-          aliases,
-          search:qlNorm(blob),
-        };
-      });
-      _qlProgressByKey={};
-      for(const it of (prog&&prog.items)||[]){
-        if(it&&it.series_key) _qlProgressByKey[it.series_key]=it;
-      }
-    }catch(e){
-      _qlCatalog=_qlCatalog||[];
-      _qlProgressByKey=_qlProgressByKey||{};
-      qlSetHint('Catalog load failed — type freely');
-    }
-  })();
-  return _qlIndexPromise;
-}
-function qlSearch(q){
-  const needle=qlNorm(q);
-  if(!needle || !_qlCatalog) return [];
-  const scored=[];
-  for(const c of _qlCatalog){
-    if(!c.search.includes(needle) && !qlNorm(c.display_title).includes(needle)) continue;
-    let score=0;
-    const title=qlNorm(c.display_title);
-    if(title===needle) score=100;
-    else if(title.startsWith(needle)) score=80;
-    else if(qlNorm(c.series_key).includes(needle)) score=60;
-    else score=40;
-    // prefer works with recent progress
-    const p=_qlProgressByKey[c.series_key];
-    if(p&&p.last_logged) score+=10;
-    if(p&&(p.progress_status||'')==='active') score+=5;
-    scored.push({c,score,p});
-  }
-  scored.sort((a,b)=>b.score-a.score||a.c.display_title.localeCompare(b.c.display_title));
-  return scored.slice(0,12);
-}
-function qlNextEpisode(p, contentType){
-  // Next unlogged S/E (or volume in episode field for manga/book).
-  const ct=(contentType||(p&&p.content_type)||'').toLowerCase();
-  const vol=qlIsReadingVol(ct);
-  if(!p) return {season:null,episode:null,label:''};
-  let s=p.progress_season;
-  let e=p.progress_episode;
-  if(e==null && p.max_episode!=null) e=p.max_episode;
-  if(e==null && p.episodes_logged) e=p.episodes_logged;
-  if(vol) s=null; // reading: never carry season into volume field
-  if(e==null){
-    if(vol) return {season:null, episode:1, label:'start Vol 1'};
-    if(ct==='anime'||ct==='show'){
-      return {season:s!=null?s:1, episode:1, label:'start S01E01'};
-    }
-    return {season:null,episode:null,label:'no prior position'};
-  }
-  e=Number(e)+1;
-  if(!vol && s!=null){
-    const tot=(p.season_totals&&p.season_totals[String(s)])||null;
-    if(tot!=null && e>Number(tot)){
-      s=Number(s)+1;
-      e=1;
-    }
-  }
-  const tag=vol
-    ? `Vol ${e}`
-    : (s!=null
-      ? `S${String(s).padStart(2,'0')}E${String(e).padStart(2,'0')}`
-      : `E${String(e).padStart(2,'0')}`);
-  const cur=p.current_display||p.progress_label||'';
-  return {season:vol?null:s, episode:e, label:`next ${tag}${cur?` (was ${cur})`:''}`};
-}
-async function qlLastLog(seriesKey){
-  try{
-    const r=await fetch('/api/logs?series_key='+encodeURIComponent(seriesKey)+'&limit=5');
-    if(!r.ok) return null;
-    const rows=await r.json();
-    return Array.isArray(rows)&&rows.length?rows[0]:null;
-  }catch(e){ return null; }
-}
-function qlPaintSuggest(hits, aiLookup=false){
-  const box=document.getElementById('ql-suggest');
-  if(!box) return;
-  _qlHits=hits;
-  _qlActive=hits.length&&!aiLookup?0:-1;
-  if(!hits.length){ qlHideSuggest(); return; }
-  box.hidden=false;
-  box.innerHTML=hits.map((h,i)=>{
-    const c=h.c, p=h.p;
-    const pos=p?(p.current_display||p.progress_label||''):'';
-    const sub=[h.ai?'Similar title':null,c.content_type,c.series_key,pos].filter(Boolean).join(' · ');
-    return `<button type="button" role="option" class="ql-opt${i===_qlActive?' is-active':''}" data-i="${i}">`+
-      `<span class="ql-opt-title">${escapeHtml(c.display_title)}</span>`+
-      `<span class="ql-opt-sub">${escapeHtml(sub)}</span></button>`;
-  }).join('');
-  box.querySelectorAll('.ql-opt').forEach(btn=>{
-    btn.addEventListener('mousedown',ev=>{ ev.preventDefault(); qlPick(Number(btn.dataset.i)); });
-  });
-}
-async function qlOnTitleInput(){
-  qlAiCancel();
-  const raw=document.getElementById('ql-title')?.value||'';
-  // free typing clears pinned series until a suggestion is chosen again
-  if(_qlSelectedKey){
-    _qlSelectedKey='';
-    const sk=document.getElementById('ql-series');
-    if(sk) sk.value='';
-  }
-  await qlEnsureIndex();
-  if(!raw.trim()){
-    qlHideSuggest();
-    qlSetHint('Pick type first; catalog fill is optional.');
-    return;
-  }
-  qlPaintSuggest(qlSearch(raw));
-}
-function qlOnTitleKey(ev){
-  const box=document.getElementById('ql-suggest');
-  if(!box||box.hidden||!_qlHits.length) return;
-  if(ev.key==='ArrowDown'){
-    ev.preventDefault();
-    _qlActive=Math.min(_qlHits.length-1,_qlActive+1);
-    qlPaintSuggest(_qlHits);
-  }else if(ev.key==='ArrowUp'){
-    ev.preventDefault();
-    _qlActive=Math.max(0,_qlActive-1);
-    qlPaintSuggest(_qlHits);
-  }else if(ev.key==='Enter' && _qlActive>=0){
-    ev.preventDefault();
-    qlPick(_qlActive);
-  }else if(ev.key==='Escape'){
-    qlHideSuggest();
-  }
-}
-async function qlPick(i){
-  qlAiCancel();
-  const hit=_qlHits[i];
-  if(!hit) return;
-  const c=hit.c;
-  let p=hit.p||(_qlProgressByKey&&_qlProgressByKey[c.series_key])||null;
-  _qlSelectedKey=c.series_key;
-  const titleEl=document.getElementById('ql-title');
-  const skEl=document.getElementById('ql-series');
-  if(titleEl) titleEl.value=c.display_title;
-  if(skEl) skEl.value=c.series_key;
-  qlHideSuggest();
-
-  const ct=c.content_type||'anime';
-  qlSetSelect('ql-type', ct);
-  const defs=QL_TYPE_DEFAULTS[ct]||QL_TYPE_DEFAULTS.anime;
-  qlApplyTypeFields();
-
-  // Prefer last log's amount; unit always from type
-  const last=await qlLastLog(c.series_key);
-  if(_qlSelectedKey!==c.series_key) return;
-  let amount=(last&&last.amount!=null)?last.amount:defs.amount;
-  const amtEl=document.getElementById('ql-amount');
-  if(amtEl){
-    if(amount!=null && Number(amount)>0) amtEl.value=String(amount);
-    else if(!amtEl.value) amtEl.value=defs.amount!=null?String(defs.amount):'';
-  }
-
-  const next=qlNextEpisode(p, ct);
-  const sEl=document.getElementById('ql-season');
-  const eEl=document.getElementById('ql-episode');
-  if(qlPosMode(ct)==='none'){
-    if(sEl) sEl.value='';
-    if(eEl) eEl.value='';
-  }else{
-    if(sEl) sEl.value=next.season!=null?String(next.season):'';
-    if(eEl) eEl.value=next.episode!=null?String(next.episode):'';
-  }
-  qlSetHint(`${c.display_title} · ${ct}${next.label?' · '+next.label:''}${last?` · last ${last.amount} ${last.unit}`:''}`);
-}
-
-/** Manual one-shot log from Inbox (avoids Manual Entry sheet re-apply race). */
-async function quickLog(submit){
-  const title=(document.getElementById('ql-title')?.value||'').trim();
-  const amount=Number(document.getElementById('ql-amount')?.value);
-  if(!title){ setMsg('Title required'); return; }
-  if(!(amount>0)){ setMsg('Amount must be > 0'); return; }
-  const series_key=(document.getElementById('ql-series')?.value||'').trim()||null;
-  const content_type=document.getElementById('ql-type')?.value||'anime';
-  const pos=qlPosMode(content_type);
-  let season=numOrNull(document.getElementById('ql-season')?.value);
-  let episode=numOrNull(document.getElementById('ql-episode')?.value);
-  if(pos==='none'){ season=null; episode=null; }
-  else if(pos==='vol'){ season=null; } // volume lives in episode only
-  const body={
-    content_type,
-    title,
-    amount,
-    unit:qlUnitFor(content_type),
-    series_key,
-    season,
-    episode,
-    source:'manual',
-    tadoku_mode:submit?'auto':'pending',
-  };
-  // activity omitted → server resolve_activity_unit(content_type)
-  if(!body.series_key) delete body.series_key;
-  if(body.season==null) delete body.season;
-  if(body.episode==null) delete body.episode;
-  const btn=document.getElementById('ql-submit');
-  if(btn) btn.disabled=true;
-  setMsg(submit?'Logging & submitting…':'Queueing…');
-  try{
-    const r=await fetch('/api/logs',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(body),
-    });
-    let j=null; try{ j=await r.json(); }catch(e){}
-    if(!r.ok){
-      setMsg(j&&j.detail?JSON.stringify(j.detail):'Create failed');
-      return;
-    }
-    let status=j.tadoku_status||'';
-    const posLabel=epLabel({content_type, season:j.season, episode:j.episode});
-    let note=`#${j.id} · ${j.title||title}${posLabel&&posLabel!=='—'?` · ${posLabel}`:''}`;
-    if(submit && j.id){
-      const ar=await fetch('/api/logs/'+j.id+'/approve',{method:'POST'});
-      let aj=null; try{ aj=await ar.json(); }catch(e){}
-      if(!ar.ok){
-        setMsg(`${note} created, submit failed: ${aj&&aj.detail?JSON.stringify(aj.detail):ar.status}`);
-        await loadQueue();
-        return;
-      }
-      status=aj.tadoku_status||status;
-      const pl=epLabel({content_type, season:aj.season??j.season, episode:aj.episode??j.episode});
-      note=`#${j.id} · ${aj.title||j.title||title}${pl&&pl!=='—'?` · ${pl}`:''}`;
-    }
-    setMsg(`${submit?'Submitted':'Queued'} ${note} · ${status}`);
-    if(typeof showAppToast==='function' && j.id){
-      showAppToast(`${submit?'Submitted':'Queued'} ${note}`,{logId:j.id});
-    }
-    // keep series pinned; bump volume/episode when present
-    const ep=document.getElementById('ql-episode');
-    if(pos!=='none' && ep && ep.value!=='' && Number.isFinite(Number(ep.value))){
-      ep.value=String(Number(ep.value)+1);
-    }
-    if(pos==='vol'){
-      const sEl=document.getElementById('ql-season');
-      if(sEl) sEl.value='';
-    }
-    // refresh progress cache for next ep accuracy
-    _qlProgressByKey=null;
-    _qlIndexPromise=null;
-    if(typeof loadQueue==='function') await loadQueue();
-    if(typeof loadRecentLogs==='function') await loadRecentLogs();
-  }catch(e){
-    setMsg('Network error');
-  }finally{
-    if(btn) btn.disabled=false;
-  }
+  ct=(ct||'').toLowerCase();
+  return ct==='manga'||ct==='book';
 }
 function setQueueCount(n){
   const b=document.getElementById('q-count');
@@ -694,7 +261,7 @@ function paintSessionBanner(s){
       <button type="button" class="approve" id="btn-refresh-tadoku-login"
         onclick="refreshTadokuLogin()">Refresh Tadoku login</button>
       <button type="button" class="secondary" onclick="probeSession()">Re-check</button>
-      <button type="button" class="secondary" onclick="clearTadokuLogin()">Clear login</button>
+      <button type="button" class="secondary" onclick="clearTadokuLogin(this)">Clear login</button>
     </form>`;
 }
 async function loadSettings(forceCheck){
@@ -709,7 +276,7 @@ async function loadSettings(forceCheck){
       ?` (${s.session_cookie_source})`:'';
     const el=document.getElementById('contest');
     if(el) el.textContent=
-      `Contest: ${c.name||'(none)'} · ${reg} · ${auth} · ${cook}${src} · auto_submit=${s.auto_submit_on_approve}`;
+      `${c.name||'No contest'} · ${reg} · ${auth} · ${cook}${src} · ${s.auto_submit_on_approve?'auto-submit on':'manual submit'}`;
     paintSessionBanner(s);
     applyAutoSchedule(s.auto_process);
   }catch(e){}
@@ -772,8 +339,29 @@ async function refreshTadokuLogin(){
     if(btn){ btn.disabled=false; btn.textContent=prev; }
   }
 }
-async function clearTadokuLogin(){
-  if(!confirm('Clear saved Tadoku email, password, and session?')) return;
+function armButtonConfirm(btn, confirmText){
+  if(!btn) return true;
+  if(btn.dataset.armed==='1'){
+    btn.dataset.armed='';
+    btn.classList.remove('is-armed');
+    if(btn.dataset.prevLabel) btn.textContent=btn.dataset.prevLabel;
+    return true;
+  }
+  btn.dataset.armed='1';
+  btn.dataset.prevLabel=btn.textContent;
+  btn.textContent=confirmText||'Confirm?';
+  btn.classList.add('is-armed');
+  setTimeout(()=>{
+    if(btn.isConnected && btn.dataset.armed==='1'){
+      btn.dataset.armed='';
+      btn.classList.remove('is-armed');
+      btn.textContent=btn.dataset.prevLabel||btn.textContent;
+    }
+  },4500);
+  return false;
+}
+async function clearTadokuLogin(btn){
+  if(!armButtonConfirm(btn,'Confirm clear?')) return;
   setMsg('Clearing login…');
   const r=await fetch('/api/tadoku/credentials',{method:'DELETE'});
   let j=null;
@@ -786,16 +374,44 @@ async function clearTadokuLogin(){
   await loadSettings(false);
 }
 function openGsmMatches(){
-  const dialog=document.createElement('dialog');dialog.style.cssText='width:95%;max-width:1000px;max-height:90vh;padding:1rem';
-  const close=document.createElement('button');close.textContent='Close';close.onclick=()=>dialog.close();
-  const frame=document.createElement('iframe');frame.src='/gsm-games?embedded=true';frame.title='Match or ignore GSM source titles';frame.style.cssText='width:100%;height:75vh;border:0';
-  dialog.append(close,frame);document.body.append(dialog);dialog.addEventListener('close',()=>{dialog.remove();loadGsmPanel();});dialog.showModal();
+  if(document.querySelector('dialog.gsm-matches-dialog')) return;
+  const opener=document.activeElement;
+  const dialog=document.createElement('dialog');
+  dialog.className='modal-dialog gsm-matches-dialog';
+  dialog.setAttribute('aria-labelledby','gsm-matches-title');
+  const head=document.createElement('div');head.className='modal-head';
+  const title=document.createElement('h2');title.id='gsm-matches-title';title.textContent='Match GSM games';
+  const close=document.createElement('button');close.type='button';close.className='secondary';close.textContent='×';close.setAttribute('aria-label','Close');close.onclick=()=>dialog.close();
+  head.append(title,close);
+  const frame=document.createElement('iframe');frame.src='/gsm-games?embedded=true';frame.title='Match or ignore GSM source titles';
+  dialog.append(head,frame);document.body.appendChild(dialog);
+  dialog.addEventListener('click',(ev)=>{ if(ev.target===dialog) dialog.close(); });
+  dialog.addEventListener('close',()=>{
+    dialog.remove();
+    if(opener && typeof opener.focus==='function' && opener.isConnected) opener.focus();
+    loadGsmPanel();
+  });
+  dialog.showModal();
 }
-async function loadQueue(){
+let _lastQueueDigest='';
+function queueInteractionActive(root){
+  if(!root) return false;
+  if(document.querySelector('dialog[open]')) return true;
+  if(root.querySelector('.is-armed,[data-armed="1"]')) return true;
+  const ae=document.activeElement;
+  if(ae && root.contains(ae) && /^(SELECT|INPUT|TEXTAREA|BUTTON)$/i.test(ae.tagName)) return true;
+  return false;
+}
+async function loadQueue(opts){
   const root=document.getElementById('groups');
   if(!root) return;
+  const bg=!!(opts&&opts.background);
+  if(bg && queueInteractionActive(root)) return;
   const r=await fetch('/api/queue?limit=200');
   const data=await r.json();
+  const digest=JSON.stringify(data);
+  if(bg && digest===_lastQueueDigest) return;
+  _lastQueueDigest=digest;
   const map=new Map();
   for(const e of data){
     const k=groupKey(e);
@@ -845,11 +461,12 @@ async function loadQueue(){
     const posHead=yt?'Channel':(qlIsReadingVol(head.content_type)?'Vol':'Pos');
     const div=document.createElement('div');
     const finCount=items.filter(x=>pendingCompletion(x).finished).length;
-    const groupStateCls=finCount===items.length?' group-finished':(finCount===0?' group-unfinished':' group-mixed');
+    const groupStateCls=finCount===0?' group-unfinished':'';
+    // Only badge exceptions (unfinished / partial) — finished is the clean default
     const groupPill=finCount===items.length
-      ?'<span class="q-state-pill finished">✓ Finished</span>'
+      ?''
       :(finCount===0
-        ?'<span class="q-state-pill unfinished">◐ Unfinished</span>'
+        ?'<span class="q-state-pill unfinished">Unfinished</span>'
         :`<span class="q-state-pill mixed">${finCount}/${items.length} finished</span>`);
     div.className='group'+(yt?' group-youtube':'')+groupStateCls;
     const gCover=!yt?(items.find(x=>x.cover_url)?.cover_url||''):'';
@@ -870,12 +487,13 @@ async function loadQueue(){
         <div class="group-meta">${escapeHtml(metaBits)} · Σ ${amountSum} ${escapeHtml(unit)} · ~${scoreSum.toFixed(2)}</div>
         </div>
         <div class="group-actions">
-          <button class="approve-group" ${actionIds.length?'':'disabled'}
+          <button type="button" class="approve-group" ${actionIds.length?'':'disabled'}
             onclick='batchApprove(${JSON.stringify(actionIds)})'>Approve group</button>
-          <button class="skip-group" ${actionIds.length?'':'disabled'}
+          <button type="button" class="skip-group" ${actionIds.length?'':'disabled'}
             onclick='batchSkip(${JSON.stringify(actionIds)})'>Skip group</button>
         </div>
       </div>
+      <div class="queue-table-wrap">
       <table class="queue-table">
         <thead><tr>
           <th>ID</th><th>When</th><th>Title</th><th>${posHead}</th><th>Amt</th><th>Score</th>
@@ -883,7 +501,8 @@ async function loadQueue(){
           <th class="col-actions-q">Review</th>
         </tr></thead>
         <tbody></tbody>
-      </table>`;
+      </table>
+      </div>`;
     const tb=div.querySelector('tbody');
     for(const e of items){
       const tr=document.createElement('tr');
@@ -895,9 +514,11 @@ async function loadQueue(){
       const failDetail=tadokuFailFromNotes(e.notes);
       const isFailed=(e.tadoku_status||'')==='failed';
       const comp=pendingCompletion(e);
-      tr.classList.add(comp.finished?'row-finished':'row-unfinished');
+      if(!comp.finished) tr.classList.add('row-unfinished');
       if(isFailed) tr.classList.add('row-failed');
-      const stateBadge=`<span class="q-state-pill ${comp.finished?'finished':'unfinished'}">${comp.finished?'✓ Finished':'◐ Unfinished'}${comp.detail?` · ${escapeHtml(comp.detail)}`:''}</span>`;
+      const stateBadge=!comp.finished
+        ?`<div class="q-title-row"><span class="q-state-pill unfinished">Unfinished${comp.detail?` · ${escapeHtml(comp.detail)}`:''}</span></div>`
+        :(comp.detail?`<div class="q-title-row"><span class="q-state-pill finished">${escapeHtml(comp.detail)}</span></div>`:'');
       tr.dataset.logId=String(e.id);
       const failHtml=isFailed
         ? `<div class="q-fail" title="${escapeHtml(failDetail||'Submit failed')}">${escapeHtml(failDetail||'Submit failed — open Logs for full notes')}</div>`
@@ -905,7 +526,7 @@ async function loadQueue(){
       tr.innerHTML=`
         <td class="row-id">${e.id}</td>
         <td>${(e.timestamp||'').slice(0,19)}</td>
-        <td title="${escapeHtml(e.tadoku_title||tt)}"><div class="q-title-cell">${yt&&e.cover_url?`<img class="yt-thumb" src="${escapeHtml(e.cover_url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()"/>`:''}<div class="q-title-body"><div class="q-title-row">${stateBadge}</div><div>${escapeHtml(tt)}</div>${e.title_identity?`<div class="muted">Original: ${escapeHtml(e.title)} · <a href="${escapeHtml(e.title_identity.url)}" target="_blank" rel="noopener">${escapeHtml(e.title_identity.provider)} ${escapeHtml(e.title_identity.provider_id)}</a></div>`:''}${failHtml}${titleIdentityActionsHtml(e)}</div></div></td>
+        <td title="${escapeHtml(e.tadoku_title||tt)}"><div class="q-title-cell">${yt&&e.cover_url?`<img class="yt-thumb" src="${escapeHtml(e.cover_url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()"/>`:''}<div class="q-title-body">${stateBadge}<div>${escapeHtml(tt)}</div>${e.title_identity?`<div class="muted">Original: ${escapeHtml(e.title)} · <a href="${escapeHtml(e.title_identity.url)}" target="_blank" rel="noopener">${escapeHtml(e.title_identity.provider)} ${escapeHtml(e.title_identity.provider_id)}</a></div>`:''}${failHtml}${titleIdentityActionsHtml(e)}</div></div></td>
         <td class="ep">${mid}</td>
         <td>${mokuroPagesHtml(e)}</td>
         <td>${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}</td>
@@ -1009,20 +630,28 @@ function openTadokuLog(href){
   if(!href) return;
   window.open(href,'_blank','noopener,noreferrer');
 }
-async function loadRecentLogs(){
+let _lastRecentDigest='';
+async function loadRecentLogs(opts){
   const root=document.getElementById('recent-logs');
   if(!root) return;
+  const bg=!!(opts&&opts.background);
+  if(bg && queueInteractionActive(root)) return;
   let data=[];
   try{
     const r=await fetch('/api/tadoku/recent?limit=30');
     if(!r.ok) throw new Error('recent '+r.status);
     data=await r.json();
   }catch(e){
-    root.innerHTML='<div class="empty-q">Could not load recent logs.</div>';
-    setRecentCount(0);
+    if(!bg){
+      root.innerHTML='<div class="empty-q">Could not load recent logs.</div>';
+      setRecentCount(0);
+    }
     return;
   }
   if(!Array.isArray(data)) data=[];
+  const digest=JSON.stringify(data);
+  if(bg && digest===_lastRecentDigest) return;
+  _lastRecentDigest=digest;
   setRecentCount(data.length);
   if(!data.length){
     root.innerHTML='<div class="empty-q">No pushed logs yet. Approve or auto-submit something and it will show up here.</div>';
@@ -1042,7 +671,7 @@ async function loadRecentLogs(){
     const href=tadokuLogPageUrl(rid);
     const rowClass=href?'recent-row is-link':'recent-row';
     const rowAttrs=href
-      ?` data-href="${escapeHtml(href)}" role="link" tabindex="0" title="Open on tadoku.app"`
+      ?` data-href="${escapeHtml(href)}"`
       :' title="No tadoku.app page (missing remote id)"';
     const titleCell=href
       ?`<a class="tadoku-log-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(tip)}">${escapeHtml(tt)}</a>
@@ -1071,15 +700,9 @@ async function loadRecentLogs(){
   html+='</tbody></table></div>';
   root.innerHTML=html;
   root.querySelectorAll('tr.recent-row.is-link').forEach(tr=>{
-    const go=(ev)=>{
-      // Let real anchors / delete controls handle their own click
+    tr.addEventListener('click', (ev)=>{
       if(ev && ev.target && ev.target.closest && ev.target.closest('a,button,.log-del-btn')) return;
       openTadokuLog(tr.dataset.href);
-    };
-    tr.addEventListener('click', go);
-    tr.addEventListener('keydown', e=>{
-      if(e.target && e.target.closest && e.target.closest('button')) return;
-      if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openTadokuLog(tr.dataset.href); }
     });
   });
   root.querySelectorAll('.log-del-btn').forEach(btn=>{
@@ -1340,141 +963,37 @@ function gsmPaintCountMeta(p){
   const fmt=n=>Number(n||0).toLocaleString();
   const mode=gsmCountModeLabel(p);
 
-  let compareHtml='';
-  // --- Punctuation: Raw vs Stripped ---
-  if(raw>0 || stripped>0){
-    const rawActive=!strip;
-    const strippedActive=strip;
-    compareHtml+=
-      `<div class="gsm-raw-strip-caption">1 · Punctuation (comparison only)</div>`+
-      `<div class="gsm-raw-strip${strip?' is-active-strip':' is-active-raw'}">`+
-        `<span class="gsm-raw-strip-pair${rawActive?' is-chosen':''}">`+
-          `<span class="gsm-raw-strip-label">Raw</span> `+
-          `<span class="gsm-raw-strip-val">${fmt(raw)}</span>`+
-          (rawActive?`<span class="gsm-raw-strip-tag">base</span>`:'')+
-        `</span>`+
-        `<span class="gsm-raw-strip-pair${strippedActive?' is-chosen':''}">`+
-          `<span class="gsm-raw-strip-label">Stripped</span> `+
-          `<span class="gsm-raw-strip-val">${fmt(stripped)}</span>`+
-          (strippedActive?`<span class="gsm-raw-strip-tag">base</span>`:'')+
-        `</span>`+
-        (stripDelta>0
-          ? `<span class="gsm-raw-strip-diff">−${fmt(stripDelta)} punct</span>`
-          : `<span class="gsm-raw-strip-diff same">same</span>`)+
-      `</div>`;
-  }
-
-  // --- Within-line block spam (toggle + always-measured savings) ---
-  if(raw>0){
-    const hasSpam=blockLines>0 && blockChars>0;
-    const applied=collapse && hasSpam;
-    compareHtml+=
-      `<div class="gsm-raw-strip-caption">2 · Repeated blocks in a line `+
-        (collapse
-          ? (hasSpam?'(on — applied to Ready to log)':'(on — none in pending)')
-          : (hasSpam?'(off — not applied)':'(off)'))+
-      `</div>`+
-      `<div class="gsm-raw-strip${collapse?' is-active-strip':' is-active-raw'}${applied?' has-savings':''}">`+
-        `<span class="gsm-raw-strip-pair${!collapse?' is-chosen':''}">`+
-          `<span class="gsm-raw-strip-label">Full lines</span> `+
-          `<span class="gsm-raw-strip-val">${fmt(raw)}</span>`+
-        `</span>`+
-        `<span class="gsm-raw-strip-pair${collapse?' is-chosen':''}">`+
-          `<span class="gsm-raw-strip-label">After collapse</span> `+
-          `<span class="gsm-raw-strip-val">${fmt(afterBlocks)}</span>`+
-          (collapse?`<span class="gsm-raw-strip-tag">on</span>`:'')+
-        `</span>`+
-        (hasSpam
-          ? `<span class="gsm-raw-strip-diff">−${fmt(blockChars)}`+
-              ` · ${fmt(blockLines)} line${blockLines===1?'':'s'}</span>`
-          : `<span class="gsm-raw-strip-diff same">no block spam</span>`)+
-      `</div>`;
-    if(hasSpam && !collapse){
-      compareHtml+=
-        `<div class="gsm-count-delta gsm-count-warn">`+
-          `Repeated blocks found (−${fmt(blockChars)}). Turn on “Collapse repeated blocks” to exclude them from Ready to log.`+
-        `</div>`;
-    }
-  }else if(!total){
-    compareHtml+=`<div class="gsm-count-delta muted">Nothing pending — settings will apply to new lines.</div>`;
-  }
-
-  // Active chips
-  const stripParts=[];
-  if(strip) stripParts.push(`Punctuation${stripDelta?` (−${fmt(stripDelta)})`:''}`);
-  if(collapse){
-    stripParts.push(
-      blockLines
-        ? `Block spam (−${fmt(blockChars)} · ${fmt(blockLines)} line${blockLines===1?'':'s'})`
-        : 'Block spam (none pending)'
-    );
-  }else if(blockLines){
-    stripParts.push(`Block spam off (would −${fmt(blockChars)})`);
-  }
-  if(requireJp){
-    stripParts.push(
-      nonJpLines
-        ? `Japanese only (−${fmt(nonJpChars)} · ${fmt(nonJpLines)} line${nonJpLines===1?'':'s'})`
-        : 'Japanese only'
-    );
-  }else if(nonJpLines){
-    stripParts.push(`Japanese filter off (would −${fmt(nonJpChars)})`);
-  }
-  if(dedupe){
-    stripParts.push(
-      dups
-        ? `Repeat lines (−${fmt(dups)})`
-        : 'Repeat lines'
-    );
-  }
-  const stripSummary=stripParts.length
-    ? `Active: ${stripParts.join(' · ')}`
-    : 'Active: none (raw counts)';
-  const stripChip=
-    `<span class="gsm-chip${(strip||dedupe||collapse||requireJp)?' on':''}">${escapeHtml(stripSummary)}</span>`;
-
-  // Ready to log + breakdown
-  let loggedNote=
-    `<div class="gsm-count-delta gsm-count-delta-log">`+
-      `<strong>Ready to log / Logging: ${fmt(total)}</strong>`+
-      `<span class="gsm-count-mode"> · ${escapeHtml(mode)}</span>`+
-    `</div>`;
-  const steps=[];
-  steps.push(`Raw ${fmt(raw)}`);
-  if(collapse && blockChars>0) steps.push(`block spam −${fmt(blockChars)}`);
-  if(strip && stripDelta>0) steps.push(`punct −${fmt(stripDelta)}`);
-  // stripDelta is raw−stripped (punct only, no collapse). When both on, punct
-  // savings and block savings overlap in display — show total delta to Ready.
-  if(dedupe && dups>0) steps.push(`repeat lines −${fmt(dups)}`);
   const totalDelta=Math.max(0, raw-total);
-  if(totalDelta>0 || steps.length>1){
-    loggedNote+=
-      `<div class="gsm-count-delta muted">`+
-        `${steps.join(' → ')} → <b>${fmt(total)}</b>`+
-        (totalDelta>0?` (total −${fmt(totalDelta)})`:'')+
-      `</div>`;
-  }
+  const filters=[];
+  if(strip) filters.push('no punct');
+  if(collapse) filters.push('collapse blocks');
+  if(requireJp) filters.push('JP only');
+  if(dedupe) filters.push('dedupe');
+  const filterNote=filters.length?filters.join(' · '):'raw counts';
+
+  const summaryHtml=raw>0||total>0
+    ? `<div class="gsm-count-delta gsm-count-delta-log"><strong>Ready: ${fmt(total)} chars</strong> <span class="gsm-count-mode">· ${escapeHtml(filterNote)}${totalDelta>0?` (−${fmt(totalDelta)} from ${fmt(raw)} raw)`:''}</span></div>`
+    : `<div class="gsm-count-delta muted">Nothing pending — counting filters apply to new lines.</div>`;
+
+  const warnHtml=(blockLines>0 && blockChars>0 && !collapse)
+    ? `<div class="gsm-count-delta gsm-count-warn">Repeated blocks detected (−${fmt(blockChars)} chars). Enable “Collapse repeated blocks” in Counting settings to exclude them.</div>`
+    : '';
+
+  const detailLines=[];
+  if(raw>0 || stripped>0) detailLines.push(`Punctuation: raw ${fmt(raw)} vs stripped ${fmt(stripped)}${stripDelta>0?` (−${fmt(stripDelta)})`:''}`);
+  if(blockChars>0) detailLines.push(`Repeated blocks: −${fmt(blockChars)} across ${fmt(blockLines)} line${blockLines===1?'':'s'} (${collapse?'applied':'off'})`);
+  if(nonJpLines>0) detailLines.push(`Non-Japanese lines: −${fmt(nonJpChars)} across ${fmt(nonJpLines)} line${nonJpLines===1?'':'s'} (${requireJp?'applied':'off'})`);
+  if(dups>0) detailLines.push(`Repeated lines skipped: ${fmt(dups)}`);
+  const detailHtml=detailLines.length
+    ? `<details class="gsm-breakdown" style="margin-top:0.35rem"><summary style="cursor:pointer;font-size:0.76rem;color:var(--muted)">Counting breakdown</summary><ul class="tips" style="margin:0.35rem 0 0">${detailLines.map(l=>`<li>${escapeHtml(l)}</li>`).join('')}</ul></details>`
+    : '';
 
   meta.hidden=false;
-  meta.innerHTML=compareHtml+`<div class="gsm-chips">${stripChip}</div>`+loggedNote;
+  meta.innerHTML=summaryHtml+warnHtml+detailHtml;
   if(effect){
-    if(raw>0 || stripped>0){
-      let t=
-        `Punctuation: raw ${fmt(raw)} → stripped ${fmt(stripped)}`+
-        (stripDelta>0?` (−${fmt(stripDelta)})`:'');
-      if(blockChars>0){
-        t+=` · Repeated blocks −${fmt(blockChars)} in ${fmt(blockLines)} line(s)`+
-          (collapse?' (on)':' (off — turn on to apply)');
-      }else if(collapse){
-        t+=' · No repeated blocks in pending lines';
-      }
-      if(dups) t+=` · ${fmt(dups)} repeated line(s) skipped`;
-      t+=`. Ready to log: ${fmt(total)} (${mode}). Save to keep.`;
-      effect.textContent=t;
-    }else{
-      effect.textContent=
-        'Nothing pending yet. Toggle options above, then save for auto and manual logs.';
-    }
+    effect.textContent=(raw>0||total>0)
+      ? `Preview: ${fmt(total)} chars ready (${mode}). Save to apply.`
+      : 'Nothing pending yet. Save options for future logs.';
   }
 }
 function gsmPaintPrefs(prefs){
@@ -1626,9 +1145,14 @@ function gsmRenderConnection(st){
       syncWarning ? 'warn' : 'ok'
     );
 }
+let _lastGsmDigest='';
 async function loadGsmPanel(opts){
-  if(!document.getElementById('gsm-fold')) return;
+  const fold=document.getElementById('gsm-fold');
+  if(!fold) return;
   const fromUser=!!(opts&&opts.fromUser);
+  const bg=!!(opts&&opts.background);
+  const preserveMsg=!!(opts&&opts.preserveMsg);
+  if(bg && (queueInteractionActive(fold) || fold.querySelector('details.gsm-breakdown[open]'))) return;
   const btn=document.getElementById('gsm-refresh-btn');
   const prevLabel=btn?btn.textContent:'Refresh';
   if(fromUser && btn){
@@ -1665,13 +1189,12 @@ async function loadGsmPanel(opts){
     gsmRenderConnection(st);
     if(sub) sub.textContent=gsmModeSubLabel(st.prefs);
     gsmShowReadyUI(true);
-    // Keep Refresh disabled until the full user-triggered load finishes
     if(fromUser && btn){
       btn.disabled=true;
       btn.classList.add('gsm-busy');
       btn.textContent='Refreshing…';
     }
-    const summary=await refreshGsmPreview({fromUser});
+    const summary=await refreshGsmPreview({fromUser, background:bg, preserveMsg});
     if(fromUser){
       const chars=summary&&summary.chars!=null?Number(summary.chars):null;
       const games=summary&&summary.games!=null?Number(summary.games):null;
@@ -1708,6 +1231,8 @@ async function loadGsmPanel(opts){
 async function refreshGsmPreview(opts){
   const fromUser=!!(opts&&opts.fromUser);
   const liveOnly=!!(opts&&opts.liveOnly);
+  const bg=!!(opts&&opts.background);
+  const preserveMsg=!!(opts&&opts.preserveMsg);
   const tbody=document.getElementById('gsm-preview-rows');
   try{
     const live=gsmLiveCounting();
@@ -1718,6 +1243,9 @@ async function refreshGsmPreview(opts){
       require_japanese: live.require_japanese?'true':'false',
     });
     const p=await (await fetch('/api/gsm/preview?'+qs.toString(),{cache:'no-store'})).json();
+    const digest=JSON.stringify({ok:p.ok,total:p.total_characters,raw:p.raw_characters,entries:p.entries,needs:p.needs_cursor_init});
+    if(bg && digest===_lastGsmDigest) return null;
+    _lastGsmDigest=digest;
     // Don't overwrite checkbox state during live toggle preview
     if(p.prefs && !liveOnly) gsmPaintPrefs(p.prefs);
     if(!p.ok && p.status && !p.status.ok){
@@ -1788,7 +1316,7 @@ async function refreshGsmPreview(opts){
       }
     }
     gsmSyncSelectionUI();
-    if(!fromUser && !liveOnly) gsmSetMsg('','');
+    if(!fromUser && !liveOnly && !bg && !preserveMsg) gsmSetMsg('','');
     const selected=gsmSelectedEntries(entries);
     const chars=selected.reduce((n,e)=>n+Number(e.characters||0),0);
     return {chars, games:selected.length, preview:p};
@@ -1855,7 +1383,7 @@ async function gsmLogToTadoku(){
     loadQueue();
     loadRecentLogs();
     if(typeof refreshMetrics==='function') refreshMetrics();
-    await loadGsmPanel();
+    await loadGsmPanel({preserveMsg:true});
   }catch(e){
     gsmSetMsg(String(e),'bad');
   }finally{
@@ -1899,7 +1427,7 @@ async function gsmSavePrefs(which){
       which==='counting'?'Counting settings saved.':
       'Settings saved.';
     gsmSetMsg(label,'ok');
-    await refreshGsmPreview();
+    await refreshGsmPreview({preserveMsg:true});
   }catch(e){
     gsmSetMsg(String(e),'bad');
   }
@@ -1912,14 +1440,14 @@ function gsmOnCountingToggle(){
   },120);
 }
 async function gsmMarkSynced(){
-  if(!confirm('Skip all current GSM text for Tadoku?\n\nThis only moves the export counter forward. Your GSM lines are not deleted. New play after this will count again.')) return;
   const btn=document.getElementById('gsm-mark-btn');
+  if(!armButtonConfirm(btn,'Confirm skip all?')) return;
   if(btn) btn.disabled=true;
   try{
     const r=await fetch('/api/gsm/mark-synced',{method:'POST'});
     const j=await r.json();
     gsmSetMsg(r.ok?(j.message||'Starting point set.'):(j.detail||j.message||'Failed'), r.ok?'ok':'bad');
-    await loadGsmPanel();
+    await loadGsmPanel({preserveMsg:true});
   }catch(e){
     gsmSetMsg(String(e),'bad');
   }finally{
@@ -1932,7 +1460,7 @@ async function gsmClearGameClick(ev){
   const key=String(btn.dataset.gameKey||'');
   const name=String(btn.dataset.gameName||'this game');
   if(!key) return;
-  if(!confirm(`Clear Ready-to-log for ${name}?\n\nSkips current pending characters for this game only. GSM lines are not deleted. Other games are unchanged.`)) return;
+  if(!armButtonConfirm(btn,'Confirm clear?')) return;
   btn.disabled=true;
   try{
     const r=await fetch('/api/gsm/skip-game',{
@@ -1942,7 +1470,7 @@ async function gsmClearGameClick(ev){
     });
     const j=await r.json();
     gsmSetMsg(r.ok?(j.message||`Cleared ${name}.`):(j.detail||j.message||'Failed'), r.ok?'ok':'bad');
-    await loadGsmPanel();
+    await loadGsmPanel({preserveMsg:true});
   }catch(e){
     gsmSetMsg(String(e),'bad');
   }finally{
@@ -2175,10 +1703,14 @@ function absPaintRows(entries){
   });
   absSyncSelectionUI();
 }
+let _lastAbsDigest='';
 async function loadAbsPanel(opts){
   const fold=document.getElementById('abs-fold');
   if(!fold) return;
   const fromUser=!!(opts&&opts.fromUser);
+  const bg=!!(opts&&opts.background);
+  const preserveMsg=!!(opts&&opts.preserveMsg);
+  if(bg && queueInteractionActive(fold)) return;
   try{
     const st=await (await fetch('/api/abs/status',{cache:'no-store'})).json();
     absPaintPrefs(st.prefs||{});
@@ -2194,6 +1726,9 @@ async function loadAbsPanel(opts){
       return;
     }
     const p=await (await fetch('/api/abs/preview?refresh=true',{cache:'no-store'})).json();
+    const digest=JSON.stringify({total:p.total_pending_minutes,entries:p.entries});
+    if(bg && digest===_lastAbsDigest) return;
+    _lastAbsDigest=digest;
     absPaintPrefs(p.prefs||st.prefs||{});
     const entries=p.entries||[];
     const total=Number(p.total_pending_minutes||0);
@@ -2314,6 +1849,4 @@ bindFoldOpenPref('recent-logs-fold', 'immersion.recentLogs.open');
 bindFoldOpenPref('gsm-fold', 'immersion.gsm.open');
 bindFoldOpenPref('abs-fold', 'immersion.abs.open');
 bindFoldOpenPref('reading-fold', 'immersion.reading.open');
-bindFoldOpenPref('quick-log-fold', 'immersion.quickLog.open');
-try{ qlApplyTypeFields({applyDefaults:true}); }catch(e){}
 """

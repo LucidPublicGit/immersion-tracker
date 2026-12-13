@@ -29,8 +29,10 @@ SHARED_CSS = """
   --green-bg: rgba(16, 185, 129, 0.14);
   --amber: #fbbf24;
   --amber-bg: rgba(245, 158, 11, 0.14);
+  --warn: var(--amber);
   --red: #fb7185;
   --red-bg: rgba(244, 63, 94, 0.16);
+  --danger: var(--red);
   --blue: #38bdf8;
   --blue-bg: rgba(56, 189, 248, 0.14);
   /* external tool brand (icon tints only) */
@@ -54,9 +56,9 @@ SHARED_CSS = """
   --sp-5: 1.5rem;
   --sp-6: 2.5rem;
   /* type */
-  --font: "Inter", "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --mono: "IBM Plex Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
-  --display: "Inter", "IBM Plex Sans", system-ui, sans-serif;
+  --display: "IBM Plex Sans", system-ui, sans-serif;
   --text-xs: 0.70rem;
   --text-sm: 0.82rem;
   --text-md: 0.92rem;
@@ -64,8 +66,9 @@ SHARED_CSS = """
   --text-xl: 1.48rem;
   --text-metric: 2.05rem;
   /* layout */
-  --page-max: 1560px;
-  --page-max-wide: 1800px;
+  --page-max: 1440px;
+  --page-max-wide: 1680px;
+  --page-max-narrow: 980px;
   --topbar-h: 3.4rem;
   --rail-w: 224px;
   --sheet-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
@@ -88,9 +91,6 @@ body {
   padding-right: env(safe-area-inset-right, 0);
   padding-bottom: env(safe-area-inset-bottom, 0);
   background-color: var(--paper);
-  background-image:
-    radial-gradient(ellipse 90% 45% at 50% -15%, rgba(45, 212, 191, 0.08), transparent 60%),
-    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(129, 140, 248, 0.06), transparent 55%);
   color: var(--ink);
   line-height: 1.48;
   -webkit-font-smoothing: antialiased;
@@ -323,6 +323,7 @@ code {
   border-radius: 999px;
   white-space: nowrap;
 }
+.health-chip.ok, .health-chip[hidden] { display: none; }
 .health-chip.warn { color: var(--amber); background: var(--amber-bg); border-color: rgba(251, 191, 36, 0.3); }
 .health-chip.bad { color: var(--red); background: var(--red-bg); border-color: rgba(251, 113, 133, 0.35); }
 .rail-ql-btn {
@@ -407,14 +408,16 @@ code {
   max-width: var(--page-max);
   margin: 1.1rem auto 2.5rem;
   padding: 1.25rem 1.5rem 1.9rem;
-  background: rgba(20, 26, 38, 0.55);
+  background: rgba(20, 26, 38, 0.65);
   border: 1px solid var(--line);
   box-shadow: var(--sheet-shadow);
   border-radius: 14px;
 }
 .page-wide { max-width: var(--page-max-wide); }
+.page-narrow { max-width: var(--page-max-narrow); }
 @media (max-width: 720px) {
   .page {
+    width: auto;
     margin: 0.5rem max(0.4rem, env(safe-area-inset-left, 0)) 1.5rem max(0.4rem, env(safe-area-inset-right, 0));
     padding: 0.85rem 0.75rem 1.25rem;
   }
@@ -486,48 +489,10 @@ code {
   margin-top: 0.2rem;
   font-family: var(--mono);
 }
-/* Pipeline desk note — hard to miss */
-.desk-note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.85rem;
-  margin: 0 0 var(--sp-4);
-  padding: 0.65rem 0.85rem;
-  border: 1px solid rgba(251, 191, 36, 0.32);
-  border-radius: var(--radius);
-  background: linear-gradient(90deg, var(--amber-bg) 0%, var(--panel) 65%);
-  font-size: var(--text-sm);
-  color: var(--ink-soft);
-  line-height: 1.45;
-}
-.desk-note.hidden { display: none; }
-.desk-note-pipe b {
-  font-weight: 700;
-  color: var(--ink);
-  font-size: 0.95em;
-}
-.desk-note-pipe .pipe-arrow {
-  color: var(--accent);
-  font-family: var(--mono);
-  font-weight: 700;
-  margin: 0 0.2rem;
-}
-.desk-note-dismiss {
-  margin-left: auto;
-  font-size: var(--text-xs);
-  font-weight: 700;
-  padding: 0.3rem 0.55rem;
-  min-height: 1.75rem;
-  background: var(--panel);
-  border-color: var(--ink);
-  color: var(--ink-soft);
-}
-.desk-note-dismiss:hover { color: var(--ink); background: var(--paper-2); }
-
 /* Immersion volume — secondary ledger (context, not primary work) */
 .immersion-panel {
-  border: var(--frame-work);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   background: var(--panel);
   margin: var(--sp-3) 0 var(--sp-3);
   overflow: hidden;
@@ -706,18 +671,16 @@ code {
   flex-shrink: 0;
 }
 .series-chip.on {
-  border-color: var(--ink);
+  border-color: var(--accent);
   color: var(--ink);
-  background: var(--panel);
-  box-shadow: inset 0 0 0 1px var(--ink);
+  background: var(--paper-2);
 }
 .series-chip.off {
-  opacity: 1;
+  opacity: 0.65;
   color: var(--muted);
   background: var(--paper-2);
   border-style: dashed;
   border-color: var(--line);
-  box-shadow: none;
 }
 .immersion-chart-wrap {
   position: relative;
@@ -725,7 +688,8 @@ code {
   min-height: 220px;
   border: 1px solid var(--line);
   background: var(--panel);
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
+  overflow: hidden;
 }
 .immersion-chart-wrap canvas {
   width: 100% !important;
@@ -737,15 +701,16 @@ code {
   position: absolute;
   pointer-events: none;
   z-index: 5;
-  background: var(--ink);
-  color: var(--accent-ink);
-  font-size: 0.75rem;
-  padding: 0.45rem 0.6rem;
-  border-radius: 4px;
-  box-shadow: 0 6px 20px rgba(28, 25, 20, 0.25);
+  background: var(--panel-2);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  font-size: 0.76rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-inner);
+  box-shadow: var(--sheet-shadow);
   max-width: 240px;
   display: none;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 .immersion-chart-tip strong {
   display: block;
@@ -851,7 +816,7 @@ code {
   min-width: var(--heat-cell, 12px);
   min-height: var(--heat-cell, 12px);
   border-radius: 2px;
-  border: 1px solid rgba(28, 25, 20, 0.08);
+  border: 1px solid var(--line);
   background: var(--paper-2);
   box-sizing: border-box;
   cursor: default;
@@ -909,7 +874,7 @@ button.heat-cell {
   width: 11px;
   height: 11px;
   border-radius: 2px;
-  border: 1px solid rgba(28, 25, 20, 0.08);
+  border: 1px solid var(--line);
   display: inline-block;
 }
 .immersion-heat-legend .heat-swatch.l0 { background: #182030; }
@@ -930,9 +895,9 @@ button.heat-cell {
   align-items: baseline;
   justify-content: space-between;
   gap: 0.35rem 1rem;
-  margin: 0 0 var(--sp-4);
-  padding: 0 0 0.65rem;
-  border-bottom: 2px solid var(--ink);
+  margin: 0 0 1rem;
+  padding: 0 0 0.85rem;
+  border-bottom: 1px solid var(--line);
 }
 .mast h1 {
   margin: 0;
@@ -1058,15 +1023,21 @@ button.heat-cell {
   flex: 1 1 auto;
   min-width: 0;
 }
-/* Sticky submit/msg on Inbox only — keeps primary CTA under topbar */
+/* Sticky submit/msg on Inbox only — clears mobile topbar, sits flush on desktop rail */
 .page-inbox .inbox-ops-bar {
   position: sticky;
   top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
   z-index: 15;
   background: var(--panel);
-  border-bottom: 1px solid var(--line-strong, var(--line));
-  margin: 0 -0.15rem 0.35rem;
-  padding: 0.45rem 0.35rem 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-inner);
+  margin: 0 0 0.45rem;
+  padding: 0.5rem 0.65rem;
+}
+@media (min-width: 960px) {
+  .page-inbox .inbox-ops-bar {
+    top: 0.5rem;
+  }
 }
 .page-inbox .fold-toolbar {
   align-items: flex-start;
@@ -1121,9 +1092,9 @@ button.heat-cell {
   flex-direction: column;
   gap: 0.55rem;
   margin: 0 0 0.75rem;
-  padding: 0.65rem 0.75rem;
-  border: 1px solid var(--ink);
-  border-radius: 3px;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   background: var(--paper-2);
   font-size: 0.82rem;
   line-height: 1.35;
@@ -1151,9 +1122,9 @@ button.heat-cell {
   min-width: 8rem;
   font-family: var(--mono);
   font-size: 0.78rem;
-  padding: 0.35rem 0.5rem;
-  border: 1px solid var(--ink);
-  border-radius: 2px;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-inner);
   background: var(--panel-2);
 }
 .session-banner-form input[type="password"] {
@@ -1174,9 +1145,9 @@ button.heat-cell {
   line-height: 1.4;
   margin-bottom: 0.75rem;
 }
-.fold-gsm .gsm-banner.ok { border-color: color-mix(in srgb, var(--green, #2a7a4b) 40%, var(--line)); }
-.fold-gsm .gsm-banner.warn { border-color: color-mix(in srgb, var(--warn, #b8860b) 45%, var(--line)); }
-.fold-gsm .gsm-banner.bad { border-color: color-mix(in srgb, var(--red, #b33) 45%, var(--line)); }
+.fold-gsm .gsm-banner.ok { border-color: color-mix(in srgb, var(--green) 40%, var(--line)); }
+.fold-gsm .gsm-banner.warn { border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
+.fold-gsm .gsm-banner.bad { border-color: color-mix(in srgb, var(--red) 45%, var(--line)); }
 .fold-gsm .gsm-stats {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1222,9 +1193,9 @@ button.heat-cell {
   font-family: var(--mono);
   margin: 0.25rem 0 0.5rem;
 }
-.fold-gsm .gsm-msg.ok { color: var(--green, #2a7a4b); }
-.fold-gsm .gsm-msg.warn { color: var(--warn, #9a6b00); }
-.fold-gsm .gsm-msg.bad { color: var(--red, #b33); }
+.fold-gsm .gsm-msg.ok { color: var(--green); }
+.fold-gsm .gsm-msg.warn { color: var(--amber); }
+.fold-gsm .gsm-msg.bad { color: var(--red); }
 .fold-gsm .gsm-count-meta {
   margin: 0 0 0.55rem;
   padding: 0.5rem 0.65rem;
@@ -1260,10 +1231,10 @@ button.heat-cell {
   background: color-mix(in srgb, var(--accent) 7%, var(--panel));
 }
 .fold-gsm .gsm-raw-strip.has-savings {
-  border-color: color-mix(in srgb, var(--warn, #9a6b00) 45%, var(--line));
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--line));
 }
 .fold-gsm .gsm-count-warn {
-  color: var(--warn, #9a6b00);
+  color: var(--amber);
   font-weight: 600;
   margin: 0.15rem 0 0.35rem;
 }
@@ -1294,13 +1265,13 @@ button.heat-cell {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--accent, #3a6ea5);
+  color: var(--accent);
   margin-left: 0.1rem;
 }
 .fold-gsm .gsm-raw-strip-diff {
   font-size: 0.8rem;
   font-weight: 700;
-  color: var(--warn, #9a6b00);
+  color: var(--amber);
   margin-left: auto;
 }
 .fold-gsm .gsm-raw-strip-diff.same {
@@ -1383,7 +1354,7 @@ button.heat-cell {
   height: 1rem;
   margin: 0;
   cursor: pointer;
-  accent-color: var(--accent, #3b6d9c);
+  accent-color: var(--accent);
 }
 .fold-gsm .gsm-table .gsm-clear-game {
   margin-left: 0.5rem;
@@ -1445,7 +1416,7 @@ button.heat-cell {
 }
 .fold-abs .abs-dot.logged { background: rgba(52, 211, 153, 0.35); }
 .fold-abs .abs-dot.pending { background: var(--accent); }
-.fold-abs .abs-dot.empty { background: color-mix(in srgb, var(--line) 70%, var(--panel-2, #ddd)); border: 1px solid var(--line); box-sizing: border-box; }
+.fold-abs .abs-dot.empty { background: color-mix(in srgb, var(--line) 70%, var(--panel-2)); border: 1px solid var(--line); box-sizing: border-box; }
 /* Duration bar: already logged (light) | to log (dark) | remaining */
 .fold-abs .abs-bar-stack {
   display: flex;
@@ -1527,7 +1498,7 @@ button.heat-cell {
   width: 1rem;
   height: 1rem;
   margin: 0;
-  accent-color: var(--accent, #3b6d9c);
+  accent-color: var(--accent);
   cursor: pointer;
 }
 /* Table = hard column lock across rows */
@@ -1554,7 +1525,7 @@ button.heat-cell {
 }
 .fold-abs .abs-table tr:last-child td { border-bottom: 0; }
 .fold-abs .abs-row:hover td {
-  background: color-mix(in srgb, var(--accent, #3b6d9c) 5%, transparent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
 .fold-abs .abs-td-check {
   padding-left: 0.55rem;
@@ -1571,7 +1542,7 @@ button.heat-cell {
   width: 1rem;
   height: 1rem;
   margin: 0;
-  accent-color: var(--accent, #3b6d9c);
+  accent-color: var(--accent);
   cursor: pointer;
 }
 .fold-abs .abs-td-cover {
@@ -1592,7 +1563,7 @@ button.heat-cell {
   background:
     linear-gradient(135deg,
       color-mix(in srgb, var(--line) 70%, transparent),
-      color-mix(in srgb, var(--accent, #3b6d9c) 18%, var(--panel)));
+      color-mix(in srgb, var(--accent) 18%, var(--panel)));
 }
 .fold-abs .abs-td-main {
   min-width: 0;
@@ -1982,20 +1953,20 @@ button.heat-cell {
 button {
   font-family: inherit;
   cursor: pointer;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-inner);
   font-weight: 700;
   font-size: 0.82rem;
   padding: 0.4rem 0.75rem;
   min-height: 2rem;
-  background: var(--panel);
+  background: var(--panel-2);
   color: var(--ink);
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
-button:hover { background: var(--paper-2); border-color: var(--ink-soft); }
-button:active { background: var(--panel-2); }
+button:hover { background: #232d42; border-color: var(--accent); }
+button:active { background: var(--paper-2); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 /* Primary CTA — process remains supported alias indefinitely */
 button.process,
@@ -2085,16 +2056,12 @@ button.primary:hover,
   transition: transform 0.15s;
 }
 .home-insight[open] > summary .chev { transform: rotate(90deg); }
-.home-nav-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0.5rem 0 1rem;
-}
 .help-fold {
   border: var(--frame-quiet);
+  border-radius: var(--radius);
   background: var(--panel);
   margin: 0.5rem 0;
+  overflow: hidden;
 }
 .help-fold > summary {
   list-style: none;
@@ -2137,11 +2104,48 @@ button.danger {
   border-color: rgba(251, 113, 133, 0.4);
 }
 button.danger:hover { background: rgba(244, 63, 94, 0.28); color: #ffe4e6; }
+button.is-armed,
 button.danger.log-del-btn.is-armed {
   background: #7f1d1d;
-  border-color: #450a0a;
+  color: #fff;
+  border-color: rgba(251, 113, 133, 0.65);
   animation: log-del-pulse 1s ease infinite alternate;
 }
+button.is-armed:hover {
+  background: #991b1b;
+  color: #fff;
+  border-color: var(--red);
+}
+button.is-armed-ok {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: rgba(45, 212, 191, 0.7);
+  animation: log-del-pulse 1s ease infinite alternate;
+}
+button.is-armed-ok:hover {
+  background: var(--accent-hover);
+  color: var(--accent-ink);
+}
+.th-sort-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  padding: 0;
+  min-height: 0;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  justify-content: flex-start;
+  cursor: pointer;
+}
+.th-sort-btn:hover { background: transparent; color: var(--ink); border-color: transparent; }
+.th-sort-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 @keyframes log-del-pulse {
   from { filter: brightness(1); }
   to { filter: brightness(1.12); }
@@ -2170,7 +2174,7 @@ button.danger.log-del-btn.is-armed {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 0.75rem;
+  gap: 0.75rem;
   padding: 0.65rem 0.75rem;
   background: var(--paper-2);
   border-bottom: 1px solid var(--line);
@@ -2275,66 +2279,6 @@ th {
   font-weight: 600;
 }
 
-/* Secondary zones */
-.rail {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: 0.85rem;
-  margin-top: 0.25rem;
-}
-@media (max-width: 780px) { .rail { grid-template-columns: 1fr; } }
-.block {
-  border: 1px solid var(--line-strong);
-  background: var(--panel);
-  padding: 0.85rem 0.95rem;
-}
-.block h2 {
-  margin: 0 0 0.55rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 0.4rem;
-}
-.tool-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 0.45rem;
-}
-.tool-tile {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 0.55rem;
-  border: 1px solid var(--line);
-  background: var(--panel-2);
-  color: var(--ink);
-  text-decoration: none;
-  font-size: 0.82rem;
-  font-weight: 650;
-}
-.tool-tile:hover {
-  border-color: var(--ink);
-  background: var(--paper-2);
-  text-decoration: none;
-}
-.tool-tile .ico {
-  width: 28px; height: 28px;
-  display: grid; place-items: center;
-  flex-shrink: 0;
-  border: 1px solid var(--line);
-  background: var(--panel-2);
-}
-.tool-tile .ico svg { width: 16px; height: 16px; }
-.tool-tile.plex .ico { background: var(--plex); border-color: #b87e08; color: #111; }
-.tool-tile.jellyfin .ico { color: var(--jellyfin); }
-.tool-tile.tautulli .ico { color: var(--tautulli); }
-.tool-tile.sheets .ico { color: var(--sheets); }
-.tool-tile.tadoku .ico { color: var(--tadoku); }
-.tool-tile.youtube .ico { color: var(--youtube); }
-.tool-tile .go { margin-left: auto; color: var(--faint); font-size: 0.75rem; font-weight: 500; }
 .tips { margin: 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.84rem; }
 .tips li { margin: 0.3rem 0; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 0.35rem; }
@@ -2342,6 +2286,7 @@ th {
   display: inline-block;
   padding: 0.28rem 0.55rem;
   border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
   background: var(--panel-2);
   color: var(--ink-soft);
   font-size: 0.75rem;
@@ -2349,7 +2294,7 @@ th {
   font-family: var(--mono);
   text-decoration: none;
 }
-a.chip:hover { border-color: var(--ink); color: var(--ink); text-decoration: none; }
+a.chip:hover { border-color: var(--accent); color: var(--ink); text-decoration: none; }
 .footer-note {
   margin-top: 1.5rem;
   padding-top: 0.65rem;
@@ -2383,12 +2328,23 @@ label {
   color: var(--muted);
   margin: 0.5rem 0 0.2rem;
 }
-input, select, textarea {
+label.check-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
   width: 100%;
   box-sizing: border-box;
   padding: 0.45rem 0.55rem;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-inner);
   /* explicit colors — Windows native <select> dark-mode contrast bug */
   background-color: var(--paper-2);
   color: var(--ink);
@@ -2396,36 +2352,40 @@ input, select, textarea {
   font-size: var(--control-fs);
   min-height: 2.25rem;
 }
+input[type="checkbox"], input[type="radio"] {
+  width: 1rem;
+  height: 1rem;
+  min-height: 0;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
 input::placeholder, textarea::placeholder {
   color: var(--faint);
   opacity: 1;
 }
-input:hover, select:hover, textarea:hover { border-color: var(--ink-soft); }
-input:focus, select:focus, textarea:focus { outline: none; }
+input:not([type="checkbox"]):not([type="radio"]):hover, select:hover, textarea:hover { border-color: var(--ink-soft); }
 input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 0;
+  outline-offset: 1px;
   border-color: var(--accent);
 }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem; }
 @media (max-width: 700px) { .row { grid-template-columns: 1fr; } }
 
-/* Quick log form */
-.ql-form .ql-type-field { flex: 0 1 10rem; min-width: 8rem; }
-.ql-form .ql-amount-field { flex: 0 1 9rem; min-width: 7rem; }
-.ql-form .ql-pos-field { flex: 1 1 10rem; min-width: 8rem; }
-.ql-form .ql-pos-inputs { display: flex; gap: 0.4rem; }
-.ql-form .ql-pos-inputs input { flex: 1; min-width: 0; }
+/* Quick log combobox suggestions */
 .ql-suggest {
   position: absolute;
   z-index: 40;
   left: 0; right: 0;
-  top: calc(100% - 0.1rem);
+  top: calc(100% + 0.15rem);
   max-height: 16rem;
   overflow: auto;
   border: 1px solid var(--line-strong);
+  border-radius: var(--radius-inner);
   background: var(--panel-2);
-  box-shadow: 0 6px 18px rgba(0,0,0,0.08);
+  box-shadow: var(--sheet-shadow);
 }
 .ql-opt {
   display: flex;
@@ -2435,35 +2395,21 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   width: 100%;
   text-align: left;
   border: 0;
+  border-radius: 0;
   border-bottom: 1px solid var(--line);
   background: transparent;
-  padding: 0.45rem 0.6rem;
+  padding: 0.45rem 0.65rem;
   cursor: pointer;
   font: inherit;
   color: inherit;
 }
 .ql-opt:last-child { border-bottom: 0; }
-.ql-opt:hover, .ql-opt.is-active { background: var(--blue-bg, #eef5ff); }
-.ql-opt-title { font-weight: 600; font-size: 0.9rem; }
+.ql-opt:hover, .ql-opt.is-active { background: var(--blue-bg); }
+.ql-opt-title { font-weight: 600; font-size: 0.88rem; }
 .ql-opt-sub { font-size: 0.72rem; color: var(--muted); font-family: var(--mono); }
 
 /* Catalog page */
 .page-catalog .mast { margin-bottom: 0.65rem; }
-.how-card {
-  border: 1px solid var(--line-strong);
-  border-left: 3px solid var(--blue);
-  background: var(--blue-bg);
-  padding: 0.75rem 0.95rem;
-  margin: 0.5rem 0 0.85rem;
-}
-.how-card h2 {
-  margin: 0 0 0.4rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--blue);
-}
 .how-steps {
   margin: 0;
   padding-left: 1.2rem;
@@ -2485,23 +2431,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   margin-top: 0.85rem;
   padding-top: 0.7rem;
   border-top: 1px solid var(--line);
-}
-.check-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  margin: 0;
-  font-size: 0.84rem;
-  font-weight: 600;
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--ink-soft);
-  cursor: pointer;
-}
-.check-label input[type="checkbox"] {
-  width: auto;
-  margin: 0;
-  accent-color: var(--accent);
 }
 .btn-row { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-left: auto; }
 .form-msg {
@@ -2618,7 +2547,7 @@ table.catalog-table th .sort-ind {
   color: var(--green);
 }
 .queue-table tr.row-failed td {
-  background: color-mix(in srgb, var(--red-bg, #f8e8e6) 55%, transparent);
+  background: color-mix(in srgb, var(--red-bg) 65%, transparent);
 }
 .queue-table .q-fail {
   display: block;
@@ -2626,7 +2555,7 @@ table.catalog-table th .sort-ind {
   font-family: var(--mono);
   font-size: 0.72rem;
   font-weight: 600;
-  color: var(--danger, #a33);
+  color: var(--red);
   line-height: 1.35;
   white-space: normal;
   max-width: 28rem;
@@ -2648,10 +2577,10 @@ table.catalog-table th .sort-ind {
   align-items: center;
   gap: 0.55rem 0.75rem;
   margin: 0 0 var(--sp-4);
-  padding: 0.75rem 0.9rem;
-  border: 2px solid var(--ink);
-  background: var(--amber-bg);
-  box-shadow: 2px 2px 0 rgba(20, 17, 14, 0.08);
+  padding: 0.75rem 0.95rem;
+  border: 1px solid rgba(45, 212, 191, 0.28);
+  border-radius: var(--radius);
+  background: var(--panel);
 }
 a.dash-cta-btn,
 a.primary.dash-cta-btn {
@@ -2665,7 +2594,7 @@ a.primary.dash-cta-btn {
   font-weight: 700;
   font-size: 0.9rem;
   text-decoration: none !important;
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
 }
 a.dash-cta-btn:hover {
   background: var(--accent-hover);
@@ -2720,7 +2649,7 @@ a.dash-cta-btn:hover {
 .page-reading .reading-msg.err { color: var(--red); }
 .hidden-by-tab { display: none !important; }
 
-/* Quick-log FAB + dialog (all pages) */
+/* Quick-log FAB + unified dialog (all pages) */
 .fab-log {
   position: fixed;
   right: 1rem;
@@ -2729,13 +2658,13 @@ a.dash-cta-btn:hover {
   width: 3.25rem;
   height: 3.25rem;
   border-radius: 999px;
-  border: 2px solid var(--ink);
+  border: none;
   background: var(--accent);
   color: var(--accent-ink);
   font-size: 1.75rem;
   font-weight: 700;
   line-height: 1;
-  box-shadow: 0 6px 18px rgba(20, 17, 14, 0.22);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2743,86 +2672,149 @@ a.dash-cta-btn:hover {
   min-height: 0;
 }
 .fab-log:hover { background: var(--accent-hover); }
-.nav-more-menu .nav-more-btn {
-  display: block;
-  width: 100%;
-  text-align: left;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-weight: 650;
-  color: var(--ink);
-  padding: 0.45rem 0.75rem;
-  cursor: pointer;
-  min-height: 2.25rem;
+@media (min-width: 960px) {
+  .fab-log { display: none; }
 }
-.nav-more-menu .nav-more-btn:hover { background: var(--paper-2); }
-.fab-log-dialog {
-  border: 2px solid var(--ink);
-  border-radius: var(--radius);
+.fab-log-dialog,
+.modal-dialog {
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
   padding: 0;
   background: var(--panel);
   color: var(--ink);
-  max-width: 22rem;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  overflow: visible;
+}
+.fab-log-dialog {
+  max-width: 28rem;
   width: calc(100vw - 2rem);
-  box-shadow: var(--sheet-shadow);
 }
-.fab-log-dialog::backdrop {
-  background: rgba(20, 17, 14, 0.45);
+.modal-dialog.gsm-matches-dialog {
+  width: min(1040px, calc(100vw - 2rem));
+  max-height: 90vh;
+  overflow: hidden;
 }
-.fab-log-dialog .fab-log-head {
+.modal-dialog.gsm-matches-dialog iframe {
+  display: block;
+  width: 100%;
+  height: 76vh;
+  border: 0;
+  background: var(--paper);
+}
+.modal-dialog.ti-dialog {
+  max-width: 680px;
+  width: calc(100vw - 2rem);
+  max-height: 85vh;
+  overflow: auto;
+}
+.fab-log-dialog::backdrop,
+.modal-dialog::backdrop {
+  background: rgba(6, 9, 15, 0.72);
+  backdrop-filter: blur(3px);
+}
+.fab-log-dialog .fab-log-head,
+.modal-dialog .modal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.65rem 0.85rem;
-  border-bottom: 1px solid var(--line-strong);
+  padding: 0.7rem 0.95rem;
+  border-bottom: 1px solid var(--line);
   background: var(--panel-2);
   font-family: var(--display);
   font-weight: 600;
+  border-radius: 12px 12px 0 0;
 }
-.fab-log-dialog .fab-log-body {
-  padding: 0.85rem;
+.modal-dialog .modal-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.modal-dialog .modal-body {
+  padding: 0.95rem 1.1rem 1.15rem;
+}
+.ti-orig { margin: 0 0 0.45rem; font-size: var(--text-sm); }
+.ti-dialog-form label { margin-top: 0.65rem; }
+.ti-result-row {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
   display: grid;
+  gap: 0.25rem;
+  font-size: var(--text-sm);
+}
+.ti-result-row:last-child { border-bottom: 0; }
+.ti-result-match { color: var(--green); font-size: var(--text-xs); font-weight: 600; }
+.ti-result-warn { color: var(--amber); font-size: var(--text-xs); margin: 0.15rem 0; }
+.ti-result-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.25rem; }
+.fab-log-dialog .fab-log-body {
+  padding: 0.95rem 1rem 1.05rem;
+  display: grid;
+  gap: 0.6rem;
+}
+.fab-log-dialog .fab-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 0.55rem;
+}
+@media (max-width: 480px) {
+  .fab-log-dialog .fab-row { grid-template-columns: 1fr; }
+}
+.fab-log-dialog .fab-title-wrap {
+  position: relative;
 }
 .fab-log-dialog label {
   display: grid;
-  gap: 0.2rem;
+  gap: 0.22rem;
+  margin: 0;
   font-size: var(--text-xs);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
 }
-.fab-log-dialog input,
+.fab-log-dialog input:not([type="checkbox"]),
 .fab-log-dialog select {
   font: inherit;
   font-size: var(--text-md);
-  font-weight: 600;
+  font-weight: 500;
   text-transform: none;
   letter-spacing: 0;
   color: var(--ink);
   border: 1px solid var(--line-strong);
-  background: var(--panel);
+  background: var(--paper-2);
   padding: 0.45rem 0.55rem;
-  min-height: 2.5rem;
+  min-height: 2.4rem;
   width: 100%;
+}
+.fab-log-dialog .fab-pos-inputs {
+  display: flex;
+  gap: 0.4rem;
+}
+.fab-log-dialog .fab-pos-inputs input { flex: 1; min-width: 0; }
+.fab-log-dialog .fab-ai-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+.fab-log-dialog .fab-ai-row .msg {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-family: var(--mono);
 }
 .fab-log-dialog .fab-log-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 0.5rem;
   margin-top: 0.25rem;
 }
 .fab-log-dialog .fab-log-actions button {
   flex: 1 1 auto;
-  min-height: 2.75rem;
+  min-height: 2.55rem;
 }
 .global-toast {
   position: fixed;
   left: 50%;
-  bottom: 5rem;
+  bottom: 1.25rem;
   transform: translateX(-50%);
   z-index: 90;
   display: flex;
@@ -2830,12 +2822,19 @@ a.dash-cta-btn:hover {
   align-items: center;
   gap: 0.5rem 0.75rem;
   max-width: min(28rem, calc(100vw - 1.5rem));
-  padding: 0.65rem 0.85rem;
-  border: 2px solid var(--ink);
-  background: var(--panel);
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel-2);
   box-shadow: var(--sheet-shadow);
   font-size: var(--text-sm);
-  font-weight: 650;
+  font-weight: 600;
+}
+@media (max-width: 959px) {
+  .global-toast { bottom: 5rem; }
+}
+body:has(.sel-toast.open) .global-toast {
+  bottom: 5.75rem;
 }
 .global-toast.hidden { display: none !important; }
 .global-toast .toast-msg { flex: 1 1 10rem; }
@@ -2966,7 +2965,7 @@ a.dash-cta-btn:hover {
 /* ── Yoru Studio: Split-Pane Inbox & Dark Polish ── */
 .inbox-split {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(360px, 0.9fr);
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.85fr);
   gap: 1.1rem;
   align-items: start;
 }
@@ -2987,6 +2986,42 @@ a.dash-cta-btn:hover {
 .inbox-split-side .fold {
   margin: 0;
 }
+.inbox-split-side .reading-summary {
+  grid-template-columns: 1fr;
+  gap: 0.45rem;
+}
+.inbox-split-side .reading-stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.7rem;
+}
+.inbox-split-side .reading-stat .v {
+  font-size: 1.05rem;
+  margin-top: 0;
+}
+.inbox-split-side .reading-stat .sub {
+  display: none;
+}
+.inbox-split-side .fold-abs .abs-table {
+  table-layout: auto;
+}
+.inbox-split-side .fold-abs .abs-col-bar,
+.inbox-split-side .fold-abs .abs-td-bar,
+.inbox-split-side .fold-abs .abs-col-cover,
+.inbox-split-side .fold-abs .abs-td-cover {
+  display: none;
+}
+.inbox-split-side .fold-abs .abs-col-check { width: 1.8rem; }
+.inbox-split-side .fold-abs .abs-col-main { width: auto; }
+.inbox-split-side .fold-abs .abs-col-mins { width: 4.5rem; }
+.inbox-split-side .fold-abs .abs-col-log { width: 3.2rem; }
+.inbox-split-side .fold-abs .abs-title,
+.inbox-split-side .fold-abs .abs-meta {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 1120px) {
   .inbox-split {
     grid-template-columns: 1fr;
@@ -2995,46 +3030,13 @@ a.dash-cta-btn:hover {
     position: static;
   }
 }
-.fold, .group, .card, .how-card, .help-fold {
+.fold, .group, .card, .help-fold {
   border-radius: var(--radius);
   overflow: hidden;
 }
-.mast {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 0.85rem;
-  margin-bottom: 1rem;
-}
-.mast h1 {
-  letter-spacing: -0.02em;
-}
-input, select, textarea {
-  background: var(--paper-2);
-  color: var(--ink);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-inner);
-}
-input:focus, select:focus, textarea:focus {
-  border-color: var(--accent);
-  outline: none;
-  box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.2);
-}
-button, .btn {
-  border-radius: var(--radius-inner);
-}
-.fab-log {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border: none;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-}
-@media (min-width: 960px) {
-  .fab-log { display: none; }
-}
-.fab-log-dialog {
-  background: var(--panel);
-  color: var(--ink);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
+.queue-table-wrap {
+  width: 100%;
+  overflow-x: auto;
 }
 
 /* ── Title identity compact inline controls ── */
@@ -3066,18 +3068,6 @@ button, .btn {
   white-space: nowrap;
   border-radius: 6px;
 }
-dialog[data-title-identification] {
-  background: var(--panel);
-  color: var(--ink);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  padding: 1.25rem 1.4rem;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
-}
-dialog[data-title-identification]::backdrop {
-  background: rgba(6, 9, 15, 0.7);
-  backdrop-filter: blur(3px);
-}
 
 /* ── Generous TITLE column widths across tables ── */
 .recent-table th:first-child,
@@ -3103,12 +3093,6 @@ dialog[data-title-identification]::backdrop {
 }
 
 /* ── Pending queue cover art & YouTube thumbnails ── */
-.group-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-}
 .group-head-info {
   flex: 1 1 220px;
   min-width: 0;
@@ -3157,10 +3141,10 @@ dialog[data-title-identification]::backdrop {
   background: var(--paper-2);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
-/* Pending queue Title column: wrap vertically instead of stretching wide */
+/* Pending queue Title column: wrap vertically cleanly without clipping action columns */
 .queue-table td:nth-child(3),
 .queue-table th:nth-child(3) {
-  width: 18rem;
+  min-width: 11rem;
   max-width: 22rem;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -3184,26 +3168,14 @@ dialog[data-title-identification]::backdrop {
 }
 
 /* ── Finished vs Unfinished pending content styling ── */
-.group.group-finished {
-  border-color: rgba(52, 211, 153, 0.35);
-}
 .group.group-unfinished {
   border-color: rgba(251, 191, 36, 0.32);
-}
-.queue-table tr.row-finished td {
-  background: rgba(16, 185, 129, 0.06);
-}
-.queue-table tr.row-finished td:first-child {
-  box-shadow: inset 3px 0 0 var(--green);
 }
 .queue-table tr.row-unfinished td {
   background: rgba(245, 158, 11, 0.065);
 }
 .queue-table tr.row-unfinished td:first-child {
   box-shadow: inset 3px 0 0 var(--amber);
-}
-.queue-table tr.row-finished:hover td {
-  background: rgba(16, 185, 129, 0.11);
 }
 .queue-table tr.row-unfinished:hover td {
   background: rgba(245, 158, 11, 0.115);
@@ -3258,8 +3230,8 @@ def nav_html(
     def cls(name: str) -> str:
         return ' class="active"' if active == name else ""
 
-    # Job-shaped nav: Inbox · Logs · Race · More (Progress at /progress, hidden from topbar)
-    more_names = {"reading", "catalog", "home", "settings"}
+    # Progress stays available at /progress but remains hidden from topbar/nav.
+    more_names = {"gsm"}
     more_cls = ' class="nav-more active"' if active in more_names else ' class="nav-more"'
 
     sheets_btn = ""
@@ -3269,7 +3241,6 @@ def nav_html(
       <span class="ico">{icon("sheets")}</span><span class="tool-label">Sheets</span>
     </a>"""
 
-    # Brand lands on Inbox (daily ops); dashboard remains at /
     brand_cls = ' class="topbar-brand active"' if active in ("queue", "inbox") else ' class="topbar-brand"'
 
     def current(name: str) -> str:
@@ -3278,6 +3249,19 @@ def nav_html(
     queue_active = active in ("queue", "inbox")
     queue_cls = ' class="active"' if queue_active else ""
     queue_cur = ' aria-current="page"' if queue_active else ""
+
+    try:
+        from app.media.local_ai import enabled as _local_ai_enabled
+        ai_btn_html = (
+            '<div class="fab-ai-row">'
+            '<button type="button" class="secondary" id="fab-ql-ai-find">Find similar titles</button>'
+            '<button type="button" class="secondary" id="fab-ql-ai-cancel" hidden>Cancel</button>'
+            '<span id="fab-ql-ai-msg" class="msg" role="status" aria-live="polite"></span>'
+            '</div>'
+            if _local_ai_enabled() else ""
+        )
+    except Exception:
+        ai_btn_html = ""
 
     return f"""
 <a class="skip-link" href="#main">Skip to content</a>
@@ -3302,11 +3286,10 @@ def nav_html(
     <a href="/settings"{cls("settings")}{current("settings")}>Settings</a>
     <details{more_cls}>
       <summary>Utilities</summary>
-      <div class="nav-more-menu" role="menu">
-        <a href="/progress"{cls("progress")} role="menuitem">Progress</a>
-        <a href="/gsm-games"{cls("gsm")} role="menuitem">GSM Games</a>
-        <a href="/api/backup" role="menuitem" download>Backup DB</a>
-        <a href="/docs" target="_blank" rel="noopener" role="menuitem">API docs ↗</a>
+      <div class="nav-more-menu">
+        <a href="/gsm-games"{cls("gsm")}{current("gsm")}>GSM Games</a>
+        <a href="/api/backup" download>Backup DB</a>
+        <a href="/docs" target="_blank" rel="noopener">API docs ↗</a>
       </div>
     </details>
   </nav>
@@ -3325,46 +3308,66 @@ def nav_html(
       <span class="ico">{icon("tadoku")}</span><span class="tool-label">Tadoku</span>
     </a>
     {sheets_btn}
-    <span class="health-chip ok" id="shell-health" role="status" aria-live="polite" title="Server health">
+    <span class="health-chip ok" id="shell-health" role="status" aria-live="polite" title="Server health" hidden>
       <span class="status-dot" id="shell-health-dot"></span>
-      <span id="shell-health-text">…</span>
+      <span id="shell-health-text"></span>
     </span>
-    <button type="button" class="rail-ql-btn" onclick="document.getElementById('fab-log')?.click()" title="Quick log">+ Quick Log</button>
+    <button type="button" class="rail-ql-btn" id="rail-ql-btn" title="Quick log">+ Quick Log</button>
   </nav>
 </header>
 <button type="button" class="fab-log" id="fab-log" title="Quick log" aria-label="Quick log">+</button>
-<dialog class="fab-log-dialog" id="fab-log-dialog" aria-label="Quick log">
+<dialog class="fab-log-dialog" id="fab-log-dialog" aria-labelledby="fab-ql-heading">
   <div class="fab-log-head">
-    <span>Quick log</span>
+    <span id="fab-ql-heading">Quick log</span>
     <button type="button" class="secondary" id="fab-ql-close" aria-label="Close">×</button>
   </div>
-  <div class="fab-log-body">
-    <label>Type
-      <select id="fab-ql-type">
-        <option value="anime">Anime</option>
-        <option value="manga">Manga</option>
-        <option value="book">Book</option>
-        <option value="audiobook">Audiobook</option>
-        <option value="visual_novel">VN</option>
-        <option value="show">Show</option>
-        <option value="movie">Movie</option>
-        <option value="game">Game</option>
-        <option value="youtube">YouTube</option>
-        <option value="podcast">Podcast</option>
-        <option value="study">Study</option>
-      </select>
-    </label>
-    <label>Title
-      <input id="fab-ql-title" type="text" autocomplete="off" placeholder="Work title"/>
-    </label>
-    <label id="fab-ql-amount-wrap">Amount
-      <input id="fab-ql-amount" type="number" step="any" min="0" placeholder="24"/>
-    </label>
+  <form class="fab-log-body" id="fab-ql-form" autocomplete="off">
+    <input type="hidden" id="fab-ql-series" value=""/>
+    <div class="fab-row">
+      <label>Type
+        <select id="fab-ql-type">
+          <option value="anime">Anime</option>
+          <option value="manga">Manga</option>
+          <option value="book">Book</option>
+          <option value="audiobook">Audiobook</option>
+          <option value="visual_novel">VN</option>
+          <option value="show">Show</option>
+          <option value="movie">Movie</option>
+          <option value="game">Game</option>
+          <option value="youtube">YouTube</option>
+          <option value="podcast">Podcast</option>
+          <option value="study">Study</option>
+        </select>
+      </label>
+      <label id="fab-ql-amount-wrap"><span id="fab-ql-amount-label">Amount (minutes)</span>
+        <input id="fab-ql-amount" type="number" step="any" min="0" placeholder="24" required/>
+      </label>
+    </div>
+    <div class="fab-title-wrap">
+      <label for="fab-ql-title">Title</label>
+      <input id="fab-ql-title" type="text" autocomplete="off" placeholder="Search catalog or enter work title…" required
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fab-ql-suggest"/>
+      <div id="fab-ql-suggest" class="ql-suggest" hidden role="listbox" aria-label="Catalog suggestions"></div>
+    </div>
+    {ai_btn_html}
+    <div class="fab-row">
+      <div id="fab-ql-pos-wrap">
+        <label id="fab-ql-pos-label" for="fab-ql-episode">Season / Episode</label>
+        <div class="fab-pos-inputs">
+          <input id="fab-ql-season" type="number" step="1" placeholder="S" aria-label="Season"/>
+          <input id="fab-ql-episode" type="number" step="1" placeholder="E" aria-label="Episode"/>
+        </div>
+      </div>
+      <label>Notes <span class="faint" style="display:inline;font-weight:500">(optional)</span>
+        <input id="fab-ql-notes" type="text" placeholder="Optional note"/>
+      </label>
+    </div>
+    <p class="field-hint" id="fab-ql-hint" style="margin:0"></p>
     <div class="fab-log-actions">
-      <button type="button" class="primary" id="fab-ql-submit">Log &amp; submit</button>
+      <button type="submit" class="primary" id="fab-ql-submit">Log &amp; submit</button>
       <button type="button" class="secondary" id="fab-ql-queue">Queue only</button>
     </div>
-  </div>
+  </form>
 </dialog>
 <div class="global-toast hidden" id="global-toast" role="status" aria-live="polite">
   <span class="toast-msg"></span>
@@ -3379,27 +3382,28 @@ def nav_html(
   const text = document.getElementById('shell-health-text');
   if (chip && dot && text) {{
     async function ping() {{
+      if (document.hidden) return;
       try {{
         const r = await fetch('/api/health', {{ cache: 'no-store' }});
         if (r.ok) {{
           chip.className = 'health-chip ok';
-          chip.setAttribute('aria-hidden', 'true');
-          text.textContent = 'online';
+          chip.hidden = true;
+          text.textContent = '';
         }} else {{
           chip.className = 'health-chip warn';
-          chip.removeAttribute('aria-hidden');
+          chip.hidden = false;
           text.textContent = 'degraded';
         }}
       }} catch (e) {{
         chip.className = 'health-chip bad';
-        chip.removeAttribute('aria-hidden');
+        chip.hidden = false;
         text.textContent = 'offline';
       }}
     }}
     ping();
     setInterval(ping, 60000);
   }}
-  /* More menu: close on outside click / Escape */
+  /* Utilities menu: close on outside click / Escape */
   document.querySelectorAll('details.nav-more').forEach((d) => {{
     document.addEventListener('click', (ev) => {{
       if (!d.open) return;
@@ -3420,9 +3424,9 @@ def nav_html(
     opts = opts || {{}};
     const el = document.getElementById('global-toast');
     if (!el) return;
-    const text = el.querySelector('.toast-msg');
+    const textEl = el.querySelector('.toast-msg');
     const undoBtn = el.querySelector('.toast-undo');
-    if (text) text.textContent = msg || '';
+    if (textEl) textEl.textContent = msg || '';
     el.dataset.logId = opts.logId != null ? String(opts.logId) : '';
     if (undoBtn) undoBtn.hidden = !opts.logId;
     el.classList.remove('hidden');
@@ -3475,66 +3479,345 @@ def nav_html(
     }});
     if (dismiss) dismiss.addEventListener('click', () => toast.classList.add('hidden'));
   }}
-  /* Quick log FAB */
+
+  /* Unified Quick Log dialog (rail button + mobile FAB) */
   const fab = document.getElementById('fab-log');
+  const railBtn = document.getElementById('rail-ql-btn');
   const dlg = document.getElementById('fab-log-dialog');
-  if (fab && dlg) {{
+  const form = document.getElementById('fab-ql-form');
+  if (dlg && form) {{
     const titleEl = document.getElementById('fab-ql-title');
     const typeEl = document.getElementById('fab-ql-type');
+    const seriesEl = document.getElementById('fab-ql-series');
     const amountEl = document.getElementById('fab-ql-amount');
-    const amountWrap = document.getElementById('fab-ql-amount-wrap');
-    const UNIT_BY_TYPE = {{
-      book: 'characters', manga: 'pages', visual_novel: 'characters',
-      anime: 'minutes', show: 'minutes', movie: 'minutes', youtube: 'minutes',
-      podcast: 'minutes', game: 'minutes', study: 'minutes',
-      audiobook: 'minutes_high_density'
+    const amountLabel = document.getElementById('fab-ql-amount-label');
+    const posWrap = document.getElementById('fab-ql-pos-wrap');
+    const posLabel = document.getElementById('fab-ql-pos-label');
+    const seasonEl = document.getElementById('fab-ql-season');
+    const epEl = document.getElementById('fab-ql-episode');
+    const notesEl = document.getElementById('fab-ql-notes');
+    const suggestEl = document.getElementById('fab-ql-suggest');
+    const aiFindBtn = document.getElementById('fab-ql-ai-find');
+    const aiCancelBtn = document.getElementById('fab-ql-ai-cancel');
+    const aiMsgEl = document.getElementById('fab-ql-ai-msg');
+    const TYPE_META = {{
+      anime: {{ unit: 'minutes', pos: 'se', ph: '24', defAmt: 24 }},
+      show: {{ unit: 'minutes', pos: 'se', ph: '45', defAmt: 24 }},
+      movie: {{ unit: 'minutes', pos: 'none', ph: '110', defAmt: 90 }},
+      youtube: {{ unit: 'minutes', pos: 'none', ph: '15' }},
+      podcast: {{ unit: 'minutes', pos: 'none', ph: '30' }},
+      game: {{ unit: 'minutes', pos: 'none', ph: '60' }},
+      study: {{ unit: 'minutes', pos: 'none', ph: '20' }},
+      audiobook: {{ unit: 'minutes_high_density', pos: 'none', ph: '45' }},
+      book: {{ unit: 'characters', pos: 'vol', ph: '10000' }},
+      manga: {{ unit: 'pages', pos: 'vol', ph: '30' }},
+      visual_novel: {{ unit: 'characters', pos: 'none', ph: '10000' }},
     }};
     const UNIT_LABEL = {{
       minutes: 'minutes', minutes_high_density: 'minutes (dense)',
-      pages: 'pages', characters: 'characters'
+      pages: 'pages', characters: 'characters',
     }};
-    function fabSyncAmountLabel() {{
+    const hintEl = document.getElementById('fab-ql-hint');
+    let _catCache = null;
+    let _progByKey = {{}};
+    let _catPromise = null;
+    let _suggestHits = [];
+    let _activeIdx = -1;
+    let _selectedKey = '';
+    let _aiCtrl = null;
+    let _aiSeq = 0;
+
+    function esc(s) {{
+      return String(s ?? '').replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));
+    }}
+    function norm(s) {{
+      return String(s || '').toLowerCase().normalize('NFKC').replace(/[\\s\\-_]+/g, ' ').trim();
+    }}
+    function syncTypeFields() {{
       const ct = (typeEl && typeEl.value) || 'anime';
-      const u = UNIT_BY_TYPE[ct] || 'minutes';
-      if (amountWrap) {{
-        const input = amountWrap.querySelector('input');
-        amountWrap.textContent = 'Amount (' + (UNIT_LABEL[u] || u) + ')';
-        if (input) amountWrap.appendChild(input);
+      const meta = TYPE_META[ct] || TYPE_META.anime;
+      if (amountLabel) amountLabel.textContent = 'Amount (' + (UNIT_LABEL[meta.unit] || meta.unit) + ')';
+      if (amountEl) amountEl.placeholder = meta.ph || '24';
+      if (posWrap) {{
+        if (meta.pos === 'none') {{
+          posWrap.hidden = true;
+          if (seasonEl) seasonEl.value = '';
+          if (epEl) epEl.value = '';
+        }} else if (meta.pos === 'vol') {{
+          posWrap.hidden = false;
+          if (posLabel) posLabel.textContent = 'Volume';
+          if (seasonEl) {{ seasonEl.hidden = true; seasonEl.value = ''; }}
+          if (epEl) {{ epEl.hidden = false; epEl.placeholder = 'Vol'; epEl.setAttribute('aria-label', 'Volume'); }}
+        }} else {{
+          posWrap.hidden = false;
+          if (posLabel) posLabel.textContent = 'Season / Episode';
+          if (seasonEl) {{ seasonEl.hidden = false; seasonEl.placeholder = 'S'; }}
+          if (epEl) {{ epEl.hidden = false; epEl.placeholder = 'E'; epEl.setAttribute('aria-label', 'Episode'); }}
+        }}
       }}
     }}
-    function openFab() {{
-      /* Prefer full quick-log fold on inbox/home when present */
-      const fold = document.getElementById('quick-log-fold');
-      if (fold) {{
-        fold.open = true;
-        fold.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
-        const t = document.getElementById('ql-title');
-        if (t) setTimeout(() => t.focus(), 200);
-        return;
+    async function ensureCatalog() {{
+      if (_catCache) return _catCache;
+      if (_catPromise) return _catPromise;
+      _catPromise = (async () => {{
+        try {{
+          const [catRes, progRes] = await Promise.all([
+            fetch('/api/catalog'),
+            fetch('/api/progress').catch(() => null),
+          ]);
+          const cat = catRes.ok ? await catRes.json() : [];
+          _catCache = Array.isArray(cat) ? cat : [];
+          _progByKey = {{}};
+          if (progRes && progRes.ok) {{
+            const prog = await progRes.json();
+            for (const it of (prog && prog.items) || []) {{
+              if (it && it.series_key) _progByKey[it.series_key] = it;
+            }}
+          }}
+        }} catch (e) {{
+          _catCache = _catCache || [];
+        }} finally {{
+          _catPromise = null;
+        }}
+        return _catCache;
+      }})();
+      return _catPromise;
+    }}
+    function nextPosition(p, ct) {{
+      const meta = TYPE_META[ct] || TYPE_META.anime;
+      if (!p || meta.pos === 'none') return {{ season: null, episode: null, label: '' }};
+      const vol = meta.pos === 'vol';
+      let s = vol ? null : p.progress_season;
+      let e = p.progress_episode;
+      if (e == null && p.max_episode != null) e = p.max_episode;
+      if (e == null && p.episodes_logged) e = p.episodes_logged;
+      if (e == null) {{
+        if (vol) return {{ season: null, episode: 1, label: 'Vol 1' }};
+        return {{ season: s != null ? s : 1, episode: 1, label: 'S01E01' }};
       }}
-      fabSyncAmountLabel();
+      e = Number(e) + 1;
+      if (!vol && s != null) {{
+        const tot = (p.season_totals && p.season_totals[String(s)]) || null;
+        if (tot != null && e > Number(tot)) {{ s = Number(s) + 1; e = 1; }}
+      }}
+      const label = vol ? `Vol ${{e}}` : (s != null ? `S${{String(s).padStart(2,'0')}}E${{String(e).padStart(2,'0')}}` : `E${{String(e).padStart(2,'0')}}`);
+      return {{ season: s, episode: e, label }};
+    }}
+    function closeSuggest() {{
+      if (!suggestEl) return;
+      suggestEl.hidden = true;
+      suggestEl.innerHTML = '';
+      _suggestHits = [];
+      _activeIdx = -1;
+      if (titleEl) {{
+        titleEl.setAttribute('aria-expanded', 'false');
+        titleEl.removeAttribute('aria-activedescendant');
+      }}
+    }}
+    function paintSuggest(hits) {{
+      if (!suggestEl) return;
+      _suggestHits = hits.slice(0, 8);
+      _activeIdx = -1;
+      if (!_suggestHits.length) {{ closeSuggest(); return; }}
+      suggestEl.innerHTML = _suggestHits.map((h, i) => `
+        <button type="button" class="ql-opt" role="option" id="fab-ql-opt-${{i}}" aria-selected="false" data-idx="${{i}}">
+          <span class="ql-opt-title">${{esc(h.display_title || h.series_key)}}${{h._ai ? ' · AI' : ''}}</span>
+          <span class="ql-opt-sub">${{esc(h.content_type || '')}} · ${{esc(h.series_key || '')}}</span>
+        </button>`).join('');
+      suggestEl.hidden = false;
+      if (titleEl) titleEl.setAttribute('aria-expanded', 'true');
+      suggestEl.querySelectorAll('.ql-opt').forEach(btn => {{
+        btn.addEventListener('mousedown', (ev) => {{
+          ev.preventDefault();
+          pickSuggest(Number(btn.dataset.idx));
+        }});
+      }});
+    }}
+    function highlightSuggest(idx) {{
+      if (!suggestEl || !_suggestHits.length) return;
+      _activeIdx = ((idx % _suggestHits.length) + _suggestHits.length) % _suggestHits.length;
+      suggestEl.querySelectorAll('.ql-opt').forEach((btn, i) => {{
+        const on = i === _activeIdx;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+        if (on && titleEl) {{
+          titleEl.setAttribute('aria-activedescendant', btn.id);
+          btn.scrollIntoView({{ block: 'nearest' }});
+        }}
+      }});
+    }}
+    async function pickSuggest(idx) {{
+      const h = _suggestHits[idx];
+      if (!h) return;
+      _selectedKey = h.series_key || '';
+      if (titleEl) titleEl.value = h.display_title || h.series_key || '';
+      if (seriesEl) seriesEl.value = _selectedKey;
+      const ct = (h.content_type && TYPE_META[h.content_type]) ? h.content_type : ((typeEl && typeEl.value) || 'anime');
+      if (typeEl && TYPE_META[ct]) {{
+        typeEl.value = ct;
+        syncTypeFields();
+      }}
+      closeSuggest();
+      const meta = TYPE_META[ct] || TYPE_META.anime;
+      const p = _selectedKey ? _progByKey[_selectedKey] : null;
+      const next = nextPosition(p, ct);
+      if (meta.pos !== 'none') {{
+        if (seasonEl) seasonEl.value = next.season != null ? String(next.season) : '';
+        if (epEl) epEl.value = next.episode != null ? String(next.episode) : '';
+      }}
+      let lastLog = null;
+      if (_selectedKey) {{
+        try {{
+          const lr = await fetch('/api/logs?series_key=' + encodeURIComponent(_selectedKey) + '&limit=1');
+          if (lr.ok) {{
+            const rows = await lr.json();
+            if (Array.isArray(rows) && rows.length) lastLog = rows[0];
+          }}
+        }} catch (e) {{}}
+      }}
+      if (_selectedKey !== (h.series_key || '')) return;
+      const amt = (lastLog && Number(lastLog.amount) > 0) ? lastLog.amount : meta.defAmt;
+      if (amountEl && amt != null) amountEl.value = String(amt);
+      if (hintEl) {{
+        const parts = [ct];
+        if (next.label) parts.push('next ' + next.label);
+        if (lastLog && lastLog.amount != null) parts.push(`last ${{lastLog.amount}} ${{lastLog.unit || ''}}`.trim());
+        hintEl.textContent = parts.join(' · ');
+      }}
+      if (amountEl) amountEl.focus();
+    }}
+    async function onTitleInput() {{
+      _selectedKey = '';
+      if (seriesEl) seriesEl.value = '';
+      if (hintEl) hintEl.textContent = '';
+      const q = norm(titleEl && titleEl.value);
+      if (q.length < 1) {{ closeSuggest(); return; }}
+      const cat = await ensureCatalog();
+      const hits = cat.filter(c => norm([c.display_title, c.series_key, c.aliases].join(' ')).includes(q));
+      paintSuggest(hits);
+    }}
+    if (titleEl) {{
+      titleEl.addEventListener('input', onTitleInput);
+      titleEl.addEventListener('focus', () => ensureCatalog());
+      titleEl.addEventListener('blur', () => setTimeout(closeSuggest, 140));
+      titleEl.addEventListener('keydown', (ev) => {{
+        if (!suggestEl || suggestEl.hidden) return;
+        if (ev.key === 'ArrowDown') {{ ev.preventDefault(); highlightSuggest(_activeIdx + 1); }}
+        else if (ev.key === 'ArrowUp') {{ ev.preventDefault(); highlightSuggest(_activeIdx <= 0 ? _suggestHits.length - 1 : _activeIdx - 1); }}
+        else if (ev.key === 'Enter' && _activeIdx >= 0) {{ ev.preventDefault(); pickSuggest(_activeIdx); }}
+        else if (ev.key === 'Escape') {{ ev.stopPropagation(); closeSuggest(); }}
+      }});
+    }}
+    function cancelAi() {{
+      _aiSeq++;
+      if (_aiCtrl) _aiCtrl.abort();
+      _aiCtrl = null;
+      if (aiFindBtn) aiFindBtn.disabled = false;
+      if (aiCancelBtn) aiCancelBtn.hidden = true;
+      if (aiMsgEl) aiMsgEl.textContent = '';
+    }}
+    if (aiCancelBtn) aiCancelBtn.addEventListener('click', cancelAi);
+    if (aiFindBtn) {{
+      aiFindBtn.addEventListener('click', async () => {{
+        cancelAi();
+        const query = (titleEl && titleEl.value || '').trim();
+        const kind = (typeEl && typeEl.value) || '';
+        if (query.length < 2) {{ if (aiMsgEl) aiMsgEl.textContent = 'Enter at least 2 characters.'; return; }}
+        const seq = _aiSeq, ctrl = new AbortController();
+        _aiCtrl = ctrl;
+        aiFindBtn.disabled = true;
+        if (aiCancelBtn) aiCancelBtn.hidden = false;
+        if (aiMsgEl) aiMsgEl.textContent = 'Finding similar titles…';
+        try {{
+          const cat = await ensureCatalog();
+          const r = await fetch('/api/catalog/suggestions', {{
+            method: 'POST',
+            headers: {{ 'Content-Type': 'application/json' }},
+            body: JSON.stringify({{ query, content_type: kind }}),
+            signal: ctrl.signal,
+          }});
+          if (!r.ok) throw new Error('unavailable');
+          const data = await r.json();
+          if (seq !== _aiSeq) return;
+          if (data.available === false) {{
+            if (aiMsgEl) aiMsgEl.textContent = data.reason === 'scope_unverified'
+              ? 'Use normal search for a specific season or edition.'
+              : 'Local AI unavailable. Normal title search still works.';
+            return;
+          }}
+          const q = norm(query);
+          const hits = cat.filter(c => norm([c.display_title, c.series_key, c.aliases].join(' ')).includes(q));
+          const seen = new Set(hits.map(h => h.series_key));
+          let added = 0;
+          for (const row of data.suggestions || []) {{
+            const c = cat.find(x => x.series_key === row.series_key && x.content_type === kind);
+            if (c && !seen.has(c.series_key)) {{ hits.push({{ ...c, _ai: true }}); seen.add(c.series_key); added++; }}
+          }}
+          paintSuggest(hits);
+          if (aiMsgEl) aiMsgEl.textContent = added ? `${{added}} similar title(s) added.` : 'No additional close matches.';
+        }} catch (e) {{
+          if (seq === _aiSeq && aiMsgEl) aiMsgEl.textContent = 'Lookup unavailable. Normal title search still works.';
+        }} finally {{
+          if (seq === _aiSeq) {{ _aiCtrl = null; aiFindBtn.disabled = false; if (aiCancelBtn) aiCancelBtn.hidden = true; }}
+        }}
+      }});
+    }}
+    let _qlReturnFocus = null;
+    window.openQuickLog = function() {{
+      _qlReturnFocus = document.activeElement;
+      syncTypeFields();
+      closeSuggest();
       if (typeof dlg.showModal === 'function') dlg.showModal();
       else dlg.setAttribute('open', '');
-      if (titleEl) setTimeout(() => titleEl.focus(), 50);
-    }}
-    fab.addEventListener('click', openFab);
-    if (typeEl) typeEl.addEventListener('change', fabSyncAmountLabel);
+      if (titleEl) setTimeout(() => titleEl.focus(), 40);
+    }};
+    if (fab) fab.addEventListener('click', window.openQuickLog);
+    if (railBtn) railBtn.addEventListener('click', window.openQuickLog);
+    if (typeEl) typeEl.addEventListener('change', syncTypeFields);
     const closeBtn = document.getElementById('fab-ql-close');
     if (closeBtn) closeBtn.addEventListener('click', () => dlg.close());
+    dlg.addEventListener('close', () => {{
+      cancelAi();
+      closeSuggest();
+      if (_qlReturnFocus && typeof _qlReturnFocus.focus === 'function' && _qlReturnFocus.isConnected) {{
+        _qlReturnFocus.focus();
+      }}
+      _qlReturnFocus = null;
+    }});
+    dlg.addEventListener('click', (ev) => {{ if (ev.target === dlg) dlg.close(); }});
+
     async function fabSubmit(andApprove) {{
       const title = (titleEl && titleEl.value || '').trim();
       const amount = Number(amountEl && amountEl.value);
-      if (!title) {{ window.showAppToast('Title required', {{ ms: 3000 }}); return; }}
-      if (!(amount > 0)) {{ window.showAppToast('Amount must be > 0', {{ ms: 3000 }}); return; }}
+      if (!title) {{ window.showAppToast('Title required', {{ ms: 3000 }}); titleEl?.focus(); return; }}
+      if (!(amount > 0)) {{ window.showAppToast('Amount must be > 0', {{ ms: 3000 }}); amountEl?.focus(); return; }}
       const ct = (typeEl && typeEl.value) || 'anime';
+      const meta = TYPE_META[ct] || TYPE_META.anime;
       const body = {{
         content_type: ct,
         title,
         amount,
-        unit: UNIT_BY_TYPE[ct] || 'minutes',
+        unit: meta.unit || 'minutes',
         source: 'manual',
         tadoku_mode: andApprove ? 'auto' : 'pending',
       }};
+      const sk = (seriesEl && seriesEl.value || '').trim();
+      if (sk) body.series_key = sk;
+      const notes = (notesEl && notesEl.value || '').trim();
+      if (notes) body.notes = notes;
+      if (meta.pos === 'se') {{
+        const sv = seasonEl && seasonEl.value !== '' ? Number(seasonEl.value) : null;
+        const ev = epEl && epEl.value !== '' ? Number(epEl.value) : null;
+        if (sv != null && !Number.isNaN(sv)) body.season = sv;
+        if (ev != null && !Number.isNaN(ev)) body.episode = ev;
+      }} else if (meta.pos === 'vol') {{
+        const ev = epEl && epEl.value !== '' ? Number(epEl.value) : null;
+        if (ev != null && !Number.isNaN(ev)) body.episode = ev;
+      }}
+      const subBtn = document.getElementById('fab-ql-submit');
+      const qBtn = document.getElementById('fab-ql-queue');
+      if (subBtn) subBtn.disabled = true;
+      if (qBtn) qBtn.disabled = true;
       try {{
         const r = await fetch('/api/logs', {{
           method: 'POST',
@@ -3543,26 +3826,41 @@ def nav_html(
         }});
         let j = null; try {{ j = await r.json(); }} catch (e) {{}}
         if (!r.ok) {{
-          window.showAppToast((j && j.detail) ? JSON.stringify(j.detail) : 'Log failed', {{ ms: 5000 }});
+          window.showAppToast((j && j.detail) ? String(j.detail) : 'Log failed', {{ ms: 5000 }});
           return;
         }}
+        let toastLabel = (andApprove ? 'Submitted #' : 'Queued #') + j.id + ' · ' + title;
         if (andApprove && j.id) {{
-          await fetch('/api/logs/' + j.id + '/approve', {{ method: 'POST' }});
+          const ar = await fetch('/api/logs/' + j.id + '/approve', {{ method: 'POST' }});
+          if (!ar.ok) {{
+            let aj = null; try {{ aj = await ar.json(); }} catch (e) {{}}
+            toastLabel = 'Logged #' + j.id + ', but submit failed: ' + ((aj && aj.detail) ? String(aj.detail) : ('HTTP ' + ar.status));
+          }}
         }}
+        if (titleEl) titleEl.value = '';
         if (amountEl) amountEl.value = '';
+        if (seasonEl) seasonEl.value = '';
+        if (epEl) epEl.value = '';
+        if (notesEl) notesEl.value = '';
+        if (seriesEl) seriesEl.value = '';
+        if (hintEl) hintEl.textContent = '';
+        _selectedKey = '';
         dlg.close();
-        window.showAppToast((andApprove ? 'Submitted #' : 'Queued #') + j.id + ' · ' + title, {{ logId: j.id }});
+        window.showAppToast(toastLabel, {{ logId: j.id }});
         if (typeof loadQueue === 'function') loadQueue();
         if (typeof loadRecentLogs === 'function') loadRecentLogs();
         if (typeof refreshMetrics === 'function') refreshMetrics();
+        if (typeof loadLogs === 'function') loadLogs();
       }} catch (e) {{
         window.showAppToast('Log failed (network)', {{ ms: 4000 }});
+      }} finally {{
+        if (subBtn) subBtn.disabled = false;
+        if (qBtn) qBtn.disabled = false;
       }}
     }}
+    form.addEventListener('submit', (ev) => {{ ev.preventDefault(); fabSubmit(true); }});
     const qOnly = document.getElementById('fab-ql-queue');
-    const qSub = document.getElementById('fab-ql-submit');
     if (qOnly) qOnly.addEventListener('click', () => fabSubmit(false));
-    if (qSub) qSub.addEventListener('click', () => fabSubmit(true));
   }}
 }})();
 </script>

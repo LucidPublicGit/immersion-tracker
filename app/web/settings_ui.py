@@ -1,56 +1,151 @@
 """Focused app settings and transparent local-model activity."""
 SETTINGS_CSS = """
-.ai-settings{max-width:900px;margin:auto}.ai-settings section{border:1px solid var(--ink);background:var(--panel);padding:1rem;margin:1rem 0}
-.ai-settings label{display:block;margin:.65rem 0}.ai-settings input[type=text]{width:100%;box-sizing:border-box}
-.ai-settings .switch{display:flex;align-items:center;gap:.65rem}.ai-settings .switch input{width:18px;min-width:18px}
-.ai-settings .hint{font-size:.9rem;color:var(--muted);margin:.3rem 0 1rem}.ai-settings .activity{list-style:none;padding:0;max-height:350px;overflow:auto}
-.ai-settings .activity li{padding:.55rem 0;border-bottom:1px solid var(--ink);overflow-wrap:anywhere}
-.ai-settings .activity small{display:block;font-family:var(--mono)}.ai-settings #ai-worker-state{font-weight:600}
+.ai-settings .settings-card {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 1rem 1.15rem;
+  margin: 0.9rem 0;
+}
+.ai-settings .settings-card h2 {
+  margin: 0 0 0.65rem;
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+}
+.ai-settings label { display: block; margin: 0.65rem 0 0.25rem; }
+.ai-settings .switch {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.55rem 0;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+}
+.ai-settings .switch input { width: 17px; height: 17px; min-width: 17px; min-height: 0; margin: 0; }
+.ai-settings fieldset {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  padding: 0.85rem 1rem;
+  margin: 0.85rem 0;
+  background: var(--paper-2);
+}
+.ai-settings fieldset:disabled { opacity: 0.55; }
+.ai-settings legend {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  padding: 0 0.35rem;
+}
+.ai-settings .hint { font-size: var(--text-sm); color: var(--muted); margin: 0.25rem 0 0.75rem; }
+.ai-settings .settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem 1rem; margin: 0.5rem 0; }
+.ai-settings .activity { list-style: none; padding: 0; margin: 0.5rem 0 0; max-height: 320px; overflow: auto; }
+.ai-settings .activity li { padding: 0.55rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; font-size: var(--text-sm); }
+.ai-settings .activity li:last-child { border-bottom: 0; }
+.ai-settings .activity small { display: block; font-family: var(--mono); color: var(--muted); font-size: var(--text-xs); margin-bottom: 0.12rem; }
+.ai-settings #ai-worker-state { font-family: var(--mono); font-size: var(--text-sm); font-weight: 600; color: var(--ink); margin: 0 0 0.35rem; }
+.ai-settings .settings-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.65rem; }
+.ai-settings .settings-link-card {
+  display: flex; flex-direction: column; gap: 0.2rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--panel-2);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.ai-settings .settings-link-card:hover { border-color: var(--accent); background: var(--paper-2); text-decoration: none; }
+.ai-settings .settings-link-card strong { font-size: var(--text-sm); }
+.ai-settings .settings-link-card span { font-size: var(--text-xs); color: var(--muted); font-family: var(--mono); }
 """
 SETTINGS_BODY = """
-<main id="main" class="page ai-settings" tabindex="-1">
-<h1>Settings</h1>
-<section aria-labelledby="local-ai-heading">
-<h2 id="local-ai-heading">Local AI</h2>
-<p>Title suggestions use two separate tools. The local model is an embedding encoder, not a chat agent.</p>
-<ol>
-<li><b>Provider lookup:</b> the app sends a search title to AniList (anime/manga) or Jiten (other supported media), then compares provider titles and aliases. Automatic queue suggestions use this step.</li>
-<li><b>Optional local comparison:</b> when you choose “Use local AI suggestions” or “Find similar titles,” the installed model compares the query with known candidates. It does not browse the web, call those APIs or invent a title.</li>
-<li><b>GSM matching:</b> source names are compared with stored game names locally. Its optional AI comparison uses those stored games, without provider API calls. Accepted aliases apply to future uploads.</li>
-<li><b>Your acceptance:</b> accepting a suggestion saves a source-title mapping for future exports. The original name stays internal. Already-sent Tadoku logs stay unchanged.</li>
-</ol>
-<form id="ai-settings-form">
-<label class="switch"><input type="checkbox" name="local_ai_enabled"> Enable local AI comparison</label>
-<label class="switch"><input type="checkbox" name="web_enabled"> Enable title provider lookup</label>
-<p class="hint">Provider lookup sends the search title and medium to AniList or Jiten.</p>
-<label class="switch"><input type="checkbox" name="auto_suggest_enabled"> Automatically suggest titles on the queue</label>
-<p class="hint">Up to eight distinct titles per page session. This uses provider APIs, without loading the local model.</p>
-<fieldset id="ai-model-fields">
-<legend>Installed embedding model</legend>
-<label>Model folder on the native worker host <input type="text" name="model_path" maxlength="1024"></label>
-<p class="hint">Use an already-installed Sentence Transformers compatible embedding model. No automatic downloads or chat-model endpoint.</p>
-<label>Minimum match similarity <input type="number" name="minimum_similarity" min="-1" max="1" step="0.01"></label>
-<p class="hint">Current E5 default: 0.90. Scores vary by model; higher thresholds return fewer suggestions. A score is not identity confidence.</p>
-<details><summary>Model-specific prefixes</summary>
-<label>Query prefix <input type="text" name="query_prefix" maxlength="100"></label>
-<label>Title prefix <input type="text" name="document_prefix" maxlength="100"></label>
-<p class="hint">E5 uses “query: ” and “passage: ”. Other encoders may need empty or different prefixes.</p>
-</details>
-</fieldset>
-<p class="hint" id="ai-model-help"></p>
-<button type="submit" class="primary" disabled>Save settings</button>
-<p id="ai-settings-message" role="status"></p>
-</form>
-</section>
-<section aria-labelledby="ai-activity-heading">
-<h2 id="ai-activity-heading">Recent activity</h2>
-<p id="ai-worker-state" role="status">Checking native worker…</p>
-<p class="hint">The model runs only for requested comparisons and unloads afterward. CPU, memory and foreground-work guards remain fixed.</p>
-<button type="button" class="secondary" id="ai-refresh">Refresh activity</button>
-<label class="switch"><input type="checkbox" id="ai-live" checked> Live updates</label>
-<p class="hint" id="ai-activity-scope"></p>
-<ul class="activity" id="ai-activity" aria-label="Recent provider and local model work"></ul>
-</section>
+<main id="main" class="page page-narrow ai-settings" tabindex="-1">
+  <div class="mast">
+    <h1>Settings</h1>
+    <div class="meta">Local AI · provider lookup · integration shortcuts</div>
+  </div>
+
+  <section class="settings-card" aria-labelledby="local-ai-heading">
+    <h2 id="local-ai-heading">Local AI &amp; Title Matching</h2>
+    <details class="help-fold" style="margin:0 0 0.85rem">
+      <summary>How Provider lookup &amp; local matching work</summary>
+      <div class="help-body">
+        <ul class="tips">
+          <li><b>Provider lookup:</b> sends a search title to AniList (anime/manga) or Jiten (other supported media) to compare provider titles and aliases. Automatic queue suggestions use this step.</li>
+          <li><b>Optional local comparison:</b> when requested, the installed embedding encoder compares candidates locally without web access or chat inference.</li>
+          <li><b>GSM matching:</b> compares source names with stored game names locally; accepted aliases apply to future uploads.</li>
+          <li><b>Acceptance:</b> saves a source-title mapping for unsent and future exports without altering already-sent Tadoku logs.</li>
+        </ul>
+      </div>
+    </details>
+    <form id="ai-settings-form">
+      <label class="switch"><input type="checkbox" name="local_ai_enabled"> Enable local AI comparison</label>
+      <label class="switch"><input type="checkbox" name="web_enabled"> Enable title provider lookup</label>
+      <p class="hint">Sends search title and medium to AniList or Jiten.</p>
+      <label class="switch"><input type="checkbox" name="auto_suggest_enabled"> Automatically suggest titles on the queue</label>
+      <p class="hint">Up to eight distinct titles per session via provider APIs (does not load the local model).</p>
+      <fieldset id="ai-model-fields">
+        <legend>Installed embedding model</legend>
+        <label>Model folder on native worker host <input type="text" name="model_path" maxlength="1024"></label>
+        <p class="hint">Pre-installed Sentence Transformers compatible encoder (no automatic downloads).</p>
+        <label>Minimum match similarity <input type="number" name="minimum_similarity" min="-1" max="1" step="0.01"></label>
+        <p class="hint">E5 default: 0.90. Higher thresholds return fewer suggestions.</p>
+        <details class="help-fold" style="margin:0.5rem 0 0">
+          <summary>Model-specific prefixes</summary>
+          <div class="help-body">
+            <label style="margin-top:0">Query prefix <input type="text" name="query_prefix" maxlength="100"></label>
+            <label>Title prefix <input type="text" name="document_prefix" maxlength="100"></label>
+            <p class="hint" style="margin-bottom:0">E5 uses “query: ” and “passage: ”.</p>
+          </div>
+        </details>
+      </fieldset>
+      <p class="hint" id="ai-model-help"></p>
+      <div class="settings-row">
+        <button type="submit" class="primary" disabled>Save settings</button>
+        <span id="ai-settings-message" class="hint" style="margin:0" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </section>
+
+  <section class="settings-card" aria-labelledby="ai-activity-heading">
+    <h2 id="ai-activity-heading">Recent activity</h2>
+    <p id="ai-worker-state" role="status">Checking native worker…</p>
+    <p class="hint">The model runs only for requested comparisons and unloads afterward.</p>
+    <div class="settings-row">
+      <button type="button" class="secondary" id="ai-refresh">Refresh activity</button>
+      <label class="switch" style="margin:0"><input type="checkbox" id="ai-live" checked> Live updates</label>
+    </div>
+    <p class="hint" id="ai-activity-scope"></p>
+    <ul class="activity" id="ai-activity" aria-label="Recent provider and local model work"></ul>
+  </section>
+
+  <section class="settings-card" aria-labelledby="integrations-heading">
+    <h2 id="integrations-heading">Other configuration</h2>
+    <div class="settings-links">
+      <a class="settings-link-card" href="/queue">
+        <strong>Tadoku session &amp; auto-logging</strong>
+        <span id="settings-tadoku-state">Manage on Inbox · GSM · ABS · Hoshi</span>
+      </a>
+      <a class="settings-link-card" href="/catalog">
+        <strong>Jellyfin auto-submit &amp; aliases</strong>
+        <span>Japanese library defaults &amp; series keys</span>
+      </a>
+      <a class="settings-link-card" href="/gsm-games">
+        <strong>GSM game matching</strong>
+        <span>Map or ignore recorded game titles</span>
+      </a>
+      <a class="settings-link-card" href="/api/backup" download>
+        <strong>Download SQLite backup</strong>
+        <span>Snapshot local immersion database</span>
+      </a>
+    </div>
+  </section>
 </main>
 """
 SETTINGS_JS = r"""
@@ -82,7 +177,7 @@ async function refreshAISettings(fill=false){
     }
     events.sort((a,b)=>b.at-a.at);
     const list=document.getElementById('ai-activity');list.replaceChildren();
-    if(!events.length){const li=document.createElement('li');li.textContent='No work recorded yet. Queue title lookups and requested model comparisons will appear here.';list.appendChild(li);}
+    if(!events.length){const li=document.createElement('li');li.className='muted';li.textContent='No work recorded yet. Queue title lookups and requested model comparisons will appear here.';list.appendChild(li);}
     for(const event of events.slice(0,30)){
       const li=document.createElement('li'),meta=document.createElement('small'),message=document.createElement('span');
       meta.textContent=`${new Date(event.at*1000).toLocaleTimeString()} · ${event.kind}`;
@@ -111,4 +206,10 @@ aiForm.onsubmit=async event=>{
 document.getElementById('ai-refresh').onclick=()=>refreshAISettings(false);
 setInterval(()=>{if(!document.hidden&&document.getElementById('ai-live').checked)refreshAISettings(false);},4000);
 refreshAISettings(true);
+fetch('/api/tadoku/settings').then(r=>r.ok?r.json():null).then(s=>{
+  const el=document.getElementById('settings-tadoku-state');
+  if(!el||!s)return;
+  const st=s.session_status==='valid'?'Session active':s.session_status==='expired'?'Session expired — refresh on Inbox':'Configure on Inbox';
+  el.textContent=`${st} · ${s.contest?.name||'No contest'}`;
+}).catch(()=>{});
 """

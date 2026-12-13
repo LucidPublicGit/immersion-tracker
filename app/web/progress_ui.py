@@ -4,56 +4,34 @@ from __future__ import annotations
 
 from html import escape
 
-from app import __version__
-from app.web.styles import SHARED_CSS, nav_html
-
 PROGRESS_CSS = """
-/* ═══ Library Shelf — bold OPERATE redesign ═══ */
-.page-progress { max-width: 1280px; }
-.page-progress .mast { margin-bottom: 0.4rem; }
+/* ── Library Shelf (Yoru Studio) ── */
+.page-progress .mast { margin-bottom: 0.55rem; }
 .page-progress .mast h1 {
-  font-size: 1.55rem;
+  font-size: 1.5rem;
   letter-spacing: -0.02em;
 }
 
-/* LIBRARY PULSE — same ticket language as Queue ledger */
+/* Library pulse */
 .prog-pulse {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
-  gap: 0;
-  border: 3px solid var(--ink);
-  background: var(--panel);
+  gap: 0.65rem;
   margin: 0 0 0.85rem;
-  box-shadow: 4px 4px 0 rgba(20, 17, 14, 0.1);
-  position: relative;
-}
-.prog-pulse::before {
-  content: "LIBRARY";
-  position: absolute;
-  top: -0.55rem;
-  left: 0.75rem;
-  font-family: var(--mono);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  background: var(--panel-2);
-  color: var(--ink);
-  border: 1px solid var(--line-strong);
-  padding: 0.1rem 0.45rem;
-  line-height: 1.3;
 }
 .prog-pulse-cell {
-  padding: 0.75rem 0.9rem 0.7rem;
-  border-right: 1px solid var(--line-strong);
+  padding: 0.75rem 0.95rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
   min-width: 0;
 }
-.prog-pulse-cell:last-child { border-right: 0; }
 .prog-pulse-cell .k {
   font-family: var(--mono);
-  font-size: 0.65rem;
+  font-size: 0.68rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
   color: var(--muted);
   margin-bottom: 0.2rem;
 }
@@ -66,31 +44,18 @@ PROGRESS_CSS = """
   line-height: 1;
   color: var(--ink);
 }
-.prog-pulse-cell.has-work.st-active {
-  background: var(--blue-bg);
-}
+.prog-pulse-cell.has-work.st-active { background: var(--blue-bg); border-color: rgba(56, 189, 248, 0.35); }
 .prog-pulse-cell.has-work.st-active .v { color: var(--blue); }
-.prog-pulse-cell.has-work.st-finished {
-  background: var(--green-bg);
-}
+.prog-pulse-cell.has-work.st-finished { background: var(--green-bg); border-color: rgba(52, 211, 153, 0.35); }
 .prog-pulse-cell.has-work.st-finished .v { color: var(--green); }
-.prog-pulse-cell.has-work.st-dropped {
-  background: var(--red-bg);
-}
+.prog-pulse-cell.has-work.st-dropped { background: var(--red-bg); border-color: rgba(251, 113, 133, 0.35); }
 .prog-pulse-cell.has-work.st-dropped .v { color: var(--red); }
-.prog-pulse-cell.has-work.st-ignored {
-  background: var(--paper-2);
-}
+.prog-pulse-cell.has-work.st-ignored { background: var(--paper-2); }
 .prog-pulse-cell.has-work.st-ignored .v { color: var(--muted); }
 .prog-pulse-cell.is-selected {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
-  box-shadow: inset 0 0 0 1px var(--panel);
 }
-.prog-pulse-cell.is-selected.st-active { background: var(--blue-bg); }
-.prog-pulse-cell.is-selected.st-finished { background: var(--green-bg); }
-.prog-pulse-cell.is-selected.st-dropped { background: var(--red-bg); }
-.prog-pulse-cell.is-selected.st-ignored { background: var(--paper-2); }
 .prog-pulse-cell .s {
   font-family: var(--mono);
   font-size: 0.68rem;
@@ -99,21 +64,19 @@ PROGRESS_CSS = """
 }
 @media (max-width: 520px) {
   .prog-pulse { grid-template-columns: 1fr; }
-  .prog-pulse-cell { border-right: 0; border-bottom: 1px solid var(--line); }
-  .prog-pulse-cell:last-child { border-bottom: 0; }
   .prog-pulse-cell .v { font-size: 1.55rem; }
 }
 
-/* Command bar — ink work frame */
+/* Command bar */
 .prog-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.65rem 1rem;
-  margin-bottom: 0;
+  margin-bottom: 0.75rem;
   padding: 0.75rem 0.9rem;
-  border: 2.5px solid var(--ink);
-  border-bottom: none;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   background: var(--panel);
   justify-content: space-between;
 }
@@ -127,7 +90,7 @@ PROGRESS_CSS = """
 .prog-toolbar-ops {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.45rem;
   align-items: center;
   margin-left: auto;
 }
@@ -136,22 +99,22 @@ PROGRESS_CSS = """
 .prog-toolbar label {
   display: block;
   margin: 0 0 0.2rem;
-  font-size: 0.65rem;
+  font-size: 0.68rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.06em;
   color: var(--muted);
   font-family: var(--mono);
 }
 .prog-toolbar input, .prog-toolbar select {
   width: 100%;
   font: inherit;
-  font-size: 0.92rem;
-  padding: 0.45rem 0.55rem;
-  border: 1px solid var(--ink);
-  background: var(--panel-2);
+  font-size: 0.88rem;
+  padding: 0.42rem 0.55rem;
+  border: 1px solid var(--line-strong);
+  background: var(--paper-2);
   color: var(--ink);
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
   min-height: 2.25rem;
 }
 .prog-toolbar button, .mode-toggle button {
@@ -159,45 +122,42 @@ PROGRESS_CSS = """
   font: inherit;
   font-size: 0.82rem;
   font-weight: 700;
-  padding: 0.48rem 0.8rem;
+  padding: 0.45rem 0.8rem;
   min-height: 2.25rem;
-  border: 1px solid var(--ink);
+  border: 1px solid var(--line-strong);
   background: var(--panel-2);
   color: var(--ink);
   cursor: pointer;
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
 }
 .prog-toolbar button.primary {
   background: var(--accent);
   border-color: rgba(45, 212, 191, 0.45);
   color: var(--accent-ink);
-  padding: 0.48rem 1.1rem;
-  letter-spacing: 0.01em;
-  box-shadow: 2px 2px 0 rgba(20,17,14,0.12);
+  padding: 0.45rem 1.05rem;
 }
-.prog-toolbar button.primary:hover { background: var(--accent-hover); }
-.prog-toolbar button:hover { background: var(--paper-2); }
+.prog-toolbar button:hover { background: #232d42; border-color: var(--accent); }
 .prog-toolbar button.primary:hover { background: var(--accent-hover); color: var(--accent-ink); }
 .prog-toolbar button:disabled { opacity: 0.55; cursor: wait; }
 .mode-toggle {
   display: inline-flex;
-  border: 1.5px solid var(--ink);
-  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-inner);
+  background: var(--paper-2);
   overflow: hidden;
 }
 .mode-toggle button {
   border: none;
   border-radius: 0;
-  border-right: 1px solid var(--line-strong);
+  border-right: 1px solid var(--line);
   background: transparent;
+  color: var(--muted);
   min-height: 2.25rem;
 }
 .mode-toggle button:last-child { border-right: 0; }
 .mode-toggle button.active {
   background: var(--panel-2);
-  color: var(--ink);
-  border: 1px solid var(--line-strong);
-  box-shadow: none;
+  color: var(--accent);
 }
 .prog-overflow { position: relative; }
 .prog-overflow > summary {
@@ -206,9 +166,11 @@ PROGRESS_CSS = """
   font: inherit;
   font-size: 0.82rem;
   font-weight: 700;
-  padding: 0.48rem 0.75rem;
-  border: 1px solid var(--ink);
-  background: var(--panel);
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-inner);
+  background: var(--panel-2);
+  color: var(--ink);
   min-height: 2.25rem;
   display: inline-flex;
   align-items: center;
@@ -217,24 +179,27 @@ PROGRESS_CSS = """
 .prog-overflow-menu {
   position: absolute;
   right: 0;
-  top: calc(100% + 3px);
+  top: calc(100% + 4px);
   z-index: 12;
-  min-width: 13rem;
-  border: 2px solid var(--ink);
+  min-width: 13.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   background: var(--panel);
   padding: 0.35rem;
-  box-shadow: 0 10px 24px rgba(20,17,14,0.16);
+  box-shadow: var(--sheet-shadow);
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
 }
 .prog-overflow-menu button { width: 100%; text-align: left; }
 
-/* Filter rail — ink shelf labels */
+/* Filter rail */
 .prog-filter-band {
-  border: 2.5px solid var(--ink);
-  background: var(--paper-2);
-  margin-bottom: 0.65rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  margin-bottom: 0.75rem;
+  overflow: hidden;
 }
 .prog-filter-note {
   margin: 0;
@@ -252,29 +217,29 @@ PROGRESS_CSS = """
   gap: 0;
   margin: 0;
   border: none;
-  border-bottom: 2px solid var(--ink);
-  background: var(--paper-2);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
   overflow-x: auto;
 }
 .page-progress .prog-tab {
   appearance: none;
   border: none;
-  border-right: 1px solid var(--line-strong);
+  border-right: 1px solid var(--line);
   background: transparent;
   color: var(--ink-soft);
   font: inherit;
   font-size: 0.82rem;
   font-weight: 700;
-  padding: 0.6rem 0.9rem;
+  padding: 0.55rem 0.85rem;
   cursor: pointer;
   white-space: nowrap;
-  min-height: 2.4rem;
+  min-height: 2.3rem;
 }
-.page-progress .prog-tab:hover { background: var(--paper); color: var(--ink); }
+.page-progress .prog-tab:hover { background: var(--paper-2); color: var(--ink); }
 .page-progress .prog-tab.active {
   background: var(--panel);
   color: var(--ink);
-  box-shadow: inset 0 -3px 0 var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 .page-progress .prog-tab .tab-count {
   font-family: var(--mono);
@@ -282,28 +247,26 @@ PROGRESS_CSS = """
   font-weight: 700;
   color: var(--muted);
   margin-left: 0.35rem;
-  background: var(--panel);
-  border: 1px solid var(--line-strong);
-  padding: 0.05rem 0.3rem;
-  border-radius: 2px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  padding: 0.05rem 0.32rem;
+  border-radius: 4px;
 }
 .page-progress .prog-tab.active .tab-count {
-  background: var(--panel-2);
-  color: var(--ink);
-  border: 1px solid var(--line-strong);
-  border-color: var(--ink);
+  color: var(--accent);
+  border-color: rgba(45, 212, 191, 0.35);
 }
 .status-filters {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
   margin: 0;
-  padding: 0.5rem 0.7rem;
+  padding: 0.5rem 0.75rem;
   align-items: center;
   background: var(--panel);
 }
 .status-filters .sf-label {
-  font-size: 0.65rem;
+  font-size: 0.66rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -316,20 +279,19 @@ PROGRESS_CSS = """
   font: inherit;
   font-size: 0.8rem;
   font-weight: 700;
-  padding: 0.35rem 0.65rem;
+  padding: 0.32rem 0.65rem;
   min-height: 2rem;
-  border: 1.5px solid var(--line-strong);
+  border: 1px solid var(--line-strong);
   background: var(--panel-2);
   color: var(--ink-soft);
   cursor: pointer;
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
 }
-.status-chip:hover { background: var(--paper-2); color: var(--ink); border-color: var(--ink); }
+.status-chip:hover { background: var(--paper-2); color: var(--ink); border-color: var(--accent); }
 .status-chip.on {
-  border-color: var(--ink);
+  border-color: var(--accent);
   color: var(--ink);
-  background: var(--panel);
-  box-shadow: 2px 2px 0 rgba(20,17,14,0.08);
+  background: var(--paper-2);
 }
 .status-chip.on.st-active { background: var(--blue-bg); border-color: var(--blue); color: var(--blue); }
 .status-chip.on.st-finished { background: var(--green-bg); border-color: var(--green); color: var(--green); }
@@ -383,37 +345,37 @@ PROGRESS_CSS = """
   gap: 1rem;
 }
 .prog-card {
-  border: 2.5px solid var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   background: var(--panel);
   display: flex;
   flex-direction: column;
   min-height: 100%;
   overflow: hidden;
-  box-shadow: 3px 3px 0 rgba(20, 17, 14, 0.1);
   position: relative;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  transition: border-color 0.12s ease, transform 0.12s ease;
 }
 .prog-card:hover {
-  transform: translate(-1px, -1px);
-  box-shadow: 4px 4px 0 rgba(20, 17, 14, 0.14);
+  border-color: var(--accent);
+  transform: translateY(-1px);
 }
 .prog-card::before {
   content: "";
   position: absolute;
   left: 0; top: 0; bottom: 0;
-  width: 4px;
+  width: 3px;
   background: var(--line-strong);
   z-index: 3;
 }
-.prog-card.status-active::before { background: var(--blue); width: 5px; }
-.prog-card.status-finished::before { background: var(--green); width: 5px; }
-.prog-card.status-dropped::before { background: var(--red); width: 5px; }
-.prog-card.status-ignored::before { background: var(--muted); width: 5px; }
+.prog-card.status-active::before { background: var(--blue); width: 4px; }
+.prog-card.status-finished::before { background: var(--green); width: 4px; }
+.prog-card.status-dropped::before { background: var(--red); width: 4px; }
+.prog-card.status-ignored::before { background: var(--muted); width: 4px; }
 .prog-card.status-ignored { opacity: 0.78; }
 .prog-card .cover-wrap {
   aspect-ratio: 2 / 3;
   background: var(--paper-2);
-  border-bottom: 2px solid var(--ink);
+  border-bottom: 1px solid var(--line);
   position: relative;
   overflow: hidden;
   cursor: default;
@@ -438,7 +400,7 @@ PROGRESS_CSS = """
   text-align: center;
   font-family: var(--mono);
   background:
-    repeating-linear-gradient(0deg, transparent, transparent 11px, rgba(80,60,30,0.04) 12px);
+    repeating-linear-gradient(0deg, transparent, transparent 11px, rgba(148,163,184,0.06) 12px);
 }
 .prog-card .pct-badge {
   position: absolute;
@@ -449,29 +411,29 @@ PROGRESS_CSS = """
   font-family: var(--mono);
   font-size: 0.72rem;
   font-weight: 700;
-  padding: 0.18rem 0.4rem;
-  border: 1.5px solid var(--ink);
-  border-radius: 2px;
+  padding: 0.16rem 0.42rem;
+  border-radius: 5px;
   z-index: 2;
 }
 .prog-card .status-stamp {
   position: absolute;
   bottom: 0.4rem;
-  left: 0.4rem;
+  left: 0.45rem;
   font-family: var(--mono);
   font-size: 0.62rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  padding: 0.15rem 0.35rem;
-  border: 1.5px solid var(--ink);
-  background: var(--panel);
+  padding: 0.14rem 0.38rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: rgba(11, 14, 20, 0.86);
   z-index: 2;
 }
-.prog-card.status-active .status-stamp { background: var(--blue-bg); color: var(--blue); }
-.prog-card.status-finished .status-stamp { background: var(--green-bg); color: var(--green); }
-.prog-card.status-dropped .status-stamp { background: var(--red-bg); color: var(--red); }
-.prog-card.status-ignored .status-stamp { background: var(--paper-2); color: var(--muted); }
+.prog-card.status-active .status-stamp { background: rgba(11, 14, 20, 0.90); border-color: rgba(56, 189, 248, 0.55); color: var(--blue); }
+.prog-card.status-finished .status-stamp { background: rgba(11, 14, 20, 0.90); border-color: rgba(52, 211, 153, 0.55); color: var(--green); }
+.prog-card.status-dropped .status-stamp { background: rgba(11, 14, 20, 0.90); border-color: rgba(251, 113, 133, 0.55); color: var(--red); }
+.prog-card.status-ignored .status-stamp { background: rgba(11, 14, 20, 0.90); border-color: var(--line-strong); color: var(--muted); }
 .prog-card .body {
   padding: 0.55rem 0.6rem 0.6rem;
   /*
@@ -606,9 +568,10 @@ PROGRESS_CSS = """
 
 /* List as dense shelf ledger */
 .prog-list {
-  border: 2.5px solid var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   background: var(--panel);
-  box-shadow: 3px 3px 0 rgba(20,17,14,0.08);
+  overflow: hidden;
 }
 .prog-row {
   display: grid;
@@ -619,7 +582,7 @@ PROGRESS_CSS = """
   border-bottom: 1px solid var(--line);
   position: relative;
   cursor: default;
-  border-left: 5px solid var(--line-strong);
+  border-left: 4px solid var(--line-strong);
 }
 .prog-row:last-child { border-bottom: 0; }
 .prog-row:hover { background: var(--paper-2); }
@@ -630,7 +593,8 @@ PROGRESS_CSS = """
 .prog-thumb {
   width: 56px;
   height: 78px;
-  border: 2px solid var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
   background: var(--paper-2);
   object-fit: cover;
   display: block;
@@ -731,11 +695,11 @@ PROGRESS_CSS = """
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  border: 1.5px solid var(--ink);
-  border-radius: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
   padding: 0.15rem 1.15rem 0.15rem 0.35rem;
   cursor: pointer;
-  background-color: var(--panel);
+  background-color: var(--panel-2);
   background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
     linear-gradient(135deg, var(--muted) 50%, transparent 50%);
   background-position: calc(100% - 8px) 55%, calc(100% - 4px) 55%;
@@ -797,11 +761,11 @@ PROGRESS_CSS = """
   font-size: 0.75rem;
   font-weight: 700;
   padding: 0.35rem 0.55rem;
-  border: 2px solid var(--ink);
+  border: 1px solid rgba(56, 189, 248, 0.45);
   background: var(--blue);
-  color: #fff;
+  color: #082f49;
   cursor: pointer;
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
   margin-top: 0.4rem;
   width: 100%;
   min-height: 2rem;
@@ -827,10 +791,11 @@ PROGRESS_CSS = """
   gap: 0.5rem 0.75rem;
   max-width: min(760px, calc(100vw - 1.5rem));
   padding: 0.75rem 1rem;
-  border: 3px solid var(--ink);
-  border-top: 4px solid var(--accent);
-  background: var(--panel);
-  box-shadow: 0 12px 32px rgba(20, 17, 14, 0.22);
+  border: 1px solid var(--line-strong);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  box-shadow: var(--sheet-shadow);
 }
 .sel-toast.open { display: flex; }
 .sel-toast .sel-count {
@@ -852,27 +817,27 @@ PROGRESS_CSS = """
   font-weight: 700;
   padding: 0.4rem 0.65rem;
   min-height: 2rem;
-  border: 1px solid var(--ink);
-  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
   color: var(--ink);
   cursor: pointer;
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
 }
 .sel-toast button:disabled { opacity: 0.55; cursor: wait; }
 .sel-toast button.primary {
-  background: var(--blue);
-  border-color: var(--ink);
-  color: #fff;
+  background: var(--accent);
+  border-color: rgba(45, 212, 191, 0.45);
+  color: var(--accent-ink);
 }
 
 .prog-empty {
   padding: 2.5rem 1.25rem;
   text-align: center;
-  border: 2.5px dashed var(--ink);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
   color: var(--ink-soft);
   background: var(--panel);
   font-size: 0.95rem;
-  box-shadow: 3px 3px 0 rgba(20,17,14,0.06);
 }
 .prog-empty b { color: var(--ink); font-size: 1.05rem; }
 .prog-empty-actions {
@@ -940,9 +905,10 @@ PROGRESS_CSS = """
 /* ── Needs user input (manual cover / length) ── */
 .prog-needs {
   margin: 0 0 0.85rem;
-  border: 2.5px solid var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   background: var(--panel);
-  box-shadow: 3px 3px 0 rgba(20, 17, 14, 0.08);
+  overflow: hidden;
 }
 .prog-needs[hidden] { display: none !important; }
 .prog-needs > summary {
@@ -982,7 +948,7 @@ PROGRESS_CSS = """
   text-transform: none;
   letter-spacing: 0;
   color: var(--muted);
-  font-family: var(--sans);
+  font-family: var(--font);
   font-size: 0.82rem;
 }
 .prog-needs-body {
@@ -1000,13 +966,13 @@ PROGRESS_CSS = """
   gap: 0.55rem;
 }
 .needs-card {
-  border: 1.5px solid var(--line-strong);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-inner);
   background: var(--panel);
   padding: 0.55rem 0.65rem;
 }
 .needs-card.is-open {
-  border-color: var(--ink);
-  box-shadow: 2px 2px 0 rgba(20, 17, 14, 0.08);
+  border-color: var(--accent);
 }
 .needs-head {
   display: grid;
@@ -1018,7 +984,8 @@ PROGRESS_CSS = """
   width: 40px;
   height: 56px;
   object-fit: cover;
-  border: 1px solid var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
   background: var(--panel-2);
 }
 .needs-thumb.ph {
@@ -1078,18 +1045,19 @@ PROGRESS_CSS = """
   font: inherit;
   font-size: 0.72rem;
   font-weight: 700;
-  padding: 0.35rem 0.5rem;
+  padding: 0.35rem 0.55rem;
   min-height: 1.85rem;
-  border: 1.5px solid var(--ink);
+  border: 1px solid var(--line-strong);
   background: var(--panel-2);
   color: var(--ink);
   cursor: pointer;
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
   white-space: nowrap;
 }
 .needs-actions button.primary {
-  background: var(--blue);
-  color: #fff;
+  background: var(--accent);
+  border-color: rgba(45, 212, 191, 0.45);
+  color: var(--accent-ink);
 }
 .needs-actions button:disabled { opacity: 0.5; cursor: wait; }
 .needs-form {
@@ -1141,10 +1109,10 @@ PROGRESS_CSS = """
   font: inherit;
   font-size: 0.85rem;
   padding: 0.4rem 0.5rem;
-  border: 1.5px solid var(--ink);
-  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  background: var(--paper-2);
   color: var(--ink);
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
   min-height: 2.1rem;
 }
 .needs-form .form-actions {
@@ -1182,11 +1150,11 @@ PROGRESS_CSS = """
   font-size: 0.68rem;
   font-weight: 700;
   padding: 0.2rem 0.45rem;
-  border: 1.5px solid var(--ink);
+  border: 1px solid var(--line-strong);
   background: var(--panel-2);
   color: var(--ink);
   cursor: pointer;
-  border-radius: 2px;
+  border-radius: 5px;
   font-family: var(--mono);
   letter-spacing: 0.02em;
 }
@@ -1229,12 +1197,12 @@ PROGRESS_CSS = """
   min-width: 3.4rem;
   max-width: 5.5rem;
   height: auto;
-  padding: 0.28rem 0.35rem 0.3rem;
-  border: 2px solid var(--ink);
-  background: var(--panel);
+  padding: 0.28rem 0.38rem 0.3rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--panel-2);
   font-family: var(--mono);
   line-height: 1.1;
-  box-shadow: 2px 2px 0 rgba(20, 17, 14, 0.08);
   box-sizing: border-box;
 }
 .season-chip .sl {
@@ -1274,8 +1242,7 @@ PROGRESS_CSS = """
 .season-chip.is-done .sl { color: var(--green); }
 .season-chip.is-done .sbar > i { background: var(--green); }
 .season-chip.is-current:not(.is-done) {
-  border-color: var(--ink);
-  box-shadow: 1px 1px 0 rgba(20,17,14,0.12);
+  border-color: var(--accent);
 }
 .season-chip.is-empty {
   opacity: 0.55;
@@ -2394,7 +2361,7 @@ function renderList(items) {
       <input type="checkbox" class="prog-check" data-key="${esc(item.series_key)}"${checked} aria-label="Select ${esc(item.title)}"/>
       ${thumb}
       <div class="prog-main">
-        <div class="prog-title" data-edit-title="${esc(item.series_key)}" title="Click to rename">${esc(item.title)}</div>
+        <div class="prog-title" data-edit-title="${esc(item.series_key)}" role="button" tabindex="0" aria-label="Rename ${esc(item.title)}" title="Click or press Enter to rename">${esc(item.title)}</div>
         <div class="prog-meta">
           ${statusSelectHtml(item)}
           ${typeSelectHtml(item)}
@@ -2439,7 +2406,7 @@ function renderGrid(items) {
       <div class="cover-wrap">${cover}${pct}<span class="status-stamp">${esc(statusLabel(st))}</span></div>
       <div class="body">
         <div class="card-head">
-          <div class="ctitle" data-edit-title="${esc(item.series_key)}" title="${esc(item.title)} · click to rename">${esc(item.title)}</div>
+          <div class="ctitle" data-edit-title="${esc(item.series_key)}" role="button" tabindex="0" aria-label="Rename ${esc(item.title)}" title="${esc(item.title)} · click or press Enter to rename">${esc(item.title)}</div>
           <div class="cpos" title="${esc(item.current_display || item.progress_label || '')}">${esc(cardPosition(item))}</div>
           <div class="ctotal" title="${esc(cardTotalTitle(item))}">${cardTotal(item) ? esc(cardTotal(item)) : ''}</div>
         </div>
@@ -2500,6 +2467,14 @@ function bindItemClicks() {
       e.stopPropagation();
       if (state.busy) return;
       beginTitleEdit(el);
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (state.busy) return;
+        beginTitleEdit(el);
+      }
     });
   });
   document.querySelectorAll('[data-merge-into]').forEach(btn => {
@@ -3005,6 +2980,21 @@ function init() {
       renderItems();
     }, 120);
   });
+  // Overflow menu: close on outside click or Escape
+  document.querySelectorAll('details.prog-overflow').forEach(d => {
+    document.addEventListener('click', (ev) => {
+      if (d.open && !d.contains(ev.target)) d.open = false;
+    });
+    d.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        d.open = false;
+        d.querySelector('summary')?.focus();
+      }
+    });
+    d.querySelectorAll('button').forEach(btn => {
+      btn.addEventListener('click', () => { d.open = false; });
+    });
+  });
   // Esc clears selection when not editing a title
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -3022,35 +3012,17 @@ document.addEventListener('DOMContentLoaded', init);
 
 def progress_page(
     *,
-    tautulli: str = "http://127.0.0.1:8181",
-    tadoku: str = "https://tadoku.app",
-    sheets: str = "",
-    plex: str = "http://127.0.0.1:32400/web",
     contest_url: str = "https://tadoku.app",
 ) -> str:
-    nav = nav_html(
-        "progress",
-        tautulli=tautulli,
-        tadoku=tadoku,
-        sheets=sheets,
-        plex=plex,
-    )
-    fonts = (
-        '<link rel="preconnect" href="https://fonts.googleapis.com"/>'
-        '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>'
-        '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700'
-        '&family=IBM+Plex+Sans:wght@400;600;700&family=IBM+Plex+Serif:wght@500;600'
-        '&display=swap" rel="stylesheet"/>'
-    )
+    from app.web.pages import _shell
+
     body = f"""
-<main id="main" class="page page-progress" tabindex="-1">
+<main id="main" class="page page-wide page-progress" tabindex="-1">
   <div class="mast">
     <h1>Progress</h1>
     <div class="meta">
       Library shelf ·
-      <a href="/queue">Inbox</a> ·
-      <a href="/logs">Logs</a> ·
-      <a href="{escape(contest_url)}" target="_blank" rel="noopener">Contest</a>
+      <a href="{escape(contest_url)}" target="_blank" rel="noopener">Contest ↗</a>
     </div>
   </div>
 
@@ -3085,7 +3057,7 @@ def progress_page(
       <button type="button" class="primary" id="btn-pull" title="Import missing Tadoku logs, then fill covers/totals">Pull from Tadoku</button>
       <details class="prog-overflow">
         <summary class="secondary">Maintain ▾</summary>
-        <div class="prog-overflow-menu" role="menu">
+        <div class="prog-overflow-menu">
           <button type="button" class="secondary" id="btn-enrich" title="Multi-source covers &amp; totals for missing works">Fetch covers / totals</button>
           <button type="button" class="secondary" id="btn-enrich-all" title="Re-try failures too (slower, up to 200 works)">Fill all missing (slow)</button>
           <button type="button" class="secondary" id="btn-normalize" title="Collapse One Piece 18/19… into works; move Anki/Bunpro off the shelf">Heal library</button>
@@ -3106,12 +3078,12 @@ def progress_page(
     <details class="help-fold prog-help-inline">
       <summary>Merge &amp; rename</summary>
       <div class="help-body">
-        <p class="faint" style="margin:0">Click <b>title</b> to rename · change <b>status</b> / <b>category</b> on each card.
+        <p class="faint" style="margin:0">Click or press Enter on a <b>title</b> to rename · change <b>status</b> / <b>category</b> on each card.
         Open <b>logs</b> for that work’s entries. <b>Merge:</b> checkboxes → <b>Merge into this</b> on the keeper.
         Selection bar: bulk status, covers. Esc clears selection.
         <b>Ignore</b> hides stub/junk works from the shelf (logs stay; restore via Status → Ignored).
-        Works missing a cover or total length appear under <b>Needs your input</b> — paste AniList/MAL/Steam/TVMaze/… links or set totals by hand.
-        <b>Multi-season:</b> cards show S1/S2 fill chips; set <code>1:12, 2:13</code> season totals (or import TVMaze) so franchise % is correct — flat episode totals are often S1-only.</p>
+        Works missing a cover or total length appear under <b>Needs your input</b> — paste AniList/MAL/Steam/TVMaze links or set totals by hand.
+        <b>Multi-season:</b> cards show S1/S2 fill chips; set <code>1:12, 2:13</code> season totals so franchise % is accurate.</p>
       </div>
     </details>
   </div>
@@ -3138,21 +3110,4 @@ def progress_page(
 {PROGRESS_JS}
 </script>
 """
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <meta name="color-scheme" content="dark"/>
-  <meta name="theme-color" content="#0b0e14"/>
-  <title>Progress · Immersion Tracker</title>
-  <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/favicon-32.png"/>
-  <link rel="icon" type="image/png" sizes="16x16" href="/static/brand/favicon-16.png"/>
-  {fonts}
-  <style>{SHARED_CSS}{PROGRESS_CSS}</style>
-</head>
-<body>
-{nav}
-{body}
-</body>
-</html>"""
+    return _shell("Progress · Immersion Tracker", body, active="progress", extra_css=PROGRESS_CSS)

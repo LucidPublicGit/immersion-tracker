@@ -4,11 +4,9 @@ from __future__ import annotations
 
 from html import escape
 
-from app.web.styles import SHARED_CSS, nav_html
 from app.web.title_identity_ui import TITLE_IDENTITY_JS
 
 LOGS_CSS = """
-.page-logs { max-width: 1280px; }
 .page-logs .mast { margin-bottom: 0.55rem; }
 .series-filter-banner {
   display: flex;
@@ -17,7 +15,8 @@ LOGS_CSS = """
   gap: 0.5rem 0.85rem;
   margin: 0 0 0.65rem;
   padding: 0.55rem 0.75rem;
-  border: 2px solid var(--ink);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: var(--radius-inner);
   background: var(--blue-bg);
   font-size: 0.88rem;
   font-weight: 600;
@@ -34,10 +33,10 @@ LOGS_CSS = """
   font-size: 0.78rem;
   font-weight: 700;
   padding: 0.3rem 0.55rem;
-  border: 1px solid var(--ink);
+  border: 1px solid var(--line-strong);
   background: var(--panel);
   cursor: pointer;
-  border-radius: 2px;
+  border-radius: var(--radius-inner);
 }
 /* Content filter tabs */
 .logs-tabs {
@@ -46,7 +45,7 @@ LOGS_CSS = """
   gap: 0;
   margin: 0 0 0.75rem;
   border: 1px solid var(--line-strong);
-  border-bottom: 2px solid var(--ink);
+  border-radius: var(--radius-inner);
   background: var(--panel-2);
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -100,6 +99,7 @@ LOGS_CSS = """
   margin-bottom: 0.75rem;
   padding: 0.75rem 0.85rem;
   border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   background: var(--panel);
 }
 .logs-toolbar .field { min-width: 7rem; flex: 1 1 8rem; }
@@ -129,6 +129,7 @@ LOGS_CSS = """
 .logs-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   background: var(--panel);
 }
 table.logs-table {
@@ -180,17 +181,6 @@ table.logs-table .col-actions button {
   padding: 0.28rem 0.45rem;
   font-size: 0.75rem;
 }
-table.logs-table .col-actions .log-del-btn.is-armed,
-.recent-table .log-del-btn.is-armed {
-  background: #7f1d1d;
-  color: #fff;
-  border-color: #450a0a;
-  animation: log-del-pulse 1s ease infinite alternate;
-}
-@keyframes log-del-pulse {
-  from { filter: brightness(1); }
-  to { filter: brightness(1.12); }
-}
 table.logs-table td input,
 table.logs-table td select {
   width: 100%;
@@ -214,22 +204,11 @@ table.logs-table td input.cell-se { max-width: 3.2rem; font-family: var(--mono);
 .badge-status.pushed { background: var(--green-bg); border-color: rgba(52, 211, 153, 0.35); color: var(--green); }
 .badge-status.failed { background: var(--red-bg); border-color: rgba(251, 113, 133, 0.35); color: var(--red); }
 .badge-status.skipped, .badge-status.n\\/a { opacity: 0.75; }
-.logs-create {
-  margin-top: 1rem;
-  border: 1px solid var(--line-strong);
-  background: var(--panel);
-  padding: 0.85rem 0.95rem;
-}
-.logs-create h2 {
-  margin: 0 0 0.35rem;
-  font-size: 0.95rem;
-}
-.logs-create .row { margin-top: 0.25rem; }
-.logs-create .form-actions { margin-top: 0.75rem; }
 .drawer-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(28, 25, 20, 0.35);
+  background: rgba(6, 9, 15, 0.72);
+  backdrop-filter: blur(2px);
   z-index: 40;
   display: none;
   align-items: stretch;
@@ -237,11 +216,11 @@ table.logs-table td input.cell-se { max-width: 3.2rem; font-family: var(--mono);
 }
 .drawer-overlay.open { display: flex; }
 .edit-drawer {
-  width: min(420px, 100vw);
+  width: min(440px, 100vw);
   background: var(--panel);
-  border-left: 2px solid var(--ink);
-  box-shadow: -8px 0 24px rgba(28,25,20,0.12);
-  padding: 1rem 1.1rem 1.5rem;
+  border-left: 1px solid var(--line-strong);
+  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.45);
+  padding: 1.1rem 1.2rem 1.6rem;
   overflow-y: auto;
 }
 .edit-drawer h2 {
@@ -263,17 +242,7 @@ table.logs-table td input.cell-se { max-width: 3.2rem; font-family: var(--mono);
   padding-top: 0.75rem;
   border-top: 1px solid var(--line);
 }
-button.danger {
-  background: var(--red);
-  color: #fff;
-  border-color: #7a2a24;
-}
-button.danger:hover { background: #8a3028; }
 .edit-drawer button.danger { margin-left: auto; }
-button.danger.log-del-btn.is-armed {
-  background: #7f1d1d;
-  border-color: #450a0a;
-}
 """
 
 LOGS_JS = TITLE_IDENTITY_JS + r"""
@@ -282,7 +251,7 @@ const ACTIVITIES = ['listening','reading','writing','speaking','study'];
 const UNITS = ['minutes','minutes_high_density','pages','two_column_pages','comic_pages','characters','sentences'];
 const TADOKU_MODES = ['auto','pending','never'];
 const TADOKU_STATUSES = ['pending','ready','pushed','failed','skipped','n/a'];
-const SOURCES = ['manual','youtube','plex','jellyfin','steam','sheet','other'];
+const SOURCES = ['manual','youtube','plex','jellyfin','tautulli','gsm','mokuro','hoshi','audiobookshelf','abs','asbplayer','anki','steam','tadoku','sheet','other'];
 
 /* Top filter tabs — Recent is default */
 const LOG_TABS = [
@@ -431,11 +400,14 @@ function paintSortHeaders(){
     const k = th.getAttribute('data-sort');
     const on = k === state.sortKey;
     th.classList.toggle('sorted', on);
-    let ind = th.querySelector('.sort-ind');
+    th.setAttribute('aria-sort', on ? (state.sortDir === 'asc' ? 'ascending' : 'descending') : 'none');
+    const target = th.querySelector('.th-sort-btn') || th;
+    let ind = target.querySelector('.sort-ind');
     if(!ind){
       ind = document.createElement('span');
       ind.className = 'sort-ind';
-      th.appendChild(ind);
+      ind.setAttribute('aria-hidden', 'true');
+      target.appendChild(ind);
     }
     ind.textContent = on ? (state.sortDir === 'asc' ? '▲' : '▼') : '';
   });
@@ -454,7 +426,7 @@ function renderTable(){
   }
   paintSortHeaders();
   if(!rows.length){
-    tb.innerHTML = `<tr><td colspan="12" class="empty-q" style="border:0">Nothing here. Adjust filters or add a log below.</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="12" class="empty-q" style="border:0">Nothing here. Adjust filters or use + Quick Log above.</td></tr>`;
     return;
   }
   tb.innerHTML = rows.map(e=>{
@@ -539,7 +511,18 @@ function toggleSort(key){
 }
 function bindSortHeaders(){
   document.querySelectorAll('table.logs-table th[data-sort]').forEach(th=>{
-    th.addEventListener('click', ()=> toggleSort(th.getAttribute('data-sort')));
+    const key = th.getAttribute('data-sort');
+    th.setAttribute('aria-sort', 'none');
+    if(!th.querySelector('.th-sort-btn')){
+      const label = th.textContent.trim();
+      th.textContent = '';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'th-sort-btn';
+      btn.textContent = label;
+      btn.addEventListener('click', ()=> toggleSort(key));
+      th.appendChild(btn);
+    }
   });
 }
 function readFilters(){
@@ -654,7 +637,11 @@ function optionsHtml(list, selected, {blankLabel}={}){
   if(blankLabel != null){
     html += `<option value="">${escapeHtml(blankLabel)}</option>`;
   }
-  for(const v of list){
+  const items = list.slice();
+  if(selected && !items.includes(selected)){
+    items.unshift(selected);
+  }
+  for(const v of items){
     html += `<option value="${escapeHtml(v)}"${v===selected?' selected':''}>${escapeHtml(v)}</option>`;
   }
   return html;
@@ -662,9 +649,11 @@ function optionsHtml(list, selected, {blankLabel}={}){
 function findRow(id){
   return state.rows.find(r => r.id === id);
 }
+let _drawerReturnFocus = null;
 function openEdit(id){
   const e = findRow(id);
   if(!e){ setMsg('Log not in current list — reload', 'err'); return; }
+  _drawerReturnFocus = document.activeElement;
   state.editingId = id;
   const overlay = document.getElementById('edit-overlay');
   const body = document.getElementById('edit-body');
@@ -732,12 +721,14 @@ function openEdit(id){
     <label for="ed-tags">Tags</label>
     <input id="ed-tags" value="${escapeHtml(e.tags||'')}"/>
     <div class="drawer-actions">
-      <button type="button" class="process" onclick="saveEdit()">Save</button>
+      <button type="button" class="primary process" onclick="saveEdit()">Save</button>
       <button type="button" class="secondary" onclick="closeEdit()">Cancel</button>
-      <button type="button" class="danger" onclick="deleteEdit()">Delete</button>
+      <button type="button" class="danger" id="ed-delete-btn" onclick="deleteEdit(this)">Delete</button>
     </div>`;
   overlay.classList.add('open');
   overlay.setAttribute('aria-hidden', 'false');
+  const firstInput = document.getElementById('ed-title');
+  if(firstInput) setTimeout(()=>firstInput.focus(), 20);
 }
 function closeEdit(){
   state.editingId = null;
@@ -746,6 +737,10 @@ function closeEdit(){
     overlay.classList.remove('open');
     overlay.setAttribute('aria-hidden', 'true');
   }
+  if(_drawerReturnFocus && typeof _drawerReturnFocus.focus === 'function' && _drawerReturnFocus.isConnected){
+    _drawerReturnFocus.focus();
+  }
+  _drawerReturnFocus = null;
 }
 function numOrNull(v){
   if(v === '' || v == null) return null;
@@ -797,10 +792,22 @@ async function saveEdit(){
     setMsg('Save failed (network)', 'err');
   }
 }
-async function deleteEdit(){
+async function deleteEdit(btn){
   const id = state.editingId;
   if(!id) return;
-  if(!confirm(`Delete log #${id}? This removes it from the database and will sync to Sheets.`)) return;
+  if(btn && btn.dataset.armed !== '1'){
+    btn.dataset.armed = '1';
+    btn.textContent = 'Confirm delete?';
+    btn.classList.add('log-del-btn', 'is-armed');
+    setTimeout(()=>{
+      if(btn.isConnected && btn.dataset.armed === '1'){
+        btn.dataset.armed = '';
+        btn.textContent = 'Delete';
+        btn.classList.remove('is-armed');
+      }
+    }, 4500);
+    return;
+  }
   setMsg(`Deleting #${id}…`);
   try{
     const r = await fetch('/api/logs/' + id, { method: 'DELETE' });
@@ -815,144 +822,33 @@ async function deleteEdit(){
     setMsg('Delete failed (network)', 'err');
   }
 }
-const LOGS_UNIT_BY_TYPE={
-  anime:'minutes', show:'minutes', movie:'minutes', youtube:'minutes',
-  podcast:'minutes', study:'minutes', game:'minutes',
-  manga:'pages', book:'characters', audiobook:'minutes_high_density',
-  visual_novel:'characters',
-};
-const LOGS_UNIT_LABEL={
-  minutes:'minutes', minutes_high_density:'minutes (dense)',
-  pages:'pages', characters:'characters', sentences:'sentences',
-};
-function logsPosMode(ct){
-  ct=(ct||'').toLowerCase();
-  if(ct==='manga'||ct==='book'||ct==='comic') return 'vol';
-  if(ct==='anime'||ct==='show') return 'se';
-  return 'none'; // audiobook/vn/etc: no position
-}
-function logsUnitFor(ct){
-  return LOGS_UNIT_BY_TYPE[(ct||'').toLowerCase()]||'minutes';
-}
-function logsApplyTypeFields(){
-  const ct=document.getElementById('c-type')?.value||'';
-  const mode=logsPosMode(ct);
-  const unit=logsUnitFor(ct);
-  const amtLab=document.getElementById('c-amount-label');
-  if(amtLab) amtLab.textContent=`Amount (${LOGS_UNIT_LABEL[unit]||unit})`;
-  const label=document.getElementById('c-pos-label');
-  const sEl=document.getElementById('c-season');
-  const eEl=document.getElementById('c-episode');
-  const wrap=document.getElementById('c-pos-fields');
-  if(!wrap) return;
-  if(mode==='none'){
-    wrap.hidden=true;
-    if(label) label.style.display='none';
-    if(sEl) sEl.value='';
-    if(eEl) eEl.value='';
-  }else{
-    wrap.hidden=false;
-    if(label) label.style.display='';
-    if(mode==='vol'){
-      if(label) label.textContent='Volume';
-      if(sEl){ sEl.style.display='none'; sEl.value=''; }
-      if(eEl){ eEl.style.display=''; eEl.placeholder='Vol'; }
-    }else{
-      if(label) label.textContent='Season / Episode';
-      if(sEl){ sEl.style.display=''; sEl.placeholder='S'; }
-      if(eEl){ eEl.style.display=''; eEl.placeholder='E'; }
-    }
-  }
-}
-async function createLog(submit){
-  const modeSel = document.getElementById('c-mode').value || null;
-  const content_type = document.getElementById('c-type').value;
-  const pos = logsPosMode(content_type);
-  let season = numOrNull(document.getElementById('c-season').value);
-  let episode = numOrNull(document.getElementById('c-episode').value);
-  if(pos==='none'){ season=null; episode=null; }
-  else if(pos==='vol'){ season=null; }
-  const body = {
-    content_type,
-    title: document.getElementById('c-title').value.trim(),
-    amount: Number(document.getElementById('c-amount').value),
-    unit: logsUnitFor(content_type),
-    series_key: document.getElementById('c-series').value.trim() || null,
-    season,
-    episode,
-    source: 'manual',
-    tadoku_mode: submit ? 'auto' : modeSel,
-    notes: document.getElementById('c-notes').value.trim() || null,
-  };
-  if(body.season==null) delete body.season;
-  if(body.episode==null) delete body.episode;
-  if(!body.title){ setMsg('Title required', 'err'); return; }
-  if(!(body.amount > 0)){ setMsg('Amount must be > 0', 'err'); return; }
-  setMsg(submit ? 'Logging & submitting…' : 'Creating…');
-  try{
-    const r = await fetch('/api/logs', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(body),
-    });
-    let j = null;
-    try{ j = await r.json(); }catch(e){}
-    if(!r.ok){
-      setMsg(j && j.detail ? JSON.stringify(j.detail) : 'Create failed', 'err');
-      return;
-    }
-    let status = j.tadoku_status;
-    if(submit && j.id){
-      const ar = await fetch('/api/logs/' + j.id + '/approve', { method: 'POST' });
-      let aj = null;
-      try{ aj = await ar.json(); }catch(e){}
-      if(!ar.ok){
-        setMsg(`Created #${j.id}, submit failed`, 'err');
-        await loadLogs();
-        return;
-      }
-      status = aj.tadoku_status || status;
-    }
-    const pl = epLabel({content_type, season:j.season, episode:j.episode});
-    setMsg(`${submit ? 'Submitted' : 'Created'} #${j.id} · ${j.title || ''}${pl ? ' · '+pl : ''} · ${status}`, 'ok');
-    document.getElementById('c-title').value = '';
-    document.getElementById('c-amount').value = '';
-    document.getElementById('c-notes').value = '';
-    await loadLogs();
-  }catch(e){
-    setMsg(submit ? 'Submit failed (network)' : 'Create failed (network)', 'err');
-  }
-}
 function onOverlayClick(ev){
   if(ev.target && ev.target.id === 'edit-overlay') closeEdit();
 }
 document.addEventListener('keydown', (ev)=>{
-  if(ev.key === 'Escape') closeEdit();
+  const overlay = document.getElementById('edit-overlay');
+  if(!overlay || !overlay.classList.contains('open')) return;
+  if(ev.key === 'Escape'){ ev.preventDefault(); closeEdit(); return; }
+  if(ev.key === 'Tab'){
+    const body = document.getElementById('edit-body');
+    const focusables = body ? [...body.querySelectorAll('a,button,input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(el=>!el.disabled && el.offsetParent !== null) : [];
+    if(!focusables.length) return;
+    const first = focusables[0], last = focusables[focusables.length - 1];
+    if(ev.shiftKey && document.activeElement === first){ ev.preventDefault(); last.focus(); }
+    else if(!ev.shiftKey && document.activeElement === last){ ev.preventDefault(); first.focus(); }
+  }
 });
 applyUrlParams();
 bindTabs();
 paintTabs();
 bindSortHeaders();
-try{ logsApplyTypeFields(); }catch(e){}
 loadLogs();
 """
 
 
-def logs_page(*, tautulli: str, tadoku: str, sheets: str, plex: str) -> str:
-    nav = nav_html(
-        "logs",
-        tautulli=tautulli,
-        tadoku=tadoku,
-        sheets=sheets,
-        plex=plex,
-    )
-    fonts = (
-        '<link rel="preconnect" href="https://fonts.googleapis.com"/>'
-        '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>'
-        '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700'
-        '&family=IBM+Plex+Sans:wght@400;600;700&family=IBM+Plex+Serif:wght@500;600'
-        '&display=swap" rel="stylesheet"/>'
-    )
+def logs_page() -> str:
+    from app.web.pages import _shell
+
     type_opts = "".join(
         f'<option value="{escape(t)}">{escape(t)}</option>'
         for t in (
@@ -969,25 +865,28 @@ def logs_page(*, tautulli: str, tadoku: str, sheets: str, plex: str) -> str:
             "study",
         )
     )
-    unit_opts = "".join(
-        f'<option value="{escape(u)}">{escape(u)}</option>'
-        for u in (
-            "minutes",
-            "minutes_high_density",
-            "pages",
-            "two_column_pages",
-            "comic_pages",
-            "characters",
-            "sentences",
+    source_opts = "".join(
+        f'<option value="{escape(s)}">{escape(s)}</option>'
+        for s in (
+            "manual",
+            "youtube",
+            "plex",
+            "jellyfin",
+            "tautulli",
+            "gsm",
+            "mokuro",
+            "hoshi",
+            "audiobookshelf",
+            "asbplayer",
+            "anki",
+            "steam",
+            "tadoku",
+            "sheet",
+            "other",
         )
-    )  # edit drawer only
-    # Tab strip HTML (Recent default / active)
+    )
     tab_btns = []
-    for t in (
-        ("recent", "Recent"),
-        ("all", "All"),
-    ):
-        tid, label = t
+    for tid, label in (("recent", "Recent"), ("all", "All")):
         active = " active" if tid == "recent" else ""
         sel = "true" if tid == "recent" else "false"
         tab_btns.append(
@@ -1039,12 +938,7 @@ def logs_page(*, tautulli: str, tadoku: str, sheets: str, plex: str) -> str:
       <label for="f-source">Source</label>
       <select id="f-source" onchange="loadLogs()">
         <option value="">All</option>
-        <option value="manual">manual</option>
-        <option value="youtube">youtube</option>
-        <option value="plex">plex</option>
-        <option value="jellyfin">jellyfin</option>
-        <option value="sheet">sheet</option>
-        <option value="other">other</option>
+        {source_opts}
       </select>
     </div>
     <div class="field" id="f-limit-wrap" style="flex:0 0 5.5rem">
@@ -1058,13 +952,12 @@ def logs_page(*, tautulli: str, tadoku: str, sheets: str, plex: str) -> str:
     </div>
     <div class="actions">
       <button type="button" class="secondary" onclick="loadLogs()">Refresh</button>
-      <a class="chip" href="/queue">Queue</a>
-      <a class="chip" href="/catalog">Catalog</a>
+      <button type="button" class="primary" onclick="window.openQuickLog && window.openQuickLog()">+ Quick Log</button>
     </div>
   </div>
 
   <p class="logs-meta" id="logs-meta">loading…</p>
-  <div id="logs-msg" class="form-msg" role="status"></div>
+  <div id="logs-msg" class="form-msg" role="status" aria-live="polite"></div>
 
   <div class="logs-table-wrap">
     <table class="logs-table data-table">
@@ -1087,80 +980,11 @@ def logs_page(*, tautulli: str, tadoku: str, sheets: str, plex: str) -> str:
       <tbody id="logs-tbody"></tbody>
     </table>
   </div>
-
-  <details class="help-fold logs-create-fold" id="logs-create-fold">
-    <summary>Add manual log</summary>
-    <div class="help-body">
-      <div class="logs-create card-form" style="border:0;margin:0;padding:0">
-        <p class="field-hint" style="margin-top:0">Activity is inferred from type. Faster path: FAB (+) or Inbox Quick log.</p>
-        <div class="row">
-          <div>
-            <label for="c-type">Type</label>
-            <select id="c-type" onchange="logsApplyTypeFields()">{type_opts}</select>
-          </div>
-          <div style="flex:1 1 14rem">
-            <label for="c-title">Title</label>
-            <input id="c-title" placeholder="Work or show name" autocomplete="off"/>
-          </div>
-        </div>
-        <div class="row">
-          <div>
-            <label id="c-amount-label" for="c-amount">Amount</label>
-            <input id="c-amount" type="number" step="any" min="0" placeholder="e.g. 24"/>
-          </div>
-          <div>
-            <label id="c-pos-label" for="c-episode">Season / Episode</label>
-            <div id="c-pos-fields" style="display:flex;gap:0.4rem">
-              <input id="c-season" type="number" step="1" placeholder="S" style="flex:1"/>
-              <input id="c-episode" type="number" step="1" placeholder="E" style="flex:1"/>
-            </div>
-          </div>
-        </div>
-        <div class="row">
-          <div>
-            <label for="c-series">Series key <span class="faint">(optional)</span></label>
-            <input id="c-series" placeholder="book:kokoro" autocomplete="off"/>
-          </div>
-          <div>
-            <label for="c-mode">Tadoku mode</label>
-            <select id="c-mode">
-              <option value="">— type default —</option>
-              <option value="auto">auto</option>
-              <option value="pending">pending</option>
-              <option value="never">never</option>
-            </select>
-          </div>
-        </div>
-        <label for="c-notes">Notes</label>
-        <input id="c-notes" placeholder="optional"/>
-        <div class="form-actions">
-          <div class="btn-row" style="margin-left:0">
-            <button type="button" class="primary process" onclick="createLog(true)">Add &amp; submit</button>
-            <button type="button" class="secondary" onclick="createLog(false)">Add only</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </details>
 </main>
 
 <div class="drawer-overlay" id="edit-overlay" aria-hidden="true" onclick="onOverlayClick(event)">
   <div class="edit-drawer" id="edit-body" role="dialog" aria-modal="true" aria-label="Edit log"></div>
 </div>
 """
-    # Concatenate JS (contains braces — must not go through f-string)
     body = body + f"<script>\n{LOGS_JS}\n</script>\n"
-    return (
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n"
-        '  <meta charset="utf-8"/>\n'
-        '  <meta name="viewport" content="width=device-width, initial-scale=1"/>\n'
-        '  <meta name="color-scheme" content="light"/>\n'
-        "  <title>Logs · Immersion Tracker</title>\n"
-        '  <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/favicon-32.png"/>\n'
-        '  <link rel="icon" type="image/png" sizes="16x16" href="/static/brand/favicon-16.png"/>\n'
-        f"  {fonts}\n"
-        f"  <style>{SHARED_CSS}{LOGS_CSS}</style>\n"
-        "</head>\n<body>\n"
-        f"{nav}\n{body}\n"
-        "</body>\n</html>"
-    )
+    return _shell("Logs · Immersion Tracker", body, active="logs", extra_css=LOGS_CSS)

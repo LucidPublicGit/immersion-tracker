@@ -71,7 +71,7 @@ def _shell(title: str, body: str, active: str = "", extra_css: str = "") -> str:
         '<link rel="preconnect" href="https://fonts.googleapis.com"/>'
         '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>'
         '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700'
-        '&family=IBM+Plex+Sans:wght@400;600;700&family=IBM+Plex+Serif:wght@500;600'
+        '&family=IBM+Plex+Sans:wght@400;600;700'
         '&display=swap" rel="stylesheet"/>'
     )
     return f"""<!DOCTYPE html>
@@ -106,18 +106,6 @@ def _queue_chrome(
     Preserves QUEUE_JS IDs: #queue-fold, #q-count, #q-sub, #session-banner,
     #contest, #msg, #auto-chip, #groups.
     """
-    full = (
-        ' · <a href="/">Dashboard</a>'
-        if full_page_link
-        else ""
-    )
-    from app.media.local_ai import enabled as local_ai_enabled
-    ai_lookup = (
-        '<div class="row"><button type="button" id="ql-ai-find" onclick="qlAiFind()">Find similar titles</button>'
-        '<button type="button" id="ql-ai-cancel" onclick="qlAiCancel()" hidden>Cancel lookup</button>'
-        '<span id="ql-ai-msg" class="msg" role="status" aria-live="polite"></span></div>'
-        if local_ai_enabled() else ''
-    )
     toolbar = f"""
     <p class="contest-line" id="contest"></p>
     <div id="session-banner" class="session-banner hidden" role="status"></div>
@@ -130,68 +118,10 @@ def _queue_chrome(
         <span class="msg" id="msg" role="status" aria-live="polite"></span>
       </div>
       <span class="links">
-        <a href="{escape(urls['tadoku_contest'])}" target="_blank" rel="noopener">Contest</a>
-        {full}
+        <a href="{escape(urls['tadoku_contest'])}" target="_blank" rel="noopener">Contest ↗</a>
       </span>
     </div>
     <div id="groups"></div>
-    <details class="fold fold-quiet" id="quick-log-fold">
-      <summary>
-        <span class="chev">▶</span>
-        Quick log
-        <span class="sub">catalog search · one-shot → Tadoku</span>
-      </summary>
-      <div class="fold-body">
-        <div class="card-form ql-form" style="border:0;margin:0;padding:0">
-          <input type="hidden" id="ql-series" value=""/>
-          <div class="row">
-            <div class="ql-type-field">
-              <label for="ql-type">Type</label>
-              <select id="ql-type" onchange="qlOnTypeChange()">
-                <option value="anime">Anime</option>
-                <option value="manga">Manga</option>
-                <option value="book">Book</option>
-                <option value="audiobook">Audiobook</option>
-                <option value="visual_novel">VN</option>
-                <option value="show">Show</option>
-                <option value="movie">Movie</option>
-                <option value="game">Game</option>
-                <option value="youtube">YouTube</option>
-                <option value="podcast">Podcast</option>
-                <option value="study">Study</option>
-              </select>
-            </div>
-            <div class="ql-title-field" style="position:relative;flex:1 1 14rem">
-              <label for="ql-title">Title</label>
-              <input id="ql-title" placeholder="Work title…" autocomplete="off"
-                oninput="qlOnTitleInput()" onfocus="qlEnsureIndex()" onkeydown="qlOnTitleKey(event)"/>
-              <div id="ql-suggest" class="ql-suggest" hidden role="listbox"></div>
-            </div>
-          </div>
-          {ai_lookup}
-          <div class="row ql-metrics-row">
-            <div class="ql-amount-field">
-              <label id="ql-amount-label" for="ql-amount">Amount</label>
-              <input id="ql-amount" type="number" step="any" min="0" placeholder="24"/>
-            </div>
-            <div id="ql-pos-wrap" class="ql-pos-field">
-              <label id="ql-pos-label" for="ql-episode">Season / Episode</label>
-              <div class="ql-pos-inputs">
-                <input id="ql-season" type="number" step="1" placeholder="S"/>
-                <input id="ql-episode" type="number" step="1" placeholder="E"/>
-              </div>
-            </div>
-          </div>
-          <p class="field-hint" id="ql-hint" style="margin:0.35rem 0 0">Unit &amp; activity from type.</p>
-          <div class="form-actions">
-            <div class="btn-row" style="margin-left:0">
-              <button type="button" class="primary process" id="ql-submit" onclick="quickLog(true)">Log &amp; submit</button>
-              <button type="button" class="secondary" onclick="quickLog(false)">Queue only</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </details>
 """
     if mode == "page":
         return f"""
@@ -253,6 +183,7 @@ def _abs_fold_html(*, default_open: bool = False) -> str:
     return f"""
 <details class="fold fold-gsm fold-quiet fold-abs" id="abs-fold"{open_attr}>
   <summary>
+    <span class="chev">▶</span>
     <span class="fold-title">Audiobookshelf</span>
     <span class="count-badge zero" id="abs-count">0</span>
     <span class="sub" id="abs-sub">minutes → Tadoku</span>
@@ -570,25 +501,15 @@ def home_page() -> str:
     """Dashboard only: pulse → Inbox CTA, immersion stock, charts."""
     urls = _tool_urls()
     contest_name = escape(urls["contest_name"]) if urls["contest_name"] else "Tadoku contest"
-    sheets_tile = ""
-    if urls["sheets"]:
-        sheets_tile = f"""
-        <a class="tool-tile sheets" href="{escape(urls['sheets'])}" target="_blank" rel="noopener">
-          <span class="ico">{icon("sheets")}</span>
-          Google Sheets
-          <span class="go">↗</span>
-        </a>"""
 
     body = f"""
 <main id="main" class="page page-wide" tabindex="-1">
   <div class="mast">
     <h1>Dashboard</h1>
     <div class="meta">
-      <span class="status-dot" id="health-dot"></span>
-      <span id="health-text">…</span>
-      · <span id="stats-age">metrics…</span>
+      <span id="stats-age">loading…</span>
       · v{escape(__version__)}
-      · <a href="{escape(urls['tadoku_club'])}" target="_blank" rel="noopener">Tadoku contest</a>
+      · <a href="{escape(urls['tadoku_club'])}" target="_blank" rel="noopener" title="{contest_name}">Tadoku contest ↗</a>
     </div>
   </div>
 
@@ -613,13 +534,7 @@ def home_page() -> str:
   <div class="dash-cta" id="dash-cta">
     <a class="primary dash-cta-btn" href="/queue" id="dash-inbox-link">Open Inbox</a>
     <span class="dash-cta-hint" id="dash-cta-hint">Clear pending media, GSM, and reading in one place</span>
-    <a class="chip" href="/progress">Progress</a>
-    <a class="chip" href="/race">Race</a>
-    <a class="chip" href="/logs">Logs</a>
   </div>
-
-  <span id="s-pushed" class="faint" hidden aria-hidden="true">—</span>
-  <span id="s-logs" class="faint" hidden aria-hidden="true">—</span>
 
   <section class="immersion-panel" aria-label="Immersion totals">
     <div class="immersion-head">
@@ -699,66 +614,23 @@ def home_page() -> str:
   </details>
 
   <details class="help-fold">
-    <summary>Tools &amp; external links</summary>
-    <div class="help-body">
-      <div class="tool-grid">
-        <a class="tool-tile plex" href="{escape(urls['plex'])}" target="_blank" rel="noopener">
-          <span class="ico">{icon("plex")}</span>Plex<span class="go">↗</span>
-        </a>
-        <a class="tool-tile jellyfin" href="{escape(urls['jellyfin'])}" target="_blank" rel="noopener">
-          <span class="ico">{icon("jellyfin")}</span>Jellyfin<span class="go">↗</span>
-        </a>
-        <a class="tool-tile tautulli" href="{escape(urls['tautulli'])}" target="_blank" rel="noopener">
-          <span class="ico">{icon("tautulli")}</span>Tautulli<span class="go">↗</span>
-        </a>
-        <a class="tool-tile tadoku" href="{escape(urls['tadoku_club'])}" target="_blank" rel="noopener">
-          <span class="ico">{icon("contest")}</span>Tadoku contest<span class="go">↗</span>
-        </a>
-        <a class="tool-tile tadoku" href="{escape(urls['tadoku_manual'])}" target="_blank" rel="noopener">
-          <span class="ico">{icon("manual")}</span>Manual Tadoku<span class="go">↗</span>
-        </a>
-        {sheets_tile}
-        <a class="tool-tile youtube" href="{escape(urls['youtube'])}" target="_blank" rel="noopener">
-          <span class="ico">{icon("youtube")}</span>YouTube<span class="go">↗</span>
-        </a>
-      </div>
-      <p class="faint" style="margin:0.65rem 0 0">{contest_name}</p>
-    </div>
-  </details>
-
-  <details class="help-fold">
     <summary>How this works</summary>
     <div class="help-body">
       <ul class="tips">
-        <li><b>Inbox</b> is where work happens — media queue, GSM, and Hoshi reading.</li>
+        <li><b>Inbox</b> is where daily triage happens — media queue, GSM, ABS, and Hoshi reading.</li>
         <li><b>Pending</b> → Approve → <b>Ready</b> → Submit ready now.</li>
-        <li>Plex watches land via <b>Tautulli</b> (≥90%). YouTube via the extension.</li>
-        <li>Fix English titles in <b>Catalog</b>. Edit history on <b>Logs</b>.</li>
+        <li>Plex/Jellyfin watches land automatically; YouTube arrives via the browser extension.</li>
+        <li>Map English titles in <b>Catalog</b> and edit full history in <b>Logs</b>.</li>
       </ul>
     </div>
   </details>
-
-  <p class="footer-note">Dashboard · daily ops live on <a href="/queue">Inbox</a></p>
 </main>
 <script>
 async function refreshMetrics() {{
-  const dot = document.getElementById('health-dot');
-  const ht = document.getElementById('health-text');
   try {{
-    const h = await fetch('/api/health');
-    if (h.ok) {{
-      dot.className = 'status-dot';
-      ht.textContent = 'online';
-    }} else {{
-      dot.className = 'status-dot warn';
-      ht.textContent = 'degraded';
-    }}
-  }} catch (e) {{
-    dot.className = 'status-dot bad';
-    ht.textContent = 'offline';
-  }}
-  try {{
-    const m = await (await fetch('/api/metrics')).json();
+    const r = await fetch('/api/metrics');
+    if (!r.ok) throw new Error('metrics ' + r.status);
+    const m = await r.json();
     const fmt = (n, d=1) => n != null ? Number(n).toLocaleString(undefined, {{maximumFractionDigits: d}}) : '—';
     const pendingN = Number(m.tadoku_pending ?? 0);
     const readyN = Number(m.tadoku_ready ?? 0);
@@ -768,17 +640,7 @@ async function refreshMetrics() {{
     const cellR = document.getElementById('cell-ready');
     if (cellP) cellP.classList.toggle('has-work', pendingN > 0);
     if (cellR) cellR.classList.toggle('has-work', readyN > 0);
-    const pushedEl = document.getElementById('s-pushed');
-    if (pushedEl) pushedEl.textContent = m.tadoku_pushed ?? '—';
     document.getElementById('s-score').textContent = fmt(m.tadoku_score_estimate);
-    const logsEl = document.getElementById('s-logs');
-    if (logsEl) logsEl.textContent = m.total_logs ?? '—';
-    const sub = document.getElementById('immersion-sub');
-    if (sub) {{
-      const p = m.tadoku_pushed != null ? Number(m.tadoku_pushed).toLocaleString() : '—';
-      const t = m.total_logs != null ? Number(m.total_logs).toLocaleString() : '—';
-      sub.textContent = `all-time · ${{p}} pushed · ${{t}} logs`;
-    }}
     const hint = document.getElementById('dash-cta-hint');
     const link = document.getElementById('dash-inbox-link');
     if (pendingN + readyN > 0) {{
@@ -791,8 +653,19 @@ async function refreshMetrics() {{
     renderImmersion(m);
     document.getElementById('stats-age').textContent = 'updated just now';
   }} catch (e) {{
-    document.getElementById('stats-age').textContent = 'metrics n/a';
+    document.getElementById('stats-age').textContent = 'metrics unavailable';
   }}
+}}
+
+function unitSum(bucket, keys) {{
+  if (!bucket || typeof bucket !== 'object') return 0;
+  let sum = 0;
+  for (const k of keys) sum += Number(bucket[k] || 0);
+  return sum;
+}}
+function activityUnitSum(byAct, act, keys) {{
+  if (!byAct || typeof byAct !== 'object') return 0;
+  return unitSum(byAct[act], keys);
 }}
 
 function renderImmersion(m) {{
@@ -963,8 +836,8 @@ function loadChartPrefs() {{
   const heatFold = document.getElementById('immersion-heat-fold');
   if (heatFold) {{
     const heatPref = localStorage.getItem(HEAT_OPEN_KEY);
-    /* absent or '0' → closed; only '1' opens */
-    heatFold.open = (heatPref === '1');
+    /* default open on first visit; respect explicit saved preference */
+    if (heatPref !== null) heatFold.open = (heatPref === '1');
     heatFold.addEventListener('toggle', () => {{
       try {{ localStorage.setItem(HEAT_OPEN_KEY, heatFold.open ? '1' : '0'); }} catch (e) {{}}
       if (heatFold.open) {{
@@ -1208,9 +1081,9 @@ function drawImmersionHeatmap() {{
     </div>
   `;
 
-  // Hover tip with full day breakdown
+  // Hover + keyboard focus tip with full day breakdown
   host.querySelectorAll('.heat-cell[data-date]').forEach(el => {{
-    el.addEventListener('mouseenter', (ev) => {{
+    const showTip = () => {{
       if (!tip) return;
       const ds = el.dataset.date;
       const row = byDate.get(ds);
@@ -1240,10 +1113,12 @@ function drawImmersionHeatmap() {{
       if (top < 4) top = er.top - wr.top + er.height + 8;
       tip.style.left = left + 'px';
       tip.style.top = top + 'px';
-    }});
-    el.addEventListener('mouseleave', () => {{
-      if (tip) tip.style.display = 'none';
-    }});
+    }};
+    const hideTip = () => {{ if (tip) tip.style.display = 'none'; }};
+    el.addEventListener('mouseenter', showTip);
+    el.addEventListener('focus', showTip);
+    el.addEventListener('mouseleave', hideTip);
+    el.addEventListener('blur', hideTip);
   }});
 }}
 
@@ -1327,8 +1202,8 @@ function drawImmersionChart() {{
   const xAt = (i) => pad.l + (i / Math.max(dates.length - 1, 1)) * plotW;
   const yAt = (v, max) => pad.t + plotH - (max > 0 ? (v / max) * plotH : 0);
 
-  // grid
-  ctx.strokeStyle = 'rgba(180,168,140,0.35)';
+  // grid (dark-tuned)
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
   ctx.lineWidth = 1;
   ctx.font = '600 10px IBM Plex Mono, monospace';
   ctx.fillStyle = '#8b9bb4';
@@ -1365,7 +1240,7 @@ function drawImmersionChart() {{
   ctx.stroke();
 
   // lines
-  seriesDrawn.forEach((s) => {{
+  seriesDrawn.forEach((s, idx) => {{
     ctx.strokeStyle = s.color;
     ctx.lineWidth = 2.2;
     ctx.lineJoin = 'round';
@@ -1378,7 +1253,7 @@ function drawImmersionChart() {{
       else ctx.lineTo(x, y);
     }});
     ctx.stroke();
-    // end dot + label
+    // end dot
     const last = s.vals[s.vals.length - 1] || 0;
     const x = xAt(s.vals.length - 1);
     const y = yAt(last, s.max);
@@ -1387,9 +1262,20 @@ function drawImmersionChart() {{
     ctx.beginPath();
     ctx.arc(x, y, 3.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.font = '700 11px IBM Plex Sans, system-ui, sans-serif';
+    // staggered top-right summary labels (each series normalizes to 100% max)
+    const labelText = `${{s.label}}: ${{s.fmt(last)}}`;
+    ctx.font = '600 10.5px IBM Plex Mono, monospace';
+    const tw = ctx.measureText(labelText).width;
+    const ly = pad.t + 14 + idx * 17;
+    const lx = Math.max(pad.l + 8, x - 10);
+    ctx.fillStyle = 'rgba(11, 14, 20, 0.78)';
+    ctx.fillRect(lx - tw - 14, ly - 10, tw + 18, 14);
+    ctx.fillStyle = s.color;
+    ctx.beginPath();
+    ctx.arc(lx - tw - 7, ly - 3, 3, 0, Math.PI * 2);
+    ctx.fill();
     ctx.textAlign = 'right';
-    ctx.fillText(s.fmt(last), Math.max(pad.l + 8, x - 8), Math.max(pad.t + 12, y - 8));
+    ctx.fillText(labelText, lx, ly);
   }});
   ctx.globalAlpha = 1;
 
@@ -1433,7 +1319,7 @@ function bindImmersionChartHover() {{
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const gx = xAt(idx);
-    ctx.strokeStyle = 'rgba(28,25,20,0.25)';
+    ctx.strokeStyle = 'rgba(238, 242, 247, 0.35)';
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
@@ -1464,7 +1350,7 @@ renderHeatMetricChips();
 bindImmersionChartHover();
 refreshMetrics();
 refreshImmersionVisuals(true);
-setInterval(() => {{ refreshMetrics(); refreshImmersionVisuals(true); }}, 30000);
+setInterval(() => {{ if (!document.hidden) {{ refreshMetrics(); refreshImmersionVisuals(true); }} }}, 30000);
 window.addEventListener('resize', () => {{
   if (chartState.data) {{
     drawImmersionChart();
@@ -1486,9 +1372,7 @@ def queue_page() -> str:
     <div class="meta">
       <span class="count-badge zero" id="q-count">0</span>
       <span id="q-sub">loading…</span>
-      · Media · GSM · ABS · Reading → Tadoku ·
-      <a href="/logs">Logs</a> ·
-      <a href="/">Dashboard</a>
+      · Media · GSM · ABS · Reading → Tadoku
     </div>
     <div class="inbox-sync-bar" role="group" aria-label="Sync sources">
       <button type="button" class="secondary" id="btn-mokuro-sync" onclick="pollMokuro()"
@@ -1538,11 +1422,12 @@ bindGsmPanel();
 if (typeof bindAbsPanel === 'function') bindAbsPanel();
 if (typeof bindReadingPanel === 'function') bindReadingPanel();
 setInterval(() => {{
-  loadQueue();
-  loadRecentLogs();
-  if (typeof loadGsmPanel === 'function') loadGsmPanel();
-  if (typeof loadAbsPanel === 'function') loadAbsPanel();
-  if (typeof loadReading === 'function') loadReading();
+  if (document.hidden) return;
+  loadQueue({{ background: true }});
+  loadRecentLogs({{ background: true }});
+  if (typeof loadGsmPanel === 'function') loadGsmPanel({{ background: true }});
+  if (typeof loadAbsPanel === 'function') loadAbsPanel({{ background: true }});
+  if (typeof loadReading === 'function') loadReading({{ background: true }});
 }}, 15000);
 </script>
 """
@@ -1555,14 +1440,8 @@ setInterval(() => {{
 
 
 def logs_page() -> str:
-    """Full logs browser: sort, filter, edit, create."""
-    urls = _tool_urls()
-    return _logs_page_html(
-        tautulli=urls["tautulli"],
-        tadoku=urls["tadoku"],
-        sheets=urls["sheets"],
-        plex=urls["plex"],
-    )
+    """Full logs browser: sort, filter, edit."""
+    return _logs_page_html()
 
 
 def reading_page() -> str:
@@ -1573,13 +1452,7 @@ def reading_page() -> str:
 def progress_page() -> str:
     """Per-work progress: list/grid, category filters, Tadoku pull, jiten cache."""
     urls = _tool_urls()
-    return _progress_page_html(
-        tautulli=urls["tautulli"],
-        tadoku=urls["tadoku"],
-        sheets=urls["sheets"],
-        plex=urls["plex"],
-        contest_url=urls["tadoku_club"],
-    )
+    return _progress_page_html(contest_url=urls["tadoku_club"])
 
 
 def catalog_page() -> str:
@@ -1587,37 +1460,97 @@ def catalog_page() -> str:
     sheets_link = ""
     if urls["sheets"]:
         sheets_link = (
-            f'<a href="{escape(urls["sheets"])}" target="_blank" rel="noopener">'
-            f"Sheets · Catalog</a> · "
+            f' · <a href="{escape(urls["sheets"])}" target="_blank" rel="noopener">'
+            f"Sheets · Catalog ↗</a>"
         )
     body = f"""
-<main id="main" class="page page-catalog" tabindex="-1">
+<main id="main" class="page page-wide page-catalog" tabindex="-1">
   <div class="mast">
-    <h1>Catalog / aliases</h1>
-    <div class="meta">
-      {sheets_link}
-      <a href="{escape(urls['tautulli'])}" target="_blank" rel="noopener">Tautulli</a>
-      · <a href="{escape(urls['plex'])}" target="_blank" rel="noopener">Plex</a>
-      · <a href="{escape(urls['jellyfin'])}" target="_blank" rel="noopener">Jellyfin</a>
-      · <a href="/logs">Logs</a>
-      · <a href="/queue">Queue</a>
-    </div>
+    <h1>Catalog &amp; aliases</h1>
+    <div class="meta">Series keys · Japanese display titles · Tadoku mode overrides{sheets_link}</div>
   </div>
 
-  <div class="how-card">
-    <h2>How this works</h2>
-    <ol class="how-steps">
-      <li><b>Plex / Jellyfin</b> send the library show title (often English).</li>
-      <li>Put that exact title in <b>aliases</b> so it maps to your <b>series_key</b>.</li>
-      <li>Logs use your <b>display title</b> (e.g. JP name) in queue, sheet, and Tadoku.</li>
-      <li><b>Tadoku mode</b> on the catalog row applies to <i>new</i> logs, and to past logs when you <b>Relink</b>.</li>
-    </ol>
-    <p class="faint" style="margin:0.55rem 0 0">
-      Example: alias <code>KONOSUBA - God's blessing…</code>
-      → display <code>この素晴らしい世界に祝福を</code>
-      · key <code>anime:konosuba</code>
-    </p>
+  <div class="card-form">
+    <div class="catalog-list-head">
+      <div>
+        <h2 class="card-h" style="margin:0">Catalog rows</h2>
+        <p class="field-hint" style="margin:0.25rem 0 0">
+          <b>Save</b> updates SQLite + Sheets. <b>Relink</b> also rewrites unsent past logs.
+        </p>
+      </div>
+      <div class="catalog-filter-wrap">
+        <label for="cat_filter">Filter</label>
+        <input id="cat_filter" type="search" placeholder="Search key, title, alias…" oninput="filterCatalog()" autocomplete="off"/>
+      </div>
+    </div>
+    <div id="msg" class="form-msg" role="status" aria-live="polite"></div>
+    <div id="list"></div>
   </div>
+
+  <details class="help-fold" id="cat-link-fold">
+    <summary>Link a Plex / Jellyfin title → series</summary>
+    <div class="help-body">
+      <div class="card-form" style="border:0;margin:0;padding:0;background:transparent">
+        <div class="row">
+          <div>
+            <label for="lk_key">series_key</label>
+            <input id="lk_key" placeholder="anime:konosuba" autocomplete="off"/>
+          </div>
+          <div>
+            <label for="lk_title">Display title</label>
+            <input id="lk_title" placeholder="この素晴らしい世界に祝福を" autocomplete="off"/>
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="lk_type">Content type</label>
+            <select id="lk_type">
+              <option value="anime">anime</option>
+              <option value="show">show</option>
+              <option value="movie">movie</option>
+              <option value="youtube">youtube</option>
+              <option value="book">book</option>
+              <option value="audiobook">audiobook</option>
+              <option value="manga">manga</option>
+              <option value="visual_novel">visual_novel</option>
+              <option value="game">game</option>
+              <option value="podcast">podcast</option>
+              <option value="study">study</option>
+            </select>
+          </div>
+          <div>
+            <label for="lk_tadoku">Tadoku mode (override)</label>
+            <select id="lk_tadoku">
+              <option value="">— inherit type default —</option>
+              <option value="auto">auto — submit without approve</option>
+              <option value="pending">pending — approve first</option>
+              <option value="never">never — skip Tadoku</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="lk_alias">Source title alias</label>
+            <input id="lk_alias" placeholder="Exact show name from Plex / Jellyfin" autocomplete="off"/>
+          </div>
+          <div>
+            <label for="lk_aliases">Extra aliases <span class="faint">(optional, pipe-separated)</span></label>
+            <input id="lk_aliases" placeholder="KonoSuba | このすば" autocomplete="off"/>
+          </div>
+        </div>
+        <div class="form-actions">
+          <label class="check-label">
+            <input type="checkbox" id="lk_relink" checked/>
+            Relink matching past logs (title, series_key, tadoku mode)
+          </label>
+          <div class="btn-row">
+            <button type="button" class="primary process" onclick="linkAlias()">Save link</button>
+            <button type="button" class="secondary" onclick="clearLinkForm()">Clear</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </details>
 
   <div class="card-form">
     <h2 class="card-h">Jellyfin · Japanese libraries</h2>
@@ -1625,97 +1558,24 @@ def catalog_page() -> str:
       <input type="checkbox" id="jf_auto_japanese" onchange="saveJellyfinPreference()"/>
       Automatically submit new watches from Japanese libraries to Tadoku
     </label>
-    <p class="field-hint">Uses the Jellyfin library language map (currently Anime and JPDrama). Other libraries stay pending. A show's Tadoku mode below takes precedence; existing logs are unchanged.</p>
-    <div id="jf_pref_msg" class="form-msg" role="status"></div>
+    <p class="field-hint">Applies to Anime and JPDrama libraries. Per-series Tadoku overrides above take precedence; existing logs stay unchanged.</p>
+    <div id="jf_pref_msg" class="form-msg" role="status" aria-live="polite"></div>
   </div>
 
-  <div class="card-form">
-    <h2 class="card-h">Link a Plex title → series</h2>
-    <p class="field-hint" style="margin-top:0">
-      Create or update a catalog row, attach the Plex show name as an alias, and optionally rewrite existing logs.
-    </p>
-    <div class="row">
-      <div>
-        <label for="lk_key">series_key</label>
-        <input id="lk_key" placeholder="anime:konosuba" autocomplete="off"/>
-        <p class="field-hint">Stable id shared with manual entry. Prefer short keys: <code>anime:…</code></p>
-      </div>
-      <div>
-        <label for="lk_title">Display title</label>
-        <input id="lk_title" placeholder="この素晴らしい世界に祝福を" autocomplete="off"/>
-        <p class="field-hint">How the work appears on logs / queue / Tadoku (not the episode title).</p>
-      </div>
+  <details class="help-fold">
+    <summary>How aliases &amp; relinking work</summary>
+    <div class="help-body">
+      <ol class="how-steps">
+        <li><b>Plex / Jellyfin</b> send the library show title (often English).</li>
+        <li>Add that exact title in <b>aliases</b> to map it to your <b>series_key</b>.</li>
+        <li>Logs use your <b>display title</b> (e.g. JP name) in Inbox, Sheets, and Tadoku.</li>
+        <li><b>Relink</b> updates matching unsent past logs without reopening pushed or skipped entries.</li>
+      </ol>
     </div>
-    <div class="row">
-      <div>
-        <label for="lk_type">Content type</label>
-        <select id="lk_type">
-          <option value="anime">anime</option>
-          <option value="show">show</option>
-          <option value="movie">movie</option>
-          <option value="youtube">youtube</option>
-          <option value="book">book</option>
-          <option value="manga">manga</option>
-          <option value="visual_novel">visual_novel</option>
-        </select>
-      </div>
-      <div>
-        <label for="lk_tadoku">Tadoku mode (catalog override)</label>
-        <select id="lk_tadoku">
-          <option value="">— inherit type default —</option>
-          <option value="auto">auto — submit without approve</option>
-          <option value="pending">pending — approve first</option>
-          <option value="never">never — skip Tadoku</option>
-        </select>
-        <p class="field-hint">Applied on new logs; also on past pipeline logs when you relink.</p>
-      </div>
-    </div>
-    <div class="row">
-      <div>
-        <label for="lk_alias">Plex title alias</label>
-        <input id="lk_alias" placeholder="KONOSUBA - God's blessing on this wonderful world!" autocomplete="off"/>
-        <p class="field-hint">Exact show name from Plex / Tautulli (case-insensitive). Copy from a log if unsure.</p>
-      </div>
-      <div>
-        <label for="lk_aliases">Extra aliases <span class="faint">(optional)</span></label>
-        <input id="lk_aliases" placeholder="KonoSuba | このすば" autocomplete="off"/>
-        <p class="field-hint">Pipe-separated: <code>Name A | Name B</code></p>
-      </div>
-    </div>
-    <div class="form-actions">
-      <label class="check-label">
-        <input type="checkbox" id="lk_relink" checked/>
-        Relink matching past logs (title, series_key, tadoku mode)
-      </label>
-      <div class="btn-row">
-        <button type="button" class="process" onclick="linkAlias()">Save link</button>
-        <button type="button" class="secondary" onclick="clearLinkForm()">Clear</button>
-      </div>
-    </div>
-    <div id="msg" class="form-msg" role="status"></div>
-  </div>
-
-  <div class="card-form">
-    <div class="catalog-list-head">
-      <div>
-        <h2 class="card-h" style="margin:0">All catalog rows</h2>
-        <p class="field-hint" style="margin:0.25rem 0 0">
-          Click column headers to sort.
-          <b>Save</b> writes the row (SQLite + Sheets).
-          <b>Relink</b> rewrites matching past logs (title / key / tadoku override).
-          Does not reopen <code>pushed</code> or user <code>skipped</code> logs.
-        </p>
-      </div>
-      <div class="catalog-filter-wrap">
-        <label for="cat_filter">Filter</label>
-        <input id="cat_filter" placeholder="Search key, title, alias…" oninput="filterCatalog()" autocomplete="off"/>
-      </div>
-    </div>
-    <div id="list"></div>
-  </div>
+  </details>
 </main>
 <script>
-const CAT_TYPES=['anime','show','movie','youtube','book','manga','visual_novel','game','podcast','study'];
+const CAT_TYPES=['anime','show','movie','youtube','book','audiobook','manga','visual_novel','game','podcast','study'];
 const CAT_UNITS=['','minutes','minutes_high_density','pages','two_column_pages','comic_pages','characters','sentences'];
 let _catalogCache = [];
 let _catSort = {{ key: 'series_key', dir: 'asc' }};
@@ -1797,8 +1657,10 @@ function sortInd(key){{
   return `<span class="sort-ind">${{_catSort.dir==='asc'?'▲':'▼'}}</span>`;
 }}
 function thSort(key, label){{
-  const on=_catSort.key===key?' sorted':'';
-  return `<th data-sort="${{key}}" class="${{on.trim()}}" onclick="toggleCatSort('${{key}}')">${{label}}${{sortInd(key)}}</th>`;
+  const isSorted=_catSort.key===key;
+  const on=isSorted?' sorted':'';
+  const ariaSort=isSorted?(_catSort.dir==='asc'?'ascending':'descending'):'none';
+  return `<th data-sort="${{key}}" class="${{on.trim()}}" aria-sort="${{ariaSort}}"><button type="button" class="th-sort-btn" onclick="toggleCatSort('${{key}}')">${{label}}${{sortInd(key)}}</button></th>`;
 }}
 function toggleCatSort(key){{
   if(_catSort.key===key) _catSort.dir=_catSort.dir==='asc'?'desc':'asc';
@@ -1809,7 +1671,7 @@ function renderList(data){{
   const root=document.getElementById('list');
   const rows=filteredRows(data);
   if(!data.length){{
-    root.innerHTML='<p class="empty-q">No catalog rows yet. Link a title above, or log something so a row is auto-created.</p>';
+    root.innerHTML='<p class="empty-q">No catalog rows yet. Link a title below, or log something so a row is auto-created.</p>';
     return;
   }}
   if(!rows.length){{
@@ -2026,7 +1888,6 @@ def race_page() -> str:
       <div class="fold-inner">
         <section class="project-panel" aria-label="Pace projection" style="border:0;margin:0">
           <div class="project-toolbar">
-            <h2>Project the race</h2>
             <label>Horizon
               <select id="proj-horizon" title="How far to project at current pace">
                 <option value="7">+7 days</option>
@@ -2100,18 +1961,18 @@ def race_page() -> str:
             <table class="race-table">
               <thead>
                 <tr>
-                  <th data-sort="rank" title="Current rank">Now #</th>
-                  <th class="proj-col" data-sort="projected_rank" id="th-proj-rank" title="Projected rank">Proj place</th>
-                  <th class="proj-col" data-sort="rank_delta" id="th-rank-delta" title="Place change">Place Δ</th>
-                  <th data-sort="display_name">Runner</th>
-                  <th data-sort="score">Score now</th>
-                  <th class="proj-col" data-sort="projected_score" id="th-proj-score">Score then</th>
-                  <th data-sort="velocity_7d">7d pace</th>
-                  <th data-sort="velocity_30d">30d pace</th>
-                  <th data-sort="acceleration">Accel</th>
-                  <th data-sort="momentum">Band</th>
-                  <th data-sort="gap_above">Gap to ↑</th>
-                  <th data-sort="days_to_catch">Catch-up</th>
+                  <th data-sort="rank" aria-sort="ascending" title="Current rank"><button type="button" class="th-sort-btn">Now #</button></th>
+                  <th class="proj-col" data-sort="projected_rank" id="th-proj-rank" aria-sort="none" title="Projected rank"><button type="button" class="th-sort-btn">Proj place</button></th>
+                  <th class="proj-col" data-sort="rank_delta" id="th-rank-delta" aria-sort="none" title="Place change"><button type="button" class="th-sort-btn">Place Δ</button></th>
+                  <th data-sort="display_name" aria-sort="none"><button type="button" class="th-sort-btn">Runner</button></th>
+                  <th data-sort="score" aria-sort="none"><button type="button" class="th-sort-btn">Score now</button></th>
+                  <th class="proj-col" data-sort="projected_score" id="th-proj-score" aria-sort="none"><button type="button" class="th-sort-btn">Score then</button></th>
+                  <th data-sort="velocity_7d" aria-sort="none"><button type="button" class="th-sort-btn">7d pace</button></th>
+                  <th data-sort="velocity_30d" aria-sort="none"><button type="button" class="th-sort-btn">30d pace</button></th>
+                  <th data-sort="acceleration" aria-sort="none"><button type="button" class="th-sort-btn">Accel</button></th>
+                  <th data-sort="momentum" aria-sort="none"><button type="button" class="th-sort-btn">Band</button></th>
+                  <th data-sort="gap_above" aria-sort="none"><button type="button" class="th-sort-btn">Gap to ↑</button></th>
+                  <th data-sort="days_to_catch" aria-sort="none"><button type="button" class="th-sort-btn">Catch-up</button></th>
                   <th>28d spark</th>
                 </tr>
               </thead>

@@ -112,7 +112,7 @@ function titleIdentityActionsHtml(entry){
   return `<div class="title-identity-actions">
     ${!entry.title_identity?`<span class="ti-hint muted" data-title-preview-key="${escapeHtml(titlePreviewKey(entry))}"></span>`:''}
     <button type="button" class="secondary ti-btn" onclick="identifyTitle(${entry.id})">${entry.title_identity?'Change':'Identify'}</button>
-    ${entry.title_identity?`<button type="button" class="secondary ti-btn" onclick="clearTitleIdentity(${entry.id})">Remove</button>`:''}
+    ${entry.title_identity?`<button type="button" class="secondary ti-btn" onclick="clearTitleIdentity(${entry.id}, this)">Remove</button>`:''}
   </div>`;
 }
 function refreshTitleIdentityViews(){
@@ -120,10 +120,33 @@ function refreshTitleIdentityViews(){
   if(typeof loadRecentLogs==='function') loadRecentLogs();
   if(typeof loadLogs==='function') loadLogs();
 }
-async function clearTitleIdentity(id){
-  if(!confirm('Remove the saved title mapping for this source title? Future unsent logs will use the original title again. Already sent Tadoku logs stay unchanged.')) return;
+function tiNotify(text){
+  if(typeof window.showAppToast==='function') window.showAppToast(text,{ms:5000});
+  else if(typeof setMsg==='function') setMsg(text);
+}
+async function clearTitleIdentity(id, btn){
+  if(btn && btn.dataset.armed!=='1'){
+    btn.dataset.armed='1';
+    const prev=btn.textContent;
+    btn.textContent='Confirm remove?';
+    btn.classList.add('is-armed');
+    setTimeout(()=>{
+      if(btn.isConnected && btn.dataset.armed==='1'){
+        btn.dataset.armed='0';
+        btn.textContent=prev;
+        btn.classList.remove('is-armed');
+      }
+    },4500);
+    return;
+  }
+  if(btn) btn.disabled=true;
   const r=await fetch(`/api/logs/${id}/title-identity`,{method:'DELETE'});
-  if(!r.ok){alert('Could not remove mapping.');return;}
+  if(!r.ok){
+    tiNotify('Could not remove saved title mapping.');
+    if(btn) btn.disabled=false;
+    return;
+  }
+  tiNotify('Saved title mapping removed.');
   refreshTitleIdentityViews();
 }
 async function identifyTitle(id){
@@ -133,25 +156,45 @@ async function identifyTitle(id){
     settings=await sr.json();
     const er=await fetch(`/api/logs/${id}`);if(!er.ok)throw new Error('Log unavailable');
     entry=await er.json();
-  }catch(err){alert(err.message);return;}
+  }catch(err){tiNotify(err.message);return;}
   if(document.querySelector('dialog[data-title-identification]'))return;
-  if(!settings.web_enabled){alert('Title provider lookup is disabled. Enable title provider lookup in Settings. Saved mappings still work.');return;}
+  if(!settings.web_enabled){tiNotify('Title provider lookup is disabled — enable it in Settings.');return;}
   const provider=settings.provider_by_type?.[entry.content_type]==='jiten'?'Jiten':'AniList';
+  const opener=document.activeElement;
   const dialog=document.createElement('dialog');
   dialog.dataset.titleIdentification='true';
-  dialog.style.cssText='max-width:700px;width:90%;max-height:85vh;overflow:auto;';
-  dialog.innerHTML=`<h2>Identify title</h2><p>Original: ${escapeHtml(entry.title)}</p>
-    <p>Search ${provider} for the same medium. Confirm the work, checking its full title and staff. The exact Japanese title will be used for unsent Tadoku logs with this source title; the original stays internal. Already sent logs stay unchanged.</p>
-    <form><label>Search title <input name="query" maxlength="160" placeholder="Leave blank to search the base title" style="width:95%" /></label>
-    <p><label>${provider} link or ID (optional) <input name="provider_reference" maxlength="160" placeholder="Use a known work if search misses it" style="width:95%" /></label></p>
-    <p><label><input type="checkbox" name="ai" ${settings.local_ai_enabled?'':'disabled'} /> Use local AI suggestions ${settings.local_ai_enabled?'':'(disabled)'}</label></p>
-    <button type="submit">Search</button> <button type="button" class="close-title">Close</button></form>
-    <p class="title-status" role="status"></p><div class="title-results"></div>`;
+  dialog.className='modal-dialog ti-dialog';
+  dialog.setAttribute('aria-labelledby','ti-dialog-title');
+  dialog.innerHTML=`
+    <div class="modal-head">
+      <h2 id="ti-dialog-title">Identify title</h2>
+      <button type="button" class="secondary close-title" aria-label="Close">×</button>
+    </div>
+    <div class="modal-body">
+      <p class="ti-orig">Original: <strong>${escapeHtml(entry.title)}</strong></p>
+      <p class="muted" style="margin:0 0 0.75rem">Search ${provider} to map this source title to its exact Japanese work title for unsent and future logs.</p>
+      <form class="ti-dialog-form">
+        <label>Search title <input name="query" maxlength="160" placeholder="Leave blank to search base title" /></label>
+        <label>${provider} link or ID (optional) <input name="provider_reference" maxlength="160" placeholder="Paste known work URL or ID" /></label>
+        <label class="check-label"><input type="checkbox" name="ai" ${settings.local_ai_enabled?'':'disabled'} /> Use local AI suggestions ${settings.local_ai_enabled?'':'(disabled)'}</label>
+        <div class="btn-row" style="margin-top:0.75rem">
+          <button type="submit" class="primary">Search</button>
+          <button type="button" class="secondary close-title-btn">Close</button>
+        </div>
+      </form>
+      <p class="title-status" role="status" aria-live="polite"></p>
+      <div class="title-results"></div>
+    </div>`;
   document.body.appendChild(dialog);dialog.showModal();
   const form=dialog.querySelector('form'), status=dialog.querySelector('.title-status'), results=dialog.querySelector('.title-results');
   let controller, generation=0;
   dialog.querySelector('.close-title').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{generation++;if(controller)controller.abort();dialog.remove();});
+  dialog.querySelector('.close-title-btn').onclick=()=>dialog.close();
+  dialog.addEventListener('click',ev=>{if(ev.target===dialog)dialog.close();});
+  dialog.addEventListener('close',()=>{
+    generation++;if(controller)controller.abort();dialog.remove();
+    if(opener&&typeof opener.focus==='function'&&opener.isConnected)opener.focus();
+  });
   const invalidate=()=>{
     generation++;if(controller)controller.abort();results.replaceChildren();
     status.textContent='Search again with the updated options.';
@@ -162,29 +205,30 @@ async function identifyTitle(id){
   form.elements.provider_reference.addEventListener('input',invalidate);
   const showPreview=data=>{
     results.replaceChildren();
-      const aiMessage=data.ai_reason==='not_requested'?'Local AI was not requested.':
-        data.suggested_ids.length?'Local AI marked suggestions; check the evidence before choosing.':
-        `Local AI has no suggestion${data.ai_reason?` (${data.ai_reason})`:''}. You can still review provider results.`;
-      const lookup=data.lookup_mode==='provider_id'?`${provider} ID ${data.provider_id}`:`“${data.query}”`;
-      status.textContent=data.candidates.length?`${data.candidates.length} candidate(s) for ${lookup}. ${aiMessage}`:
-        `No matching ${entry.content_type} work with a Japanese title was found. Try a different title or paste a known ${provider} link or ID.`;
-      for(const c of data.candidates){
-        const row=document.createElement('div');row.style.cssText='padding:12px 0;border-bottom:1px solid var(--line)';
-        row.innerHTML=`<strong>${escapeHtml(c.title)}</strong> ${data.suggested_ids.includes(c.provider_id)?' · AI suggestion':''}
-          ${c.text_match?`<div>${c.text_match==='native_exact'?'Search exactly matches the Japanese title.':c.text_match==='alias_normalized'?'Search matches a provider alias after spacing and punctuation are normalized.':'Search exactly matches a provider alias.'}</div>`:''}
-          ${c.shared_title_prefix?'<p>Another candidate shares this title prefix. Check the full title and publication; shared names or staff do not confirm the same work.</p>':''}
-          <div>${escapeHtml(c.aliases.join(' / '))}</div><div>${escapeHtml(c.format)} · ${escapeHtml(c.staff.filter(Boolean).join(' / '))}</div>
-          <a href="${escapeHtml(c.provider_url)}" target="_blank" rel="noopener">Check ${escapeHtml(c.provider_label||provider)} ${escapeHtml(c.provider_id)}</a> <button type="button">Use this exact title</button>`;
-        row.querySelector('button').onclick=async()=>{
-          for(const b of results.querySelectorAll('button'))b.disabled=true;
-          try{
-            const saved=await fetch(`/api/logs/${id}/title-identity`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:data.token,provider_id:c.provider_id})});
-            const value=await saved.json();if(!saved.ok)throw new Error(value.detail||'Save failed');
-            dialog.close();refreshTitleIdentityViews();
-          }catch(err){status.textContent=err.message;for(const b of results.querySelectorAll('button'))b.disabled=false;}
-        };
-        results.appendChild(row);
-      }
+    const aiMessage=data.ai_reason==='not_requested'?'':
+      data.suggested_ids.length?' · Local AI marked suggestions.':
+      ` · Local AI: ${data.ai_reason||'no suggestion'}.`;
+    const lookup=data.lookup_mode==='provider_id'?`${provider} ID ${data.provider_id}`:`“${data.query}”`;
+    status.textContent=data.candidates.length?`${data.candidates.length} candidate(s) for ${lookup}${aiMessage}`:
+      `No matching ${entry.content_type} work with a Japanese title was found. Try another query or paste a ${provider} link/ID.`;
+    for(const c of data.candidates){
+      const row=document.createElement('div');row.className='ti-result-row';
+      row.innerHTML=`<div class="ti-result-head"><strong>${escapeHtml(c.title)}</strong>${data.suggested_ids.includes(c.provider_id)?' <span class="badge">AI</span>':''}</div>
+        ${c.text_match?`<div class="ti-result-match">${c.text_match==='native_exact'?'Exact Japanese title match':c.text_match==='alias_normalized'?'Normalized alias match':'Exact alias match'}</div>`:''}
+        ${c.shared_title_prefix?'<p class="ti-result-warn">Shared title prefix — verify exact work and staff before selecting.</p>':''}
+        ${c.aliases.length?`<div class="muted">${escapeHtml(c.aliases.join(' / '))}</div>`:''}
+        <div class="faint">${escapeHtml(c.format)}${c.staff.filter(Boolean).length?' · '+escapeHtml(c.staff.filter(Boolean).join(' / ')):''}</div>
+        <div class="ti-result-foot"><a href="${escapeHtml(c.provider_url)}" target="_blank" rel="noopener">Open ${escapeHtml(c.provider_label||provider)} ${escapeHtml(c.provider_id)} ↗</a> <button type="button" class="primary ti-btn">Use this title</button></div>`;
+      row.querySelector('button').onclick=async()=>{
+        for(const b of results.querySelectorAll('button'))b.disabled=true;
+        try{
+          const saved=await fetch(`/api/logs/${id}/title-identity`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:data.token,provider_id:c.provider_id})});
+          const value=await saved.json();if(!saved.ok)throw new Error(value.detail||'Save failed');
+          dialog.close();refreshTitleIdentityViews();
+        }catch(err){status.textContent=err.message;for(const b of results.querySelectorAll('button'))b.disabled=false;}
+      };
+      results.appendChild(row);
+    }
   };
   form.onsubmit=async ev=>{
     ev.preventDefault();if(controller)controller.abort();controller=new AbortController();const current=++generation;

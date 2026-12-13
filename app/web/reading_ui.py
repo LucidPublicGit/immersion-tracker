@@ -1,7 +1,6 @@
 """Reading UI — progress, missing Tadoku chars, Log to Tadoku."""
 
 READING_CSS = """
-.page-reading { max-width: 920px; }
 .page-reading .mast { margin-bottom: 0.5rem; }
 .page-reading .lede { color: var(--muted); margin: 0.15rem 0 0; }
 .reading-help {
@@ -114,23 +113,6 @@ READING_CSS = """
 #reading-msg { min-height: 1.2em; font-size: 0.88rem; margin: 0.35rem 0; }
 #reading-msg.ok { color: var(--green); }
 #reading-msg.err { color: var(--red); }
-.btn {
-  font: inherit; cursor: pointer;
-  border: 1px solid var(--line-strong);
-  background: var(--panel);
-  color: var(--ink);
-  padding: 0.45rem 0.85rem;
-  border-radius: var(--radius);
-}
-.btn:hover { background: var(--paper-2); }
-.btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-.btn.primary:hover { filter: brightness(0.95); }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .adv-details {
   margin: 0.85rem 0 0;
   border: 1px solid var(--line);
@@ -152,12 +134,12 @@ READING_CSS = """
 }
 .prefs-bar input[type=number] {
   font-family: var(--mono); font-size: 0.95rem; width: 6.5rem;
-  border: 1px solid var(--line-strong); border-radius: var(--radius);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-inner);
   padding: 0.35rem 0.45rem; background: var(--panel-2); color: var(--ink);
 }
 .mode-toggle {
   display: inline-flex; border: 1px solid var(--line-strong);
-  border-radius: var(--radius); overflow: hidden;
+  border-radius: var(--radius-inner); overflow: hidden;
 }
 .mode-toggle button {
   border: 0; border-right: 1px solid var(--line); background: var(--panel);
@@ -349,17 +331,29 @@ function paintBuckets(d){
   });
 }
 
-async function loadReading(){
-  setReadingMsg('Loading…');
+let _lastReadingDigest = '';
+async function loadReading(opts){
+  const bg = !!(opts && opts.background);
+  const preserveMsg = !!(opts && opts.preserveMsg);
+  const host = document.getElementById('reading-fold') || document.querySelector('.page-reading');
+  if(bg && host){
+    if(host.querySelector('.is-armed,[data-armed="1"]')) return;
+    const ae = document.activeElement;
+    if(ae && host.contains(ae) && /^(INPUT|SELECT|BUTTON)$/i.test(ae.tagName)) return;
+  }
+  if(!bg && !preserveMsg) setReadingMsg('Loading…');
   try{
     const r = await fetch('/api/hoshi/reading');
     if(!r.ok) throw new Error('HTTP '+r.status);
     const data = await r.json();
+    const digest = JSON.stringify(data);
+    if(bg && digest === _lastReadingDigest) return;
+    _lastReadingDigest = digest;
     paintSummary(data);
     paintBuckets(data);
-    setReadingMsg('');
+    if(!bg && !preserveMsg) setReadingMsg('');
   }catch(e){
-    setReadingMsg('Failed: '+e.message, 'err');
+    if(!bg) setReadingMsg('Failed: '+e.message, 'err');
   }
 }
 
@@ -374,7 +368,7 @@ async function savePrefs(partial){
     const data = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(data.detail || ('HTTP '+r.status));
     setReadingMsg('Saved', 'ok');
-    await loadReading();
+    await loadReading({preserveMsg: true});
   }catch(e){
     setReadingMsg(String(e.message||e), 'err');
   }
@@ -398,7 +392,7 @@ async function logToTadoku(id, btn){
     } else {
       setReadingMsg(data.reason || 'Nothing to log', data.ok===false?'err':'ok');
     }
-    await loadReading();
+    await loadReading({preserveMsg: true});
   }catch(e){
     setReadingMsg(String(e.message||e), 'err');
   } finally {
@@ -421,7 +415,7 @@ async function pollHoshi(){
     const msg = parts.length ? parts.join(' · ') : (data.reason || 'Up to date');
     setReadingMsg(msg, data.ok===false?'err':'ok');
     if(typeof setMsg==='function') setMsg('hoshi: '+msg);
-    await loadReading();
+    await loadReading({preserveMsg: true});
   }catch(e){
     setReadingMsg(String(e.message||e), 'err');
     if(typeof setMsg==='function') setMsg('hoshi: '+(e.message||e));
@@ -431,16 +425,38 @@ async function pollHoshi(){
 }
 
 async function logAllToTadoku(){
-  if(!confirm('Log all books’ missing chars to Tadoku now?')) return;
+  const btn = document.getElementById('btn-log-all');
+  if(btn && btn.dataset.armed !== '1'){
+    btn.dataset.armed = '1';
+    btn.dataset.prev = btn.textContent;
+    btn.textContent = 'Confirm log all?';
+    btn.classList.add('is-armed-ok');
+    setTimeout(()=>{
+      if(btn.isConnected && btn.dataset.armed === '1'){
+        btn.dataset.armed = '';
+        btn.textContent = btn.dataset.prev || 'Log all to Tadoku';
+        btn.classList.remove('is-armed-ok');
+      }
+    }, 4500);
+    return;
+  }
+  if(btn){
+    btn.dataset.armed = '';
+    btn.textContent = btn.dataset.prev || 'Log all to Tadoku';
+    btn.classList.remove('is-armed-ok');
+    btn.disabled = true;
+  }
   setReadingMsg('Logging all to Tadoku…');
   try{
     const r = await fetch('/api/hoshi/log-all-to-tadoku', {method:'POST'});
     const data = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(data.detail || data.reason || ('HTTP '+r.status));
     setReadingMsg(`Logged ${fmtChars(data.chars_logged||0)} chars across ${data.books||0} book(s)`, 'ok');
-    await loadReading();
+    await loadReading({preserveMsg: true});
   }catch(e){
     setReadingMsg(String(e.message||e), 'err');
+  }finally{
+    if(btn) btn.disabled = false;
   }
 }
 
@@ -540,10 +556,10 @@ def reading_page() -> str:
     from app.web.pages import _shell
 
     body = f"""
-<main id="main" class="page page-reading" tabindex="-1">
+<main id="main" class="page page-narrow page-reading" tabindex="-1">
   <header class="mast">
     <h1>Reading</h1>
-    <div class="meta">Hoshi character progress · Tadoku gap · also on <a href="/queue">Inbox</a></div>
+    <div class="meta">Hoshi character progress · Tadoku gap</div>
   </header>
   {reading_panel_html(compact=False)}
 </main>
@@ -552,7 +568,7 @@ def reading_page() -> str:
 </script>
 """
     return _shell(
-        "Reading — Immersion Tracker",
+        "Reading · Immersion Tracker",
         body,
         active="reading",
         extra_css=READING_CSS,
