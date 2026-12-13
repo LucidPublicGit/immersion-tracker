@@ -17,7 +17,7 @@ READING_CSS = """
   gap: 0.65rem;
   margin-bottom: 1rem;
 }
-@media (max-width: 640px) {
+@media (max-width: 700px) {
   .reading-summary { grid-template-columns: 1fr; }
 }
 .reading-stat {
@@ -58,6 +58,7 @@ READING_CSS = """
   font-weight: 600;
   font-size: 1.05rem;
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 .bucket-meta {
   font-size: 0.82rem;
@@ -108,7 +109,7 @@ READING_CSS = """
 .bucket-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.15rem; }
 .reading-empty {
   padding: 1.5rem; text-align: center; color: var(--muted);
-  border: 1px dashed var(--line-strong); background: var(--panel);
+  border: 1px dashed var(--line-strong); border-radius: var(--radius-inner); background: var(--panel);
 }
 #reading-msg { min-height: 1.2em; font-size: 0.88rem; margin: 0.35rem 0; }
 #reading-msg.ok { color: var(--green); }
@@ -147,6 +148,10 @@ READING_CSS = """
 }
 .mode-toggle button:last-child { border-right: 0; }
 .mode-toggle button.active { background: var(--accent); color: var(--accent-ink); }
+@media (max-width: 768px), (pointer: coarse) {
+  .prefs-bar input[type=number] { font-size: 16px; min-height: var(--hit); }
+  .mode-toggle button { min-height: var(--hit); }
+}
 """
 
 READING_JS = r"""
@@ -180,6 +185,7 @@ function paintPrefs(d){
     modeEl.querySelectorAll('[data-mode]').forEach(btn=>{
       const on = btn.dataset.mode === mode || (mode==='manual' && btn.dataset.mode==='pending');
       btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
   }
   if(thrEl && document.activeElement !== thrEl) thrEl.value = d.min_submit_characters||500;
@@ -277,8 +283,9 @@ function paintBuckets(d){
       } else {
         notPct = nowPct;
       }
+      const barLabel = `${Math.round(nowPct)}% complete (${Math.round(onPct)}% on Tadoku, ${Math.round(notPct)}% since last log)`;
       posHtml = `
-        <div class="pos-bar">
+        <div class="pos-bar" role="img" aria-label="${esc(barLabel)}">
           ${onPct>0.05 ? `<i class="seg-on" style="width:${onPct}%"></i>` : ''}
           ${notPct>0.05 ? `<i class="seg-not" style="left:${onPct}%;width:${notPct}%"></i>` : ''}
         </div>
@@ -465,7 +472,7 @@ function bindReadingPanel(){
   window._readingBound = true;
   document.getElementById('btn-poll')?.addEventListener('click', pollHoshi);
   document.getElementById('btn-log-all')?.addEventListener('click', logAllToTadoku);
-  document.getElementById('btn-refresh')?.addEventListener('click', loadReading);
+  document.getElementById('btn-refresh')?.addEventListener('click', () => loadReading());
   document.getElementById('pref-mode')?.addEventListener('click', (ev) => {
     const btn = ev.target.closest('[data-mode]');
     if(!btn) return;
@@ -517,9 +524,9 @@ def reading_panel_html(*, compact: bool = False) -> str:
     <div class="prefs-bar" id="prefs-bar">
       <div>
         <div style="font-size:0.78rem;color:var(--muted);font-weight:600;margin-bottom:0.25rem">Mode</div>
-        <div class="mode-toggle" id="pref-mode">
-          <button type="button" data-mode="pending">Manual only</button>
-          <button type="button" data-mode="auto">Auto after min</button>
+        <div class="mode-toggle" id="pref-mode" role="group" aria-label="Auto log mode">
+          <button type="button" data-mode="pending" aria-pressed="false">Manual only</button>
+          <button type="button" data-mode="auto" aria-pressed="false">Auto after min</button>
         </div>
       </div>
       <label>Auto min chars

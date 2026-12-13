@@ -219,7 +219,10 @@ MOMENTUM_CSS = """
   gap: 0.75rem;
   margin-bottom: 0.9rem;
 }
-@media (max-width: 960px) {
+@media (max-width: 959px) {
+  .band-grid, .band-grid-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
   .band-grid, .band-grid-compact { grid-template-columns: 1fr; }
 }
 .band {
@@ -431,9 +434,10 @@ MOMENTUM_CSS = """
 }
 .chart-wrap {
   position: relative;
-  height: min(38vh, 340px);
+  height: min(38dvh, 340px);
   min-height: 240px;
   padding: 0.5rem 0.75rem 0.75rem;
+  touch-action: pan-y;
 }
 .chart-wrap canvas {
   width: 100% !important;
@@ -468,6 +472,8 @@ MOMENTUM_CSS = """
   width: 18px; height: 18px;
   border-radius: 50%;
   border: 1px solid var(--line);
+  object-fit: cover;
+  flex-shrink: 0;
 }
 .legend-chip .dot {
   width: 8px; height: 8px;
@@ -479,7 +485,12 @@ MOMENTUM_CSS = """
   color: var(--ink);
   background: var(--paper-2);
 }
-.legend-chip.off { opacity: 0.42; }
+.legend-chip.off {
+  color: var(--faint);
+  background: var(--paper);
+  border-style: dashed;
+  border-color: var(--line-strong);
+}
 .legend-chip .nm {
   white-space: nowrap;
   overflow: hidden;
@@ -520,7 +531,17 @@ MOMENTUM_CSS = """
   font-size: 0.82rem;
   padding: 0.35rem 0.6rem;
 }
-.table-scroll { overflow-x: auto; }
+.table-scroll {
+  overflow: auto;
+  max-height: min(70dvh, 680px);
+  -webkit-overflow-scrolling: touch;
+  background:
+    linear-gradient(to right, var(--panel) 25%, rgba(20, 26, 38, 0)) left center / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--panel) 25%, rgba(20, 26, 38, 0)) right center / 24px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.45), transparent) left center / 14px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.45), transparent) right center / 14px 100% no-repeat scroll,
+    var(--panel);
+}
 table.race-table {
   width: 100%;
   border-collapse: collapse;
@@ -567,16 +588,6 @@ table.race-table tr {
 }
 table.race-table tr:hover, table.race-table tr.hl { background: var(--paper-2); }
 table.race-table tr.hl td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-@media (max-width: 900px) {
-  table.race-table th:nth-child(6),
-  table.race-table td:nth-child(6),
-  table.race-table th:nth-child(8),
-  table.race-table td:nth-child(8),
-  table.race-table th:nth-child(12),
-  table.race-table td:nth-child(12),
-  table.race-table th:nth-child(13),
-  table.race-table td:nth-child(13) { display: none; }
-}
 .cell-user {
   display: flex;
   align-items: center;
@@ -587,6 +598,7 @@ table.race-table tr.hl td:first-child { box-shadow: inset 3px 0 0 var(--accent);
   width: 30px; height: 30px;
   border-radius: 6px;
   border: 1px solid var(--line-strong);
+  object-fit: cover;
   flex-shrink: 0;
 }
 .cell-user .nm { font-weight: 700; }
@@ -595,7 +607,28 @@ table.race-table tr.hl td:first-child { box-shadow: inset 3px 0 0 var(--accent);
   color: var(--faint);
   font-family: var(--mono);
 }
-.mono { font-family: var(--mono); }
+@media (max-width: 900px) {
+  table.race-table th:nth-child(6),
+  table.race-table td:nth-child(6),
+  table.race-table th:nth-child(8),
+  table.race-table td:nth-child(8),
+  table.race-table th:nth-child(12),
+  table.race-table td:nth-child(12),
+  table.race-table th:nth-child(13),
+  table.race-table td:nth-child(13) { display: none; }
+}
+@media (max-width: 700px) {
+  table.race-table th:nth-child(3),
+  table.race-table td:nth-child(3),
+  table.race-table th:nth-child(9),
+  table.race-table td:nth-child(9),
+  table.race-table th:nth-child(10),
+  table.race-table td:nth-child(10),
+  table.race-table th:nth-child(11),
+  table.race-table td:nth-child(11) { display: none; }
+  .cell-user { min-width: 7.5rem; }
+  table.race-table th, table.race-table td { padding: 0.45rem 0.45rem; }
+}
 .pos { color: var(--green); font-weight: 700; }
 .neg { color: var(--red); font-weight: 700; }
 .muted-cell { color: var(--muted); }
@@ -687,6 +720,21 @@ table.race-table tr.hl td:first-child { box-shadow: inset 3px 0 0 var(--accent);
   letter-spacing: 0.06em;
   color: var(--muted);
   margin: 0 0 0.45rem;
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .chart-toolbar select,
+  .table-toolbar input[type="search"],
+  .project-toolbar select,
+  .project-toolbar input[type="number"] {
+    font-size: 16px;
+    min-height: var(--hit);
+  }
+  .legend-chip {
+    min-height: var(--hit);
+    padding: 0.35rem 0.65rem 0.35rem 0.4rem;
+    font-size: 0.78rem;
+  }
+  .chart-legend { max-height: 8.5rem; }
 }
 .project-movers {
   padding: 0.65rem 0.75rem;
@@ -1028,10 +1076,13 @@ MOMENTUM_JS = r"""
   function drawChart() {
     const canvas = $('race-canvas');
     if (!canvas || !state.data) return;
+    const fold = $('race-chart-fold');
+    if (fold && !fold.open) return;
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.parentElement.getBoundingClientRect();
-    const W = Math.max(320, rect.width);
-    const H = Math.max(280, rect.height);
+    if (rect.width < 10 || rect.height < 10) return;
+    const W = Math.max(280, rect.width);
+    const H = Math.max(220, rect.height);
     canvas.width = W * dpr;
     canvas.height = H * dpr;
     canvas.style.width = W + 'px';
@@ -1058,7 +1109,7 @@ MOMENTUM_JS = r"""
     }).filter(s => s.pts.length);
 
     if (!seriesList.length) {
-      ctx.fillStyle = '#72839e';
+      ctx.fillStyle = '#899bb7';
       ctx.font = '600 14px IBM Plex Sans, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('No series to plot — try showing more runners', W / 2, H / 2);
@@ -1088,7 +1139,7 @@ MOMENTUM_JS = r"""
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
     ctx.lineWidth = 1;
     ctx.font = '600 10px IBM Plex Mono, monospace';
-    ctx.fillStyle = '#8b9bb4';
+    ctx.fillStyle = '#a0b2cb';
     ctx.textAlign = 'right';
     for (let g = 0; g <= 5; g++) {
       const v = (maxY / 5) * g;
@@ -1120,15 +1171,19 @@ MOMENTUM_JS = r"""
       ctx.fillText('projected →', x0 + 6, pad.t + 12);
     }
 
-    // x labels
+    // x labels (density adapts to canvas width)
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#72839e';
+    ctx.fillStyle = '#899bb7';
     ctx.font = '600 10px IBM Plex Mono, monospace';
-    const labelEvery = Math.max(1, Math.floor(dates.length / 6));
+    const maxTicks = W < 440 ? 4 : 6;
+    const labelEvery = Math.max(1, Math.floor(dates.length / maxTicks));
+    let lastTickX = -999;
     dates.forEach((d, i) => {
       if (i % labelEvery !== 0 && i !== dates.length - 1) return;
       const x = xAt(i);
-      ctx.fillStyle = i > histEndIdx ? '#2dd4bf' : '#72839e';
+      if (x - lastTickX < 44 && i !== 0) return;
+      lastTickX = x;
+      ctx.fillStyle = i > histEndIdx ? '#2dd4bf' : '#899bb7';
       ctx.fillText(d.slice(5), x, H - 12);
     });
 
@@ -1200,13 +1255,19 @@ MOMENTUM_JS = r"""
         ctx.fill();
         if (hl || u.rank <= 3) {
           ctx.font = '700 11px IBM Plex Sans, system-ui, sans-serif';
-          ctx.textAlign = 'left';
           const pmap = projectedById();
           const pr = pmap.get(u.user_id);
           const label = pr
             ? `${u.display_name} →#${pr.projected_rank}`
             : u.display_name;
-          ctx.fillText(label, Math.min(x + 8, W - 100), y - 6);
+          const tw = ctx.measureText(label).width;
+          if (x + 8 + tw <= W - 6) {
+            ctx.textAlign = 'left';
+            ctx.fillText(label, x + 8, Math.max(pad.t + 12, y - 6));
+          } else {
+            ctx.textAlign = 'right';
+            ctx.fillText(label, Math.min(W - 8, x - 8), Math.max(pad.t + 12, y - 6));
+          }
         }
       }
     });
@@ -1223,13 +1284,13 @@ MOMENTUM_JS = r"""
     if (!canvas || canvas._bound) return;
     canvas._bound = true;
 
-    canvas.addEventListener('mousemove', (ev) => {
+    function showAt(clientX, clientY, looseDist) {
       const plot = canvas._plot;
       if (!plot) return;
       const rect = canvas.getBoundingClientRect();
-      const x = ev.clientX - rect.left;
-      const y = ev.clientY - rect.top;
-      const { pad, plotW, dates, seriesList, dateIndex, xAt, yAt } = plot;
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+      const { pad, plotW, dates, seriesList, yAt } = plot;
       if (x < pad.l || x > pad.l + plotW) {
         tip.style.display = 'none';
         return;
@@ -1258,7 +1319,8 @@ MOMENTUM_JS = r"""
         }
       });
 
-      if (!best || bestDist > 40) {
+      const maxDist = looseDist ? 80 : 40;
+      if (!best || bestDist > maxDist) {
         tip.style.display = 'none';
         return;
       }
@@ -1272,14 +1334,25 @@ MOMENTUM_JS = r"""
         <div class="row">now #${best.u.rank}${pr ? ' → proj #' + pr.projected_rank : ''}</div>`;
       const tw = tip.offsetWidth || 160;
       const th = tip.offsetHeight || 60;
-      let left = ev.clientX - rect.left + 14;
-      let top = ev.clientY - rect.top - th - 8;
-      if (left + tw > rect.width) left = ev.clientX - rect.left - tw - 12;
-      if (top < 0) top = ev.clientY - rect.top + 16;
+      let left = x + 14;
+      let top = y - th - 8;
+      if (left + tw > rect.width - 4) left = Math.max(4, x - tw - 12);
+      if (top < 4) top = Math.min(rect.height - th - 4, y + 16);
       tip.style.left = left + 'px';
       tip.style.top = top + 'px';
+    }
+
+    canvas.addEventListener('mousemove', (ev) => showAt(ev.clientX, ev.clientY, false));
+    canvas.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType !== 'mouse') showAt(ev.clientX, ev.clientY, true);
+    });
+    canvas.addEventListener('pointermove', (ev) => {
+      if (ev.pointerType !== 'mouse' && ev.buttons > 0) showAt(ev.clientX, ev.clientY, true);
     });
     canvas.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+    document.addEventListener('pointerdown', (ev) => {
+      if (ev.target !== canvas && tip.style.display === 'block') tip.style.display = 'none';
+    });
   }
 
   function sortedUsers() {
@@ -1325,16 +1398,17 @@ MOMENTUM_JS = r"""
         : `+${days}d → ${target || '?'} · ${modelLabel}`;
     }
 
-    // Live header labels: show *when* "Score then" / place projection is for
+    // Live header labels: preserve .th-sort-btn so keyboard + click sorting keeps working
     const thScore = $('th-proj-score');
     const thPlace = $('th-proj-rank');
     const thDelta = $('th-rank-delta');
     if (thScore) {
+      const btn = thScore.querySelector('.th-sort-btn') || thScore;
       if (days <= 0) {
-        thScore.innerHTML = 'Score then';
+        btn.innerHTML = '<span>Score then</span>';
         thScore.title = 'Set a projection horizon above to estimate future scores.';
       } else {
-        thScore.innerHTML = `Score then<span class="th-sub">@ ${esc(target || ('+' + days + 'd'))}</span>`;
+        btn.innerHTML = `<span>Score then<span class="th-sub">@ ${esc(target || ('+' + days + 'd'))}</span></span>`;
         thScore.title =
           `Estimated total score on ${target || ('+' + days + ' days')}, ` +
           `if this runner keeps the “${modelLabel}” model for ${days} day(s). ` +
@@ -1342,11 +1416,12 @@ MOMENTUM_JS = r"""
       }
     }
     if (thPlace) {
+      const btn = thPlace.querySelector('.th-sort-btn') || thPlace;
       if (days <= 0) {
-        thPlace.innerHTML = 'Proj place';
+        btn.innerHTML = '<span>Proj place</span>';
         thPlace.title = 'Set a projection horizon above to estimate future rank.';
       } else {
-        thPlace.innerHTML = `Proj place<span class="th-sub">@ ${esc(target || ('+' + days + 'd'))}</span>`;
+        btn.innerHTML = `<span>Proj place<span class="th-sub">@ ${esc(target || ('+' + days + 'd'))}</span></span>`;
         thPlace.title =
           `Projected contest rank on ${target || ('+' + days + ' days')} ` +
           `if everyone keeps their “${modelLabel}” for ${days} day(s). ` +
@@ -1555,7 +1630,8 @@ MOMENTUM_JS = r"""
       drawChart();
       if (scroll !== false && state.hlUser) {
         const row = document.querySelector(`tr[data-uid="${CSS.escape(uid)}"]`);
-        if (row) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (row) row.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
       }
     },
     refresh() { load(true); },
@@ -1612,6 +1688,18 @@ MOMENTUM_JS = r"""
   window.addEventListener('resize', () => {
     if (state.data) drawChart();
   });
+  const chartFold = $('race-chart-fold');
+  if (chartFold) {
+    chartFold.addEventListener('toggle', () => {
+      if (chartFold.open && state.data) requestAnimationFrame(() => drawChart());
+    });
+  }
+  const chartWrap = document.querySelector('.chart-wrap');
+  if (chartWrap && typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      if (state.data && (!chartFold || chartFold.open)) drawChart();
+    }).observe(chartWrap);
+  }
 
   // boot
   document.querySelectorAll('table.race-table th[data-sort]').forEach(th => {

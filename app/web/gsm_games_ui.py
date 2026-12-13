@@ -135,6 +135,22 @@ function gmRender(){
     const remove=row.querySelector('.gm-remove');remove.hidden=!source.explicit||source.ignored;remove.addEventListener('click',()=>{more.open=false;showPreview(null);});
     const more=row.querySelector('.gm-more');
     more.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{more.open=false;}));
+    more.addEventListener('toggle',()=>{
+      if(!more.open)return;
+      const menu=more.querySelector('.gm-more-menu');
+      if(!menu)return;
+      menu.classList.remove('align-left');
+      menu.style.transform='';
+      let r=menu.getBoundingClientRect();
+      if(r.left<8){
+        menu.classList.add('align-left');
+        r=menu.getBoundingClientRect();
+      }
+      if(r.right>window.innerWidth-8){
+        const shift=Math.max(8-r.left, window.innerWidth-8-r.right);
+        menu.style.transform=`translateX(${Math.round(shift)}px)`;
+      }
+    });
     more.addEventListener('keydown',ev=>{if(ev.key==='Escape'){more.open=false;more.querySelector('summary')?.focus();}});
     holder.append(row);
   }
@@ -163,13 +179,14 @@ gmLoad();
     .gm-more > summary{list-style:none;cursor:pointer;padding:.4rem .65rem;border:1px solid var(--line-strong);border-radius:var(--radius-inner);background:var(--panel-2);color:var(--ink-soft);font-size:.8rem;font-weight:700;min-height:2rem;display:inline-flex;align-items:center}
     .gm-more > summary::-webkit-details-marker{display:none}
     .gm-more > summary:hover{border-color:var(--accent);color:var(--ink)}
-    .gm-more-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:10;min-width:12.5rem;padding:.35rem;border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--panel);box-shadow:var(--sheet-shadow);display:flex;flex-direction:column;gap:.3rem}
+    .gm-more-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:10;min-width:12.5rem;max-width:calc(100vw - 1.5rem);padding:.35rem;border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--panel);box-shadow:var(--sheet-shadow);display:flex;flex-direction:column;gap:.3rem}
+    .gm-more-menu.align-left{right:auto;left:0}
     .gm-more-menu button{width:100%;text-align:left}
     .gm-more-menu button[hidden]{display:none}
     .gm-preview{grid-column:1/-1;padding:.85rem 1rem;border-left:3px solid var(--accent);border-radius:var(--radius-inner);background:var(--panel-2)}
     .gm-preview[hidden]{display:none}.gm-preview blockquote{margin:.55rem 0;padding-left:.85rem;border-left:2px solid var(--line-strong);color:var(--ink-soft);line-height:1.5;overflow-wrap:anywhere}
     @media(max-width:700px){.gm-head{display:none}.gm-row{grid-template-columns:minmax(0,1fr)}.gm-arrow{padding:0}.gm-preview{grid-column:1}}
-    @media(max-width:520px){.gm-more-menu{right:auto;left:0}}
+    @media(max-width:768px),(pointer:coarse){.gm-more > summary{min-height:var(--hit);padding:.45rem .75rem}.gm-toolbar input,.gm-toolbar select,.gm-target select{font-size:16px;min-height:var(--hit)}}
     '''
     if embedded:css+='header.topbar,.skip-link,#fab-log,.mast{display:none!important}body{padding:0!important}main.page{width:100%;max-width:none;margin:0;border:0;border-radius:0;box-shadow:none;background:var(--paper)}'
     return _shell('Match GSM games · Immersion Tracker',body,active='gsm',extra_css=css)

@@ -182,6 +182,7 @@ PROGRESS_CSS = """
   top: calc(100% + 4px);
   z-index: 12;
   min-width: 13.5rem;
+  max-width: calc(100vw - 1.5rem);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--panel);
@@ -190,6 +191,9 @@ PROGRESS_CSS = """
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
+}
+@media (max-width: 700px) {
+  .prog-overflow-menu { right: auto; left: 0; }
 }
 .prog-overflow-menu button { width: 100%; text-align: left; }
 
@@ -441,7 +445,7 @@ PROGRESS_CSS = """
    * head (title/pos/total) · season chips · footer (status/type/logs)
    */
   display: grid;
-  grid-template-rows: 4.7rem 3.1rem auto;
+  grid-template-rows: minmax(4.7rem, auto) 3.1rem auto;
   gap: 0.35rem;
   flex: 1 1 auto;
   border-left: 4px solid transparent;
@@ -456,13 +460,13 @@ PROGRESS_CSS = """
   min-width: 0;
   overflow: hidden;
 }
-.prog-card .ctitle, .prog-title {
+.prog-card .ctitle {
   font-weight: 700;
   font-size: 0.9rem;
   line-height: 1.25;
   color: var(--ink);
   cursor: text;
-  border-radius: 2px;
+  border-radius: 4px;
   padding: 0.05rem 0.1rem;
   margin: 0;
   height: calc(1.25em * 2);
@@ -470,9 +474,21 @@ PROGRESS_CSS = """
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
-.prog-title { font-size: 1.05rem; margin-bottom: 0.15rem; }
+.prog-title {
+  font-weight: 700;
+  font-size: 1.05rem;
+  line-height: 1.3;
+  color: var(--ink);
+  cursor: text;
+  border-radius: 4px;
+  padding: 0.05rem 0.1rem;
+  margin: 0 0 0.15rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .prog-card .ctitle:hover, .prog-title:hover {
   background: var(--paper-2);
   outline: 1px dashed var(--line-strong);
@@ -486,8 +502,8 @@ PROGRESS_CSS = """
   color: var(--ink);
   border: 1px solid var(--accent);
   background: var(--panel-2);
-  border-radius: 2px;
-  padding: 0.15rem 0.3rem;
+  border-radius: 5px;
+  padding: 0.15rem 0.35rem;
   margin: 0 0 0.15rem;
 }
 .prog-card .cpos {
@@ -659,6 +675,7 @@ PROGRESS_CSS = """
 .prog-links {
   margin-top: 0.3rem;
   font-size: 0.72rem;
+  overflow-wrap: anywhere;
 }
 .prog-links a { margin-left: 0.4rem; }
 
@@ -672,7 +689,7 @@ PROGRESS_CSS = """
   color: var(--blue);
   background: var(--blue-bg);
   border: 1px solid var(--line-strong);
-  border-radius: 2px;
+  border-radius: 5px;
   padding: 0.15rem 1.15rem 0.15rem 0.35rem;
   cursor: pointer;
   background-image: linear-gradient(45deg, transparent 50%, var(--blue) 50%),
@@ -782,7 +799,7 @@ PROGRESS_CSS = """
 .sel-toast {
   position: fixed;
   left: 50%;
-  bottom: 1.15rem;
+  bottom: max(1.15rem, env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   z-index: 40;
   display: none;
@@ -796,6 +813,12 @@ PROGRESS_CSS = """
   border-radius: var(--radius);
   background: var(--panel-2);
   box-shadow: var(--sheet-shadow);
+}
+@media (max-width: 959px) {
+  .sel-toast {
+    bottom: calc(5.15rem + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 1.25rem);
+  }
 }
 .sel-toast.open { display: flex; }
 .sel-toast .sel-count {
@@ -976,10 +999,11 @@ PROGRESS_CSS = """
 }
 .needs-head {
   display: grid;
-  grid-template-columns: 40px 1fr auto;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
   gap: 0.55rem;
   align-items: center;
 }
+.needs-head > div { min-width: 0; }
 .needs-thumb {
   width: 40px;
   height: 56px;
@@ -1005,6 +1029,7 @@ PROGRESS_CSS = """
   font-size: 0.95rem;
   color: var(--ink);
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 .needs-tags {
   display: flex;
@@ -1033,6 +1058,7 @@ PROGRESS_CSS = """
   color: var(--faint);
   margin-top: 0.15rem;
   font-family: var(--mono);
+  overflow-wrap: anywhere;
 }
 .needs-actions {
   display: flex;
@@ -1170,12 +1196,12 @@ PROGRESS_CSS = """
   font: inherit;
   font-size: 0.68rem;
   font-weight: 700;
-  padding: 0.2rem 0.4rem;
+  padding: 0.2rem 0.45rem;
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--accent-ink);
   cursor: pointer;
-  border-radius: 2px;
+  border-radius: 5px;
   margin-left: 0.25rem;
 }
 /* Season progress chips — compact by default (list + card) */
@@ -1245,8 +1271,13 @@ PROGRESS_CSS = """
   border-color: var(--accent);
 }
 .season-chip.is-empty {
-  opacity: 0.55;
+  background: var(--paper);
   border-style: dashed;
+  border-color: var(--line-strong);
+}
+.season-chip.is-empty .sl,
+.season-chip.is-empty .sv {
+  color: var(--faint);
 }
 .season-chip.is-more {
   align-items: center;
@@ -1327,18 +1358,80 @@ PROGRESS_CSS = """
   margin-left: 0;
   width: 100%;
 }
-@media (max-width: 640px) {
-  .prog-side { text-align: left; }
-}
-
-@media (max-width: 640px) {
-  .prog-row { grid-template-columns: 48px 1fr; }
+@media (max-width: 700px) {
+  .prog-row { grid-template-columns: 48px minmax(0, 1fr); }
   .prog-side { grid-column: 2; text-align: left; }
   .prog-bar { margin-left: 0; }
   .prog-thumb { width: 48px; height: 68px; }
-  .prog-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.75rem; }
-  .needs-head { grid-template-columns: 40px 1fr; }
+  .prog-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.75rem; }
+  .needs-head { grid-template-columns: 40px minmax(0, 1fr); }
   .needs-actions { grid-column: 1 / -1; flex-direction: row; }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .prog-toolbar input,
+  .prog-toolbar select,
+  .needs-form input,
+  .needs-form select,
+  .prog-card .cmeta .prog-status-select,
+  .prog-card .cmeta .prog-type-select,
+  .prog-type-select,
+  .prog-status-select,
+  .prog-title-input {
+    font-size: 16px;
+    min-height: var(--hit);
+  }
+  .prog-toolbar button,
+  .mode-toggle button,
+  .prog-overflow > summary,
+  .page-progress .prog-tab,
+  .status-chip,
+  .prog-card .btn-resync-tadoku,
+  .prog-card .btn-fix-meta,
+  .prog-card .cmeta a.logs-link,
+  .prog-row .btn-fix-meta,
+  .btn-resync-tadoku,
+  .needs-actions button,
+  .needs-form .form-actions button,
+  .sel-toast button {
+    min-height: var(--hit);
+  }
+  .prog-card .cmeta a.logs-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.45rem;
+  }
+  .prog-card .btn-resync-tadoku,
+  .prog-card .btn-fix-meta {
+    padding: 0.4rem 0.65rem;
+    font-size: 0.78rem;
+  }
+  .prog-check {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+}
+.prog-confirm-dialog {
+  max-width: 30rem;
+  width: calc(100vw - 1.5rem);
+}
+.prog-confirm-dialog .confirm-body {
+  padding: 0.95rem 1.1rem 1.15rem;
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 60dvh;
+  overflow-y: auto;
+}
+.prog-confirm-dialog .confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.75rem 1.1rem;
+  border-top: 1px solid var(--line);
+  background: var(--panel-2);
 }
 """
 
@@ -1537,22 +1630,39 @@ function renderTabs() {
   if (!host) return;
   const types = state.contentTypes || {};
   const keys = Object.keys(types).sort((a, b) => types[b] - types[a] || a.localeCompare(b));
-  let html = `<button type="button" role="tab" class="prog-tab ${!state.filter ? 'active' : ''}" data-ct="" aria-selected="${!state.filter ? 'true' : 'false'}">All<span class="tab-count">${allCount(types)}</span></button>`;
+  let html = `<button type="button" role="tab" class="prog-tab ${!state.filter ? 'active' : ''}" data-ct="" aria-selected="${!state.filter ? 'true' : 'false'}" tabindex="${!state.filter ? '0' : '-1'}">All<span class="tab-count">${allCount(types)}</span></button>`;
   for (const ct of keys) {
     const on = state.filter === ct;
-    html += `<button type="button" role="tab" class="prog-tab ${on ? 'active' : ''}" data-ct="${esc(ct)}" aria-selected="${on ? 'true' : 'false'}">${esc(typeLabel(ct))}<span class="tab-count">${types[ct]}</span></button>`;
+    html += `<button type="button" role="tab" class="prog-tab ${on ? 'active' : ''}" data-ct="${esc(ct)}" aria-selected="${on ? 'true' : 'false'}" tabindex="${on ? '0' : '-1'}">${esc(typeLabel(ct))}<span class="tab-count">${types[ct]}</span></button>`;
   }
   host.innerHTML = html;
-  host.querySelectorAll('.prog-tab').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (state.busy) return;
-      state.filter = btn.dataset.ct || '';
-      syncUrl();
-      renderPulse();
-      renderTabs();
-      renderStatusFilters();
-      renderFilterNote();
-      renderItems();
+  const tabs = [...host.querySelectorAll('.prog-tab')];
+  function activateTab(ct, focusAfter) {
+    if (state.busy) return;
+    state.filter = ct || '';
+    syncUrl();
+    renderPulse();
+    renderTabs();
+    renderStatusFilters();
+    renderFilterNote();
+    renderItems();
+    if (focusAfter) {
+      const nextBtn = host.querySelector(`.prog-tab[data-ct="${CSS.escape(state.filter)}"]`);
+      if (nextBtn) nextBtn.focus();
+    }
+  }
+  tabs.forEach((btn, idx) => {
+    btn.addEventListener('click', () => activateTab(btn.dataset.ct || '', false));
+    btn.addEventListener('keydown', (ev) => {
+      let targetIdx = -1;
+      if (ev.key === 'ArrowRight') targetIdx = (idx + 1) % tabs.length;
+      else if (ev.key === 'ArrowLeft') targetIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (ev.key === 'Home') targetIdx = 0;
+      else if (ev.key === 'End') targetIdx = tabs.length - 1;
+      if (targetIdx >= 0) {
+        ev.preventDefault();
+        activateTab(tabs[targetIdx].dataset.ct || '', true);
+      }
     });
   });
   renderFilterNote();
@@ -1690,67 +1800,77 @@ function needsFormHtml(item) {
   const hints = (item.provider_hints || []).map(h =>
     `<a href="${esc(h.url)}" target="_blank" rel="noopener" title="Search ${esc(h.label)}">${esc(h.label)}</a>`
   ).join('');
+  const fid = esc(item.series_key);
+  const rawKey = String(item.series_key || '');
+  let hash = 2166136261;
+  for (let i = 0; i < rawKey.length; i++) {
+    hash ^= rawKey.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const domId = rawKey.replace(/[^a-zA-Z0-9_-]/g, '_') + '_' + (hash >>> 0).toString(36);
+  const savedMsg = (state.needsSavedNote && state.needsSavedNote.key === item.series_key)
+    ? state.needsSavedNote.text : '';
   return `
-    <div class="needs-form" data-needs-form="${esc(item.series_key)}">
+    <div class="needs-form" data-needs-form="${fid}">
       <p class="form-hint" style="margin:0 0 0.4rem">Paste a page from a provider below (or a direct image URL), then adjust totals if needed.</p>
       <div class="hints">${hints || '<span class="form-hint">No provider shortcuts for this type.</span>'}</div>
       <div class="row">
         <div>
-          <label for="imp-${esc(item.series_key)}">Provider or image URL</label>
-          <input id="imp-${esc(item.series_key)}" type="url" name="import_url" placeholder="https://anilist.co/anime/… · steam · tvmaze · mal · jiten · vndb…" value="${esc(m.external_url || '')}" autocomplete="off"/>
+          <label for="imp-${domId}">Provider or image URL</label>
+          <input id="imp-${domId}" type="url" name="import_url" placeholder="https://anilist.co/anime/… · steam · tvmaze · mal · jiten · vndb…" value="${esc(m.external_url || '')}" autocomplete="off"/>
         </div>
       </div>
       <div class="row two">
         <div>
-          <label>Cover image URL (optional override)</label>
-          <input type="url" name="cover_url" placeholder="https://…/cover.jpg" value="" autocomplete="off"/>
+          <label for="cov-${domId}">Cover image URL (optional override)</label>
+          <input id="cov-${domId}" type="url" name="cover_url" placeholder="https://…/cover.jpg" value="" autocomplete="off"/>
         </div>
         <div>
-          <label>Display title (optional)</label>
-          <input type="text" name="title" placeholder="${esc(item.title || '')}" value="" autocomplete="off"/>
+          <label for="ttl-${domId}">Display title (optional)</label>
+          <input id="ttl-${domId}" type="text" name="title" placeholder="${esc(item.title || '')}" value="" autocomplete="off"/>
         </div>
       </div>
       <div class="row three">
         <div>
-          <label>Total units (eps / vols)</label>
-          <input type="number" name="total_units" min="0" step="1" placeholder="${m.total_units != null ? m.total_units : 'e.g. 12'}" value="${m.total_units != null ? m.total_units : ''}"/>
+          <label for="tu-${domId}">Total units (eps / vols)</label>
+          <input id="tu-${domId}" type="number" name="total_units" min="0" step="1" placeholder="${m.total_units != null ? m.total_units : 'e.g. 12'}" value="${m.total_units != null ? m.total_units : ''}"/>
         </div>
         <div>
-          <label>Unit type</label>
-          <select name="total_units_label">${unitOpts}</select>
+          <label for="tul-${domId}">Unit type</label>
+          <select id="tul-${domId}" name="total_units_label">${unitOpts}</select>
         </div>
         <div>
-          <label>Total minutes</label>
-          <input type="number" name="total_minutes" min="0" step="1" placeholder="${m.total_minutes != null ? m.total_minutes : 'runtime'}" value="${m.total_minutes != null ? m.total_minutes : ''}"/>
+          <label for="tm-${domId}">Total minutes</label>
+          <input id="tm-${domId}" type="number" name="total_minutes" min="0" step="1" placeholder="${m.total_minutes != null ? m.total_minutes : 'runtime'}" value="${m.total_minutes != null ? m.total_minutes : ''}"/>
         </div>
       </div>
       <div class="row two">
         <div>
-          <label>Total characters</label>
-          <input type="number" name="total_characters" min="0" step="1" placeholder="${m.total_characters != null ? m.total_characters : 'for books / VN'}" value="${m.total_characters != null ? m.total_characters : ''}"/>
+          <label for="tc-${domId}">Total characters</label>
+          <input id="tc-${domId}" type="number" name="total_characters" min="0" step="1" placeholder="${m.total_characters != null ? m.total_characters : 'for books / VN'}" value="${m.total_characters != null ? m.total_characters : ''}"/>
         </div>
         <div>
-          <label>Category</label>
-          <select name="content_type">${CONTENT_TYPES.map(ct =>
+          <label for="ct-${domId}">Category</label>
+          <select id="ct-${domId}" name="content_type">${CONTENT_TYPES.map(ct =>
             `<option value="${ct}"${ct === (item.content_type || '') ? ' selected' : ''}>${esc(typeLabel(ct))}</option>`
           ).join('')}</select>
         </div>
       </div>
       <div class="row">
         <div>
-          <label>Season episode counts (multi-season)</label>
-          <input type="text" name="season_totals" placeholder="1:12, 2:13, 3:12" value="${esc(formatSeasonTotalsInput(item))}" autocomplete="off"/>
+          <label for="st-${domId}">Season episode counts (multi-season)</label>
+          <input id="st-${domId}" type="text" name="season_totals" placeholder="1:12, 2:13, 3:12" value="${esc(formatSeasonTotalsInput(item))}" autocomplete="off"/>
           <span class="form-hint" style="display:block;margin-top:0.2rem">Format <b>S#:eps</b> e.g. <code>1:12, 2:13</code>. Used for franchise % when flat totals are wrong. TVMaze import fills this automatically.</span>
         </div>
       </div>
       ${seasonDetailHtml(item)}
       <div class="form-actions">
-        <button type="button" class="primary" data-needs-save="${esc(item.series_key)}">Save metadata</button>
-        <button type="button" data-needs-import="${esc(item.series_key)}">Import URL only</button>
-        <button type="button" data-needs-cancel="${esc(item.series_key)}">Close</button>
+        <button type="button" class="primary" data-needs-save="${fid}">Save metadata</button>
+        <button type="button" data-needs-import="${fid}">Import URL only</button>
+        <button type="button" data-needs-cancel="${fid}">Close</button>
         <span class="form-hint">Supported: AniList, MAL, jiten, Steam, VNDB, TVMaze, TMDB, Open Library, Wikipedia, direct image</span>
       </div>
-      <div class="form-msg" data-needs-msg="${esc(item.series_key)}" role="status"></div>
+      <div class="form-msg${savedMsg ? ' ok' : ''}" data-needs-msg="${fid}" role="status" aria-live="polite">${esc(savedMsg)}</div>
     </div>`;
 }
 
@@ -1909,13 +2029,13 @@ function bindNeeds(root) {
         const still = (state.items || []).find(i => i.series_key === key);
         if (still && still.needs_user_input) {
           state.needsOpenKey = key;
-          if (msg) {
-            msg.textContent = 'Saved — still missing ' + issueLabels(still.meta_issues).join(', ').toLowerCase() + '.';
-            msg.className = 'form-msg ok';
-          }
+          const noteText = 'Saved — still missing ' + issueLabels(still.meta_issues).join(', ').toLowerCase() + '.';
+          state.needsSavedNote = { key, text: noteText };
+          setMsg(noteText, 'ok');
           renderNeeds();
         } else {
           state.needsOpenKey = '';
+          state.needsSavedNote = null;
           setMsg('Metadata saved for ' + key, 'ok');
           renderNeeds();
         }
@@ -1936,8 +2056,46 @@ function openNeedsFor(key) {
     host.hidden = false;
     host.open = true;
     renderNeeds();
-    host.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    host.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest' });
   }
+}
+
+function progConfirmDialog(title, message, confirmLabel = 'Confirm') {
+  return new Promise((resolve) => {
+    const opener = document.activeElement;
+    const dlg = document.createElement('dialog');
+    dlg.className = 'modal-dialog prog-confirm-dialog';
+    dlg.setAttribute('aria-labelledby', 'prog-confirm-title');
+    dlg.innerHTML = `
+      <div class="modal-head">
+        <h2 id="prog-confirm-title">${esc(title)}</h2>
+        <button type="button" class="secondary confirm-x" aria-label="Close">×</button>
+      </div>
+      <div class="confirm-body"></div>
+      <div class="confirm-actions">
+        <button type="button" class="secondary confirm-cancel">Cancel</button>
+        <button type="button" class="primary confirm-ok">${esc(confirmLabel)}</button>
+      </div>`;
+    dlg.querySelector('.confirm-body').textContent = message;
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      dlg.close();
+      dlg.remove();
+      if (opener && typeof opener.focus === 'function' && opener.isConnected) opener.focus();
+      resolve(ok);
+    };
+    dlg.querySelector('.confirm-x').addEventListener('click', () => finish(false));
+    dlg.querySelector('.confirm-cancel').addEventListener('click', () => finish(false));
+    dlg.querySelector('.confirm-ok').addEventListener('click', () => finish(true));
+    dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); finish(false); });
+    dlg.addEventListener('click', (ev) => { if (ev.target === dlg) finish(false); });
+    document.body.appendChild(dlg);
+    dlg.showModal();
+    setTimeout(() => dlg.querySelector('.confirm-ok')?.focus(), 20);
+  });
 }
 
 function logsHref(item) {
@@ -2512,12 +2670,15 @@ async function mergeIntoTarget(targetKey) {
     `• ${i.title} (${i.series_key}, ${i.log_count} log${i.log_count === 1 ? '' : 's'})`
   ).join('\n');
   const more = sourceItems.length > 14 ? `\n… +${sourceItems.length - 14} more` : '';
-  if (!confirm(
+  const ok = await progConfirmDialog(
+    `Merge ${sources.length} work(s)`,
     `Merge ${sources.length} work(s) INTO:\n\n` +
     `  “${target.title}”\n` +
     `  ${target.series_key} · ${typeLabel(target.content_type)}\n\n` +
-    `These will be absorbed (target keeps its name / category / key):\n${preview}${more}\n\nContinue?`
-  )) return;
+    `These will be absorbed (target keeps its name / category / key):\n${preview}${more}`,
+    'Merge works'
+  );
+  if (!ok) return;
 
   setBusy(true);
   setMsg(`Merging ${sources.length} into “${target.title}”…`);
@@ -2840,13 +3001,15 @@ async function enrichMeta({ background, limit, retryNone } = {}) {
 
 async function runNormalizeLibrary() {
   if (state.busy) return;
-  if (!confirm(
-    'Heal library?\n\n' +
+  const ok = await progConfirmDialog(
+    'Heal library',
     '• Collapse volume/episode fragments (One Piece 18/19 → One Piece)\n' +
     '• Move Anki / Bunpro / Italki to study (off this shelf)\n' +
     '• Clean work titles (no page counts / log notes)\n\n' +
-    'Safe for logs: rewrites series_key + title only.'
-  )) return;
+    'Safe for logs: rewrites series_key + title only.',
+    'Heal library'
+  );
+  if (!ok) return;
   setBusy(true);
   setMsg('Healing library…');
   try {
@@ -2892,10 +3055,13 @@ async function runFixup(action) {
     const scope = keys.length
       ? `selected series (${keys.length})`
       : 'logs that look wrongly merged (unknown / mismatched notes)';
-    if (!confirm(
+    const ok = await progConfirmDialog(
+      'Recover works from notes',
       `Recover works from Tadoku import notes (${scope})?\n\n` +
-      `Uses original descriptions still stored in notes to undo bad merges.`
-    )) return;
+      `Uses original descriptions still stored in notes to undo bad merges.`,
+      'Recover'
+    );
+    if (!ok) return;
   } else {
     setMsg('Unknown action', 'err');
     return;
@@ -3068,7 +3234,7 @@ def progress_page(
   </div>
 
   <div class="prog-filter-band">
-    <div class="prog-tabs app-tabs" id="prog-tabs" role="tablist" aria-label="Content type"></div>
+    <div class="prog-tabs" id="prog-tabs" role="tablist" aria-label="Content type"></div>
     <div class="status-filters" id="status-filters" aria-label="Progress status filter"></div>
     <p class="prog-filter-note" id="prog-filter-note" hidden></p>
   </div>

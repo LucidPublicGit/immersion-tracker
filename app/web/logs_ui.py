@@ -127,27 +127,33 @@ LOGS_CSS = """
   margin: 0 0 0.55rem;
 }
 .logs-table-wrap {
-  overflow-x: auto;
+  overflow: auto;
+  max-height: min(72dvh, 760px);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  background: var(--panel);
+  background:
+    linear-gradient(to right, var(--panel) 25%, rgba(20, 26, 38, 0)) left center / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--panel) 25%, rgba(20, 26, 38, 0)) right center / 24px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.45), transparent) left center / 14px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.45), transparent) right center / 14px 100% no-repeat scroll,
+    var(--panel);
 }
 table.logs-table {
-  min-width: 1080px;
   width: 100%;
+  min-width: 0;
   border-collapse: collapse;
   font-size: 0.84rem;
 }
 table.logs-table th, table.logs-table td {
   border-bottom: 1px solid var(--line);
-  padding: 0.4rem 0.45rem;
+  padding: 0.42rem 0.5rem;
   text-align: left;
   vertical-align: middle;
 }
 table.logs-table th {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   font-size: 0.68rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -174,11 +180,11 @@ table.logs-table tr.editing td { background: var(--amber-bg); }
 table.logs-table .col-id { font-family: var(--mono); color: var(--faint); width: 3rem; }
 table.logs-table .col-amt { font-family: var(--mono); white-space: nowrap; }
 table.logs-table .col-score { font-family: var(--mono); font-size: 0.8rem; }
-table.logs-table .col-title { min-width: 10rem; max-width: 18rem; }
+table.logs-table .col-title { min-width: 10rem; max-width: 22rem; overflow-wrap: anywhere; }
 table.logs-table .col-actions { white-space: nowrap; }
 table.logs-table .col-actions button {
   margin: 0.08rem 0.1rem;
-  padding: 0.28rem 0.45rem;
+  padding: 0.28rem 0.48rem;
   font-size: 0.75rem;
 }
 table.logs-table td input,
@@ -194,22 +200,22 @@ table.logs-table td input.cell-se { max-width: 3.2rem; font-family: var(--mono);
   display: inline-block;
   font-family: var(--mono);
   font-size: 0.72rem;
-  padding: 0.12rem 0.4rem;
+  padding: 0.14rem 0.45rem;
   border: 1px solid var(--line-strong);
   background: var(--panel-2);
-  border-radius: 2px;
+  border-radius: 5px;
 }
 .badge-status.pending { background: var(--amber-bg); border-color: rgba(251, 191, 36, 0.35); color: var(--amber); }
 .badge-status.ready { background: var(--blue-bg); border-color: rgba(56, 189, 248, 0.35); color: var(--blue); }
 .badge-status.pushed { background: var(--green-bg); border-color: rgba(52, 211, 153, 0.35); color: var(--green); }
 .badge-status.failed { background: var(--red-bg); border-color: rgba(251, 113, 133, 0.35); color: var(--red); }
-.badge-status.skipped, .badge-status.n\\/a { opacity: 0.75; }
+.badge-status.skipped, .badge-status.n\\/a { color: var(--faint); }
 .drawer-overlay {
   position: fixed;
   inset: 0;
   background: rgba(6, 9, 15, 0.72);
   backdrop-filter: blur(2px);
-  z-index: 40;
+  z-index: 95;
   display: none;
   align-items: stretch;
   justify-content: flex-end;
@@ -217,23 +223,44 @@ table.logs-table td input.cell-se { max-width: 3.2rem; font-family: var(--mono);
 .drawer-overlay.open { display: flex; }
 .edit-drawer {
   width: min(440px, 100vw);
+  max-height: 100dvh;
   background: var(--panel);
   border-left: 1px solid var(--line-strong);
   box-shadow: -12px 0 36px rgba(0, 0, 0, 0.45);
-  padding: 1.1rem 1.2rem 1.6rem;
+  padding: calc(1rem + env(safe-area-inset-top, 0px)) 1.15rem calc(1.6rem + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.edit-drawer .drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
 }
 .edit-drawer h2 {
-  margin: 0 0 0.25rem;
+  margin: 0;
   font-size: 1.05rem;
   font-family: var(--display);
+}
+.edit-drawer .drawer-close {
+  min-width: var(--hit);
+  min-height: var(--hit);
+  padding: 0;
+  font-size: 1.2rem;
+  line-height: 1;
 }
 .edit-drawer .drawer-sub {
   font-size: 0.78rem;
   color: var(--muted);
   font-family: var(--mono);
-  margin-bottom: 0.75rem;
+  margin: 0 0 0.75rem;
 }
+.edit-drawer .drawer-msg {
+  margin: 0.65rem 0 0;
+  border-radius: var(--radius-inner);
+}
+.edit-drawer .drawer-msg:empty { display: none; }
 .edit-drawer .drawer-actions {
   display: flex;
   flex-wrap: wrap;
@@ -243,6 +270,86 @@ table.logs-table td input.cell-se { max-width: 3.2rem; font-family: var(--mono);
   border-top: 1px solid var(--line);
 }
 .edit-drawer button.danger { margin-left: auto; }
+@media (max-width: 768px) {
+  .logs-toolbar .actions { width: 100%; margin-left: 0; }
+  .logs-toolbar .actions button { flex: 1 1 auto; }
+  .logs-table-wrap { max-height: none; overflow: visible; border: 0; background: transparent; }
+  table.logs-table thead { display: none; }
+  table.logs-table,
+  table.logs-table tbody { display: block; width: 100%; }
+  table.logs-table tr {
+    display: block;
+    margin: 0 0 0.65rem;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--panel);
+  }
+  table.logs-table td {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.2rem 0.65rem;
+    border: 0;
+    padding: 0.16rem 0;
+    width: 100%;
+    max-width: none;
+  }
+  table.logs-table td.col-hide-sm,
+  table.logs-table td.col-hide-md {
+    display: flex !important;
+  }
+  table.logs-table td[data-label]::before {
+    content: attr(data-label);
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--faint);
+    flex-shrink: 0;
+  }
+  table.logs-table td.col-title {
+    display: block;
+    min-width: 0;
+    max-width: none;
+    font-weight: 700;
+    margin: 0.2rem 0 0.35rem;
+  }
+  table.logs-table td.col-title::before { display: none; }
+  table.logs-table td.col-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-top: 0.55rem;
+    padding-top: 0.5rem;
+    border-top: 1px dashed var(--line);
+    white-space: normal;
+  }
+  table.logs-table td.col-actions::before { display: none; }
+  table.logs-table .col-actions > button {
+    flex: 1 1 42%;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.86rem;
+  }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .logs-toolbar input,
+  .logs-toolbar select,
+  .edit-drawer input,
+  .edit-drawer select,
+  .edit-drawer textarea {
+    font-size: 16px;
+    min-height: var(--hit);
+  }
+  .logs-table .col-actions button,
+  .logs-tab,
+  .series-filter-banner button {
+    min-height: var(--hit);
+  }
+}
 """
 
 LOGS_JS = TITLE_IDENTITY_JS + r"""
@@ -319,16 +426,17 @@ function bindTabs(){
 }
 
 function mokuroPagesHtml(e){
-  if((e.source||'')!=='mokuro') return `${e.amount} <span class="muted">${escapeHtml(e.unit||'')}</span>`;
+  const src=(e.source||'').toLowerCase();
   const notes=String(e.notes||'');
   const m=notes.match(/pages\s+(\d+)\s*→\s*(\d+)\s*\(\+(\d+)\)/i);
   const totalM=notes.match(/(?:^|[;\s])total=(\d+)/i);
+  if(src!=='mokuro' && !(src==='fushi' && (m||totalM))) return `${e.amount} <span class="muted">${escapeHtml(e.unit||'')}</span>`;
   const done=/\bcompleted\b/i.test(notes);
   const current=Math.max(0,Number(e.amount)||0);
-  const already=Math.max(0,Number(e.mokuro_logged_pages)||0);
+  const already=src==='mokuro'?Math.max(0,Number(e.mokuro_logged_pages)||0):(m?Math.max(0,Number(m[1])):0);
   const end=m?Number(m[2]):0;
   const total=totalM?Number(totalM[1]):(done?end:0);
-  const ok=done||(total>0 && already+current>=total);
+  const ok=done||(total>0 && (end>=total || already+current>=total));
   const check=ok?' <span class="mokuro-ok" aria-label="complete">✓</span>':'';
   const amountLabel=e.tadoku_status==='pushed'?'Pages submitted by this log':'Pages to submit with this log';
   return `<span class="mokuro-pages" aria-label="${already} pages already submitted by other logs, ${current} pages in this log, ${total||'unknown'} volume pages${ok?', complete':''}"><span class="mokuro-logged" title="Pages already submitted by other logs for this volume">${already}</span> + <span class="mokuro-current" title="${amountLabel}">${current}</span> / <span class="mokuro-total${ok?' done':''}" title="Volume pages${ok?' — complete':''}">${total||'?'}${check}</span></span>`;
@@ -434,17 +542,17 @@ function renderTable(){
     const ep = epLabel(e);
     const tip = e.tadoku_title && e.tadoku_title!==tt ? e.tadoku_title : tt;
     return `<tr data-id="${e.id}">
-      <td class="col-id col-hide-md">${e.id}</td>
-      <td class="mono">${escapeHtml(fmtWhen(e.timestamp))}</td>
-      <td>${escapeHtml(e.content_type||'')}</td>
+      <td class="col-id col-hide-md" data-label="ID">#${e.id}</td>
+      <td class="mono" data-label="When">${escapeHtml(fmtWhen(e.timestamp))}</td>
+      <td data-label="Type">${escapeHtml(e.content_type||'')}</td>
       <td class="col-title" title="${escapeHtml(tip)}">${escapeHtml(tt)}${e.title_identity?`<div class="muted">Saved work: <a href="${escapeHtml(e.title_identity.url)}" target="_blank" rel="noopener">${escapeHtml(e.title_identity.title)}</a> · exact title for future exports</div>`:''}</td>
-      <td class="ep">${escapeHtml(ep||'—')}</td>
-      <td class="col-amt">${mokuroPagesHtml(e)}</td>
-      <td class="col-hide-sm">${escapeHtml(e.activity||'')}</td>
-      <td class="col-hide-sm">${escapeHtml(e.source||'')}</td>
-      <td>${statusBadge(e.tadoku_status)}</td>
-      <td class="muted col-hide-md">${escapeHtml(e.tadoku_mode||'')}</td>
-      <td class="col-score col-hide-md">${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}</td>
+      <td class="ep" data-label="Pos">${escapeHtml(ep||'—')}</td>
+      <td class="col-amt" data-label="Amount">${mokuroPagesHtml(e)}</td>
+      <td class="col-hide-sm" data-label="Activity">${escapeHtml(e.activity||'')}</td>
+      <td class="col-hide-sm" data-label="Source">${escapeHtml(e.source||'')}</td>
+      <td data-label="Status">${statusBadge(e.tadoku_status)}</td>
+      <td class="muted col-hide-md" data-label="Mode">${escapeHtml(e.tadoku_mode||'')}</td>
+      <td class="col-score col-hide-md" data-label="Score">${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}</td>
       <td class="col-actions">
         <button type="button" class="secondary" onclick="openEdit(${e.id})">Edit</button>
         ${titleIdentityActionsHtml(e)}
@@ -650,6 +758,19 @@ function findRow(id){
   return state.rows.find(r => r.id === id);
 }
 let _drawerReturnFocus = null;
+function setDrawerMsg(t, kind){
+  const el = document.getElementById('edit-drawer-msg');
+  if(!el) return;
+  el.textContent = t || '';
+  el.className = 'form-msg drawer-msg' + (kind ? ' ' + kind : '');
+}
+function setBackgroundInert(on){
+  for(const sel of ['main#main', 'header.topbar', '#fab-log']){
+    const el = document.querySelector(sel);
+    if(el) el.inert = !!on;
+  }
+  document.body.style.overflow = on ? 'hidden' : '';
+}
 function openEdit(id){
   const e = findRow(id);
   if(!e){ setMsg('Log not in current list — reload', 'err'); return; }
@@ -660,7 +781,10 @@ function openEdit(id){
   if(!overlay || !body) return;
   const ts = e.timestamp ? String(e.timestamp).slice(0,16) : '';
   body.innerHTML = `
-    <h2>Edit log #${e.id}</h2>
+    <div class="drawer-head">
+      <h2>Edit log #${e.id}</h2>
+      <button type="button" class="secondary drawer-close" onclick="closeEdit()" aria-label="Close">×</button>
+    </div>
     <p class="drawer-sub">Changes save to SQLite and mark Google Sheets for sync.</p>
     <label for="ed-title">Title</label>
     <input id="ed-title" value="${escapeHtml(e.title||'')}"/>
@@ -720,6 +844,7 @@ function openEdit(id){
     <input id="ed-notes" value="${escapeHtml(e.notes||'')}"/>
     <label for="ed-tags">Tags</label>
     <input id="ed-tags" value="${escapeHtml(e.tags||'')}"/>
+    <div id="edit-drawer-msg" class="form-msg drawer-msg" role="alert" aria-live="assertive"></div>
     <div class="drawer-actions">
       <button type="button" class="primary process" onclick="saveEdit()">Save</button>
       <button type="button" class="secondary" onclick="closeEdit()">Cancel</button>
@@ -727,6 +852,7 @@ function openEdit(id){
     </div>`;
   overlay.classList.add('open');
   overlay.setAttribute('aria-hidden', 'false');
+  setBackgroundInert(true);
   const firstInput = document.getElementById('ed-title');
   if(firstInput) setTimeout(()=>firstInput.focus(), 20);
 }
@@ -737,6 +863,7 @@ function closeEdit(){
     overlay.classList.remove('open');
     overlay.setAttribute('aria-hidden', 'true');
   }
+  setBackgroundInert(false);
   if(_drawerReturnFocus && typeof _drawerReturnFocus.focus === 'function' && _drawerReturnFocus.isConnected){
     _drawerReturnFocus.focus();
   }
@@ -770,9 +897,9 @@ async function saveEdit(){
     // datetime-local → ISO; treat as local then send as-is with seconds
     body.timestamp = tsRaw.length === 16 ? tsRaw + ':00' : tsRaw;
   }
-  if(!body.title){ setMsg('Title required', 'err'); return; }
-  if(!(body.amount > 0)){ setMsg('Amount must be > 0', 'err'); return; }
-  setMsg(`Saving #${id}…`);
+  if(!body.title){ setDrawerMsg('Title required', 'err'); document.getElementById('ed-title')?.focus(); return; }
+  if(!(body.amount > 0)){ setDrawerMsg('Amount must be > 0', 'err'); document.getElementById('ed-amount')?.focus(); return; }
+  setDrawerMsg(`Saving #${id}…`);
   try{
     const r = await fetch('/api/logs/' + id, {
       method: 'PATCH',
@@ -782,14 +909,14 @@ async function saveEdit(){
     let j = null;
     try{ j = await r.json(); }catch(e){}
     if(!r.ok){
-      setMsg(j && j.detail ? String(j.detail) : 'Save failed', 'err');
+      setDrawerMsg(j && j.detail ? String(j.detail) : 'Save failed', 'err');
       return;
     }
     setMsg(`Saved #${id} → ${j.tadoku_status} / ${j.tadoku_mode}`, 'ok');
     closeEdit();
     await loadLogs();
   }catch(e){
-    setMsg('Save failed (network)', 'err');
+    setDrawerMsg('Save failed (network)', 'err');
   }
 }
 async function deleteEdit(btn){
@@ -808,18 +935,18 @@ async function deleteEdit(btn){
     }, 4500);
     return;
   }
-  setMsg(`Deleting #${id}…`);
+  setDrawerMsg(`Deleting #${id}…`);
   try{
     const r = await fetch('/api/logs/' + id, { method: 'DELETE' });
     if(!r.ok){
-      setMsg('Delete failed', 'err');
+      setDrawerMsg('Delete failed', 'err');
       return;
     }
     setMsg(`Deleted #${id}`, 'ok');
     closeEdit();
     await loadLogs();
   }catch(e){
-    setMsg('Delete failed (network)', 'err');
+    setDrawerMsg('Delete failed (network)', 'err');
   }
 }
 function onOverlayClick(ev){

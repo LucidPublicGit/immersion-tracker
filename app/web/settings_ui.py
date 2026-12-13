@@ -17,7 +17,8 @@ SETTINGS_CSS = """
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  margin: 0.55rem 0;
+  margin: 0.35rem 0;
+  min-height: var(--hit);
   text-transform: none;
   letter-spacing: 0;
   font-size: var(--text-md);
@@ -25,7 +26,7 @@ SETTINGS_CSS = """
   color: var(--ink);
   cursor: pointer;
 }
-.ai-settings .switch input { width: 17px; height: 17px; min-width: 17px; min-height: 0; margin: 0; }
+.ai-settings .switch input { width: 1.15rem; height: 1.15rem; min-width: 1.15rem; min-height: 0; margin: 0; }
 .ai-settings fieldset {
   border: 1px solid var(--line);
   border-radius: var(--radius-inner);
@@ -63,6 +64,11 @@ SETTINGS_CSS = """
 .ai-settings .settings-link-card:hover { border-color: var(--accent); background: var(--paper-2); text-decoration: none; }
 .ai-settings .settings-link-card strong { font-size: var(--text-sm); }
 .ai-settings .settings-link-card span { font-size: var(--text-xs); color: var(--muted); font-family: var(--mono); }
+@media (max-width: 768px), (pointer: coarse) {
+  .ai-settings input:not([type="checkbox"]),
+  .ai-settings select { font-size: 16px; min-height: var(--hit); }
+  .ai-settings .settings-card { padding: 0.85rem 0.9rem; }
+}
 """
 SETTINGS_BODY = """
 <main id="main" class="page page-narrow ai-settings" tabindex="-1">
@@ -209,7 +215,7 @@ refreshAISettings(true);
 fetch('/api/tadoku/settings').then(r=>r.ok?r.json():null).then(s=>{
   const el=document.getElementById('settings-tadoku-state');
   if(!el||!s)return;
-  const st=s.session_status==='valid'?'Session active':s.session_status==='expired'?'Session expired — refresh on Inbox':'Configure on Inbox';
+  const st=(s.session_status==='ok'||s.session_status==='valid')?'Session active':s.session_status==='expired'?'Session expired — refresh on Inbox':'Configure on Inbox';
   el.textContent=`${st} · ${s.contest?.name||'No contest'}`;
 }).catch(()=>{});
 """

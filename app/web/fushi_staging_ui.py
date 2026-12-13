@@ -1,62 +1,187 @@
-"""Small, touch-friendly staging UI; no local storage or HTML interpolation of facts."""
+"""Touch-friendly Fushi staging UI using shared shell; no browser persistence or HTML interpolation of facts."""
 
 
 def fushi_staging_page():
-    return '''<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0b0e14">
-  <title>Fushi staging · Immersion Tracker</title>
-  <style>
-    :root{--paper:#0b0e14;--paper-2:#101520;--panel:#141a26;--panel-2:#1b2333;--ink:#eef2f7;--ink-soft:#cbd5e1;--muted:#8b9bb4;--line:#232d40;--line-strong:#313f59;--accent:#2dd4bf;--accent-hover:#14b8a6;--accent-ink:#042f2e;--blue:#38bdf8;--amber:#fbbf24;--amber-bg:rgba(245,158,11,.14);--radius:10px;--radius-inner:7px}
-    *,*::before,*::after{box-sizing:border-box}
-    body{font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;margin:0;padding:1.25rem;background:var(--paper);color:var(--ink)}
-    main{max-width:960px;margin:0 auto;padding:1.25rem 1.4rem 1.75rem;background:rgba(20,26,38,.72);border:1px solid var(--line);border-radius:14px}
-    a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
-    header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.5rem 1rem;padding-bottom:.75rem;margin-bottom:1rem;border-bottom:1px solid var(--line)}
-    h1{margin:0;font-size:1.45rem;letter-spacing:-.02em}
-    h2{margin:0 0 .5rem;font-size:1.05rem}
-    h3{margin:1rem 0 .4rem;font-size:.92rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-    .nav-links{font-size:.85rem;color:var(--muted);display:flex;gap:.75rem;flex-wrap:wrap}
-    .notice{padding:.65rem .85rem;border:1px solid rgba(251,191,36,.35);background:var(--amber-bg);color:#fde68a;border-radius:var(--radius-inner);font-size:.9rem;margin:0 0 1rem}
-    section.card{background:var(--panel);border:1px solid var(--line-strong);border-radius:var(--radius);padding:1rem;margin:1rem 0}
-    label{display:block;font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-top:.85rem}
-    label:first-child{margin-top:0}
-    label.check{display:flex;align-items:center;gap:.55rem;text-transform:none;letter-spacing:0;font-size:.92rem;font-weight:500;color:var(--ink-soft);cursor:pointer}
-    input:not([type=checkbox]),select,textarea{display:block;width:100%;margin-top:.3rem;padding:.5rem .65rem;background:var(--paper-2);color:var(--ink);border:1px solid var(--line-strong);border-radius:var(--radius-inner);font:inherit;min-height:42px}
-    input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);flex-shrink:0;cursor:pointer}
-    textarea{min-height:5rem;font-family:ui-monospace,Consolas,monospace;font-size:.86rem}
-    .actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.85rem}
-    button{min-height:42px;padding:.45rem .95rem;border-radius:var(--radius-inner);border:1px solid var(--line-strong);background:var(--panel-2);color:var(--ink);font:inherit;font-weight:700;font-size:.88rem;cursor:pointer}
-    button:hover{border-color:var(--accent)}
-    button.primary{background:var(--accent);color:var(--accent-ink);border-color:rgba(45,212,191,.45)}
-    button.primary:hover{background:var(--accent-hover)}
-    button:disabled{opacity:.48;cursor:not-allowed}
-    button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-    .hint{font-size:.85rem;color:var(--muted);margin:.4rem 0 0}
-    pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper-2);padding:.9rem;color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-inner);margin:.4rem 0 0;font-size:.82rem;max-height:26rem;overflow:auto}
-    details{border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--panel);overflow:hidden;margin:1rem 0}
-    summary{cursor:pointer;padding:.65rem .9rem;font-weight:600;color:var(--ink-soft);background:var(--panel-2)}
-    details .inner{padding:1rem}
-    #message,#plan-message{font-family:ui-monospace,Consolas,monospace;font-size:.86rem;color:var(--ink-soft);min-height:1.2em;margin:.75rem 0}
-  </style>
-</head>
-<body>
-<main>
-  <header>
+    from app.web.pages import _shell
+
+    css = """
+    .fushi-page .fushi-nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 0.85rem;
+      font-size: var(--text-sm);
+    }
+    .fushi-page .notice {
+      padding: 0.65rem 0.85rem;
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      background: var(--amber-bg);
+      color: #fde68a;
+      border-radius: var(--radius-inner);
+      font-size: var(--text-sm);
+      margin: 0 0 1rem;
+    }
+    .fushi-page section.fushi-card {
+      background: var(--panel);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+      padding: 1rem;
+      margin: 1rem 0;
+    }
+    .fushi-page section.fushi-card h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
+    .fushi-page h3 {
+      margin: 1rem 0 0.45rem;
+      font-size: 0.86rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .fushi-page label.check {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      text-transform: none;
+      letter-spacing: 0;
+      font-size: var(--text-md);
+      font-weight: 500;
+      color: var(--ink-soft);
+      cursor: pointer;
+      min-height: var(--hit);
+    }
+    .fushi-page textarea {
+      min-height: 5rem;
+      font-family: var(--mono);
+      font-size: 0.86rem;
+    }
+    .fushi-page .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.85rem; }
+    .fushi-page .hint { font-size: var(--text-sm); color: var(--muted); margin: 0.4rem 0 0; }
+    .fushi-page pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: var(--paper-2);
+      padding: 0.85rem;
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-inner);
+      margin: 0.4rem 0 0;
+      font-size: 0.82rem;
+      max-height: min(50dvh, 24rem);
+      overflow: auto;
+    }
+    .fushi-page #message,
+    .fushi-page #plan-message {
+      font-family: var(--mono);
+      font-size: 0.86rem;
+      color: var(--ink-soft);
+      min-height: 1.2em;
+      margin: 0.75rem 0;
+    }
+    .fushi-stat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 0.5rem;
+      margin: 0.55rem 0 0.75rem;
+    }
+    .fushi-stat {
+      background: var(--paper-2);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-inner);
+      padding: 0.55rem 0.7rem;
+      min-width: 0;
+    }
+    .fushi-stat .k {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .fushi-stat .v {
+      font-family: var(--mono);
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin-top: 0.15rem;
+      overflow-wrap: anywhere;
+    }
+    .fushi-list {
+      display: grid;
+      gap: 0.5rem;
+      margin: 0.45rem 0 0;
+    }
+    .fushi-item {
+      background: var(--paper-2);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-inner);
+      padding: 0.65rem 0.75rem;
+      display: grid;
+      gap: 0.25rem;
+      min-width: 0;
+    }
+    .fushi-item-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.35rem 0.75rem;
+    }
+    .fushi-item-title {
+      font-weight: 700;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+    .fushi-item-metrics {
+      font-family: var(--mono);
+      font-size: var(--text-xs);
+      color: var(--accent);
+      white-space: nowrap;
+    }
+    .fushi-item-meta {
+      font-family: var(--mono);
+      font-size: var(--text-xs);
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+    .fushi-page #manual-review > details {
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+      background: var(--panel);
+      overflow: hidden;
+      margin: 1rem 0;
+    }
+    .fushi-page #manual-review > details > summary {
+      cursor: pointer;
+      padding: 0.7rem 0.9rem;
+      min-height: var(--hit);
+      display: flex;
+      align-items: center;
+      font-weight: 600;
+      color: var(--ink-soft);
+      background: var(--panel-2);
+    }
+    .fushi-page #manual-review > details[open] > summary {
+      border-bottom: 1px solid var(--line);
+      color: var(--ink);
+    }
+    .fushi-page #manual-review > details > .inner { padding: 1rem; }
+    @media (max-width: 768px), (pointer: coarse) {
+      .fushi-page textarea,
+      .fushi-page input:not([type="checkbox"]),
+      .fushi-page select { font-size: 16px; min-height: var(--hit); }
+      .fushi-page section.fushi-card { padding: 0.85rem; }
+    }
+    """
+    body = r'''
+<main id="main" class="page page-narrow fushi-page" tabindex="-1">
+  <div class="mast">
     <h1>Fushi staging</h1>
-    <nav class="nav-links" aria-label="Navigation">
+    <nav class="fushi-nav-links" aria-label="Fushi views">
       <a href="/fushi-preview">Stateless preview</a>
-      <a href="/queue">Inbox</a>
       <a href="#manual-review">Manual manga plan</a>
     </nav>
-  </header>
+  </div>
   <p class="notice"><strong>No reading credit is created.</strong> Separate observation inbox only — no Tadoku, Sheets, Anki, or Hoshi writes.</p>
 
-  <section class="card">
+  <section class="fushi-card">
     <h2>1. Stage exports</h2>
     <p class="hint" style="margin-top:0">Upload decoded v1 Fushi aggregate JSON (1–8 files, up to 4 MiB total; ZIP/encrypted backups unsupported).</p>
     <label>Export origin (your assertion)
@@ -67,11 +192,11 @@ def fushi_staging_page():
     </label>
     <div class="actions">
       <button id="upload" type="button" class="primary">Stage selected exports</button>
-      <button id="refresh" type="button">Refresh status</button>
+      <button id="refresh" type="button" class="secondary">Refresh status</button>
     </div>
   </section>
 
-  <section class="card">
+  <section class="fushi-card">
     <h2>2. Review initial history</h2>
     <p class="hint" style="margin-top:0">Import every initial device export before confirming. Confirmation marks all currently staged segments (including suppressed ones) as baseline history excluded from future credit.</p>
     <label class="check"><input id="ack" type="checkbox"> I reviewed these initial exports and want all staged history excluded from credit.</label>
@@ -82,17 +207,28 @@ def fushi_staging_page():
 
   <p id="message" role="status" aria-live="polite"></p>
 
-  <section class="card">
+  <section class="fushi-card">
     <h2>Observation inbox</h2>
-    <pre id="summary"></pre>
+    <div id="summary-cards" class="fushi-stat-grid"></div>
     <div class="actions">
-      <button id="previous" type="button">Previous 100</button>
-      <button id="next" type="button">Next 100</button>
+      <button id="previous" type="button" class="secondary">Previous 100</button>
+      <button id="next" type="button" class="secondary">Next 100</button>
     </div>
     <h3>Segments</h3>
-    <pre id="rows"></pre>
+    <div id="rows-list" class="fushi-list"></div>
     <h3>Deletion scopes</h3>
-    <pre id="tombs"></pre>
+    <div id="tombs-list" class="fushi-list"></div>
+    <details class="help-fold" style="margin-top:0.85rem">
+      <summary>Raw JSON payloads</summary>
+      <div class="help-body">
+        <h3 style="margin-top:0">Summary JSON</h3>
+        <pre id="summary"></pre>
+        <h3>Segments JSON</h3>
+        <pre id="rows"></pre>
+        <h3>Deletion scopes JSON</h3>
+        <pre id="tombs"></pre>
+      </div>
+    </details>
   </section>
 
   <section id="manual-review">
@@ -136,9 +272,51 @@ if(body!==undefined){options.method='POST';options.headers={'Content-Type':'appl
 if(new TextEncoder().encode(options.body).length>4*1024*1024)throw Error('Combined request exceeds 4 MiB');}
 const r=await fetch('/api/fushi/staging'+path,options);let data;try{data=await r.json();}catch{throw Error('Request failed: '+r.status);}
 if(!r.ok)throw Error(data.detail||('Request failed: '+r.status));return data;}
+function renderCards(){
+  const sWrap=el('summary-cards'); sWrap.replaceChildren();
+  const s=state.summary||{};
+  const stats=[
+    ['Revision', String(state.revision ?? '—')],
+    ['Baseline', state.baselineConfirmed ? 'Confirmed' : 'Unconfirmed'],
+    ['Active segments', String(s.activeSegments ?? (state.segments||[]).length)],
+    ['Pages / Chars', `${s.pages ?? 0}p · ${s.chars ?? 0}c`],
+  ];
+  for(const [k,v] of stats){
+    const card=document.createElement('div'); card.className='fushi-stat';
+    const kd=document.createElement('div'); kd.className='k'; kd.textContent=k;
+    const vd=document.createElement('div'); vd.className='v'; vd.textContent=v;
+    card.append(kd,vd); sWrap.append(card);
+  }
+  const rWrap=el('rows-list'); rWrap.replaceChildren();
+  const segs=state.segments||[];
+  if(!segs.length){const p=document.createElement('p');p.className='empty-state';p.textContent='No staged segments in this slice.';rWrap.append(p);}
+  for(const seg of segs){
+    const item=document.createElement('div'); item.className='fushi-item';
+    const head=document.createElement('div'); head.className='fushi-item-head';
+    const title=document.createElement('span'); title.className='fushi-item-title';
+    title.textContent=seg.title||seg.mediaKey||seg.uid||'(unnamed segment)';
+    const met=document.createElement('span'); met.className='fushi-item-metrics';
+    const mins=seg.durationMs?((seg.durationMs/60000).toFixed(1)+'m'):'0m';
+    met.textContent=`${seg.pages??0}p · ${seg.chars??0}c · ${mins}`;
+    head.append(title,met);
+    const meta=document.createElement('div'); meta.className='fushi-item-meta';
+    meta.textContent=[seg.dateKey,seg.mediaKind,seg.format,seg.profileName?('profile: '+seg.profileName):'',seg.uid?('uid: '+seg.uid):''].filter(Boolean).join(' · ');
+    item.append(head,meta); rWrap.append(item);
+  }
+  const tWrap=el('tombs-list'); tWrap.replaceChildren();
+  const tombs=state.tombstones||[];
+  if(!tombs.length){const p=document.createElement('p');p.className='empty-state';p.textContent='No deletion scopes.';tWrap.append(p);}
+  for(const tb of tombs){
+    const item=document.createElement('div'); item.className='fushi-item';
+    const meta=document.createElement('div'); meta.className='fushi-item-meta';
+    meta.textContent=[tb.scopeKind||tb.kind,tb.mediaKey,tb.profileName,tb.deletedAt].filter(Boolean).join(' · ')||JSON.stringify(tb);
+    item.append(meta); tWrap.append(item);
+  }
+}
 async function refresh(){state=await api('?offset='+offset+'&limit=100');
 el('summary').textContent=JSON.stringify({revision:state.revision,baselineConfirmed:state.baselineConfirmed,summary:state.summary,warnings:state.warnings},null,2);
 el('rows').textContent=JSON.stringify(state.segments,null,2);el('tombs').textContent=JSON.stringify(state.tombstones,null,2);
+renderCards();
 el('previous').disabled=offset===0;el('next').disabled=state.segments.length<100&&state.tombstones.length<100;controls();}
 async function run(fn){if(busy)return;busy=true;controls();try{await fn();el('message').textContent='Ready. No credit written.';}
 catch(e){el('message').textContent=e.message;}finally{busy=false;controls();}}
@@ -161,5 +339,6 @@ el('ack').onchange=controls;el('refresh').onclick=()=>run(refresh);
 el('previous').onclick=()=>run(async()=>{offset=Math.max(0,offset-100);await refresh();});
 el('next').onclick=()=>run(async()=>{offset+=100;await refresh();});run(refresh);
 </script>
-</body>
-</html>'''
+'''
+    return _shell("Fushi staging · Immersion Tracker", body, active="reading", extra_css=css)
+

@@ -187,6 +187,7 @@ async function identifyTitle(id){
     </div>`;
   document.body.appendChild(dialog);dialog.showModal();
   const form=dialog.querySelector('form'), status=dialog.querySelector('.title-status'), results=dialog.querySelector('.title-results');
+  setTimeout(()=>form.elements.query?.focus(),30);
   let controller, generation=0;
   dialog.querySelector('.close-title').onclick=()=>dialog.close();
   dialog.querySelector('.close-title-btn').onclick=()=>dialog.close();

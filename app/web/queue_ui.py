@@ -392,6 +392,8 @@ function openGsmMatches(){
     loadGsmPanel();
   });
   dialog.showModal();
+  frame.addEventListener('load',()=>{ try{ frame.contentWindow?.document.getElementById('gm-filter')?.focus(); }catch(e){} });
+  setTimeout(()=>{ try{ frame.focus(); }catch(e){} }, 30);
 }
 let _lastQueueDigest='';
 function queueInteractionActive(root){
@@ -524,12 +526,12 @@ async function loadQueue(opts){
         ? `<div class="q-fail" title="${escapeHtml(failDetail||'Submit failed')}">${escapeHtml(failDetail||'Submit failed — open Logs for full notes')}</div>`
         : '';
       tr.innerHTML=`
-        <td class="row-id">${e.id}</td>
-        <td>${(e.timestamp||'').slice(0,19)}</td>
-        <td title="${escapeHtml(e.tadoku_title||tt)}"><div class="q-title-cell">${yt&&e.cover_url?`<img class="yt-thumb" src="${escapeHtml(e.cover_url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()"/>`:''}<div class="q-title-body">${stateBadge}<div>${escapeHtml(tt)}</div>${e.title_identity?`<div class="muted">Original: ${escapeHtml(e.title)} · <a href="${escapeHtml(e.title_identity.url)}" target="_blank" rel="noopener">${escapeHtml(e.title_identity.provider)} ${escapeHtml(e.title_identity.provider_id)}</a></div>`:''}${failHtml}${titleIdentityActionsHtml(e)}</div></div></td>
-        <td class="ep">${mid}</td>
-        <td>${mokuroPagesHtml(e)}</td>
-        <td>${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}</td>
+        <td class="row-id" data-label="ID">#${e.id}</td>
+        <td data-label="When">${(e.timestamp||'').slice(0,19)}</td>
+        <td class="q-cell-title" title="${escapeHtml(e.tadoku_title||tt)}"><div class="q-title-cell">${yt&&e.cover_url?`<img class="yt-thumb" src="${escapeHtml(e.cover_url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()"/>`:''}<div class="q-title-body">${stateBadge}<div>${escapeHtml(tt)}</div>${e.title_identity?`<div class="muted">Original: ${escapeHtml(e.title)} · <a href="${escapeHtml(e.title_identity.url)}" target="_blank" rel="noopener">${escapeHtml(e.title_identity.provider)} ${escapeHtml(e.title_identity.provider_id)}</a></div>`:''}${failHtml}${titleIdentityActionsHtml(e)}</div></div></td>
+        <td class="ep" data-label="${escapeHtml(posHead)}">${mid}</td>
+        <td data-label="Amount">${mokuroPagesHtml(e)}</td>
+        <td data-label="Score">${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}</td>
         <td class="col-mode"><span class="m-label">Mode</span>${modeSel}</td>
         <td class="col-actions-q">
           <div class="row-review">
@@ -683,14 +685,14 @@ async function loadRecentLogs(opts){
       :`<span class="remote-id" title="${escapeHtml(rid)}">${escapeHtml(ridShort||'—')}</span>`;
     const delLabel=escapeHtml(tip||('#'+e.id));
     html+=`<tr class="${rowClass}"${rowAttrs} data-log-id="${e.id}">
-      <td class="row-id">${e.id}</td>
-      <td class="sent-at">${escapeHtml(sent)}</td>
-      <td>${escapeHtml(logged)}</td>
+      <td class="row-id" data-label="ID">#${e.id}</td>
+      <td class="sent-at" data-label="Sent">${escapeHtml(sent)}</td>
+      <td data-label="Logged">${escapeHtml(logged)}</td>
       <td>${titleCell}${e.title_identity?`<div class="muted">Saved for future exports: ${escapeHtml(e.title_identity.title)}</div>`:''}${titleIdentityActionsHtml(e)}</td>
-      <td class="ep">${escapeHtml(epLabel(e))}</td>
-      <td>${mokuroPagesHtml(e)}</td>
-      <td>${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}</td>
-      <td>${remoteCell}</td>
+      <td class="ep" data-label="Pos">${escapeHtml(epLabel(e))}</td>
+      <td data-label="Amount">${mokuroPagesHtml(e)}</td>
+      <td data-label="Score">${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}</td>
+      <td data-label="Remote">${remoteCell}</td>
       <td class="col-actions-q">
         <button type="button" class="danger log-del-btn" data-log-id="${e.id}"
           data-label="${delLabel}" title="Delete this log">Delete</button>
@@ -1294,13 +1296,13 @@ async function refreshGsmPreview(opts){
           const on=gsmIsSelected(key);
           return `<tr data-game-key="${escapeHtml(key)}"${on?'':' class="gsm-row-off"'}>
             <td class="gsm-col-check">
-              <input type="checkbox" class="gsm-game-cb" value="${escapeHtml(key)}"
-                ${on?'checked':''} aria-label="Select ${escapeHtml(name)}"/>
+              <label><input type="checkbox" class="gsm-game-cb" value="${escapeHtml(key)}"
+                ${on?'checked':''} aria-label="Select ${escapeHtml(name)}"/></label>
             </td>
-            <td>${escapeHtml(name)}</td>
-            <td style="text-align:right">${Number(e.characters||0).toLocaleString()}</td>
-            <td class="col-hide-sm">
-              <span class="muted">${escapeHtml(st)}</span>
+            <td style="overflow-wrap:anywhere">${escapeHtml(name)}</td>
+            <td style="text-align:right;white-space:nowrap">${Number(e.characters||0).toLocaleString()}</td>
+            <td style="text-align:right;white-space:nowrap">
+              <span class="muted col-hide-sm">${escapeHtml(st)}</span>
               <button type="button" class="secondary gsm-clear-game"
                 data-game-key="${escapeHtml(key)}" data-game-name="${escapeHtml(name)}"
                 title="Zero Ready-to-log for this game (skip current lines, keep GSM data)">Clear</button>
@@ -1674,7 +1676,7 @@ function absPaintRows(entries){
       : `<span class="abs-cover abs-cover-ph" aria-hidden="true"></span>`;
     const meta=[e.author, act?('active '+act):'', bm].filter(Boolean).map(escapeHtml).join(' · ');
     return `<tr class="abs-row${readyCls}" data-key="${escapeHtml(e.key)}">
-      <td class="abs-td-check"><label class="abs-check"><input type="checkbox" data-key="${escapeHtml(e.key)}"${checked}/></label></td>
+      <td class="abs-td-check"><label class="abs-check"><input type="checkbox" data-key="${escapeHtml(e.key)}"${checked} aria-label="Select ${escapeHtml(e.title||e.key)}"/></label></td>
       <td class="abs-td-cover">${cover}</td>
       <td class="abs-td-main">
         <div class="abs-title">${escapeHtml(e.title||e.key)}</div>

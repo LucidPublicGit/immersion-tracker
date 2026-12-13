@@ -78,7 +78,7 @@ def _shell(title: str, body: str, active: str = "", extra_css: str = "") -> str:
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
   <meta name="color-scheme" content="dark"/>
   <meta name="theme-color" content="#0b0e14"/>
   <title>{escape(title)}</title>
@@ -341,12 +341,12 @@ def _gsm_fold_html(*, default_open: bool = False) -> str:
         <thead>
           <tr>
             <th class="gsm-col-check">
-              <input type="checkbox" id="gsm-select-all" checked
-                title="Select / deselect all games" aria-label="Select all games"/>
+              <label><input type="checkbox" id="gsm-select-all" checked
+                title="Select / deselect all games" aria-label="Select all games"/></label>
             </th>
             <th>Game</th>
             <th style="text-align:right">Characters</th>
-            <th class="col-hide-sm">Status</th>
+            <th style="text-align:right">Status</th>
           </tr>
         </thead>
         <tbody id="gsm-preview-rows"></tbody>
@@ -1081,7 +1081,13 @@ function drawImmersionHeatmap() {{
     </div>
   `;
 
-  // Hover + keyboard focus tip with full day breakdown
+  // Auto-scroll heatmap to the right (most recent months) when horizontally scrollable
+  if (wrapEl && wrapEl.scrollWidth > wrapEl.clientWidth + 4 && !wrapEl._scrolledLatest) {{
+    wrapEl.scrollLeft = wrapEl.scrollWidth;
+    wrapEl._scrolledLatest = true;
+  }}
+
+  // Hover, tap, + keyboard focus tip with full day breakdown
   host.querySelectorAll('.heat-cell[data-date]').forEach(el => {{
     const showTip = () => {{
       if (!tip) return;
@@ -1106,10 +1112,10 @@ function drawImmersionHeatmap() {{
       const er = el.getBoundingClientRect();
       const tipW = tip.offsetWidth || 160;
       const tipH = tip.offsetHeight || 60;
-      let left = er.left - wr.left + er.width / 2 - tipW / 2;
+      let left = er.left - wr.left + wrap.scrollLeft + er.width / 2 - tipW / 2;
       let top = er.top - wr.top - tipH - 8;
-      if (left < 4) left = 4;
-      if (left + tipW > wr.width - 4) left = wr.width - tipW - 4;
+      if (left < wrap.scrollLeft + 4) left = wrap.scrollLeft + 4;
+      if (left + tipW > wrap.scrollLeft + wr.width - 4) left = wrap.scrollLeft + wr.width - tipW - 4;
       if (top < 4) top = er.top - wr.top + er.height + 8;
       tip.style.left = left + 'px';
       tip.style.top = top + 'px';
@@ -1117,6 +1123,7 @@ function drawImmersionHeatmap() {{
     const hideTip = () => {{ if (tip) tip.style.display = 'none'; }};
     el.addEventListener('mouseenter', showTip);
     el.addEventListener('focus', showTip);
+    el.addEventListener('click', showTip);
     el.addEventListener('mouseleave', hideTip);
     el.addEventListener('blur', hideTip);
   }});
@@ -1206,7 +1213,7 @@ function drawImmersionChart() {{
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
   ctx.lineWidth = 1;
   ctx.font = '600 10px IBM Plex Mono, monospace';
-  ctx.fillStyle = '#8b9bb4';
+  ctx.fillStyle = '#a0b2cb';
   ctx.textAlign = 'right';
   for (let g = 0; g <= 4; g++) {{
     const y = pad.t + plotH - (plotH / 4) * g;
@@ -1217,17 +1224,21 @@ function drawImmersionChart() {{
     ctx.fillText((g * 25) + '%', pad.l - 6, y + 3);
   }}
 
-  // x labels (month ticks)
+  // x labels (month ticks — thin out automatically on narrow viewports)
   ctx.textAlign = 'center';
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   let lastMonth = '';
+  let lastLabelX = -999;
+  const minLabelGap = W < 440 ? 44 : 34;
   dates.forEach((d, i) => {{
     const m = d.slice(5, 7);
     if (m === lastMonth && i !== dates.length - 1) return;
-    // first of month or last point
     if (d.slice(8, 10) !== '01' && i !== 0 && i !== dates.length - 1) return;
+    const tx = xAt(i);
+    if (tx - lastLabelX < minLabelGap && i !== 0) return;
     lastMonth = m;
-    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    ctx.fillText(months[parseInt(m, 10) - 1] || d.slice(5), xAt(i), H - 10);
+    lastLabelX = tx;
+    ctx.fillText(months[parseInt(m, 10) - 1] || d.slice(5), tx, H - 10);
   }});
 
   // axes
@@ -1287,11 +1298,11 @@ function bindImmersionChartHover() {{
   const tip = document.getElementById('immersion-chart-tip');
   if (!canvas || !tip || canvas._bound) return;
   canvas._bound = true;
-  canvas.addEventListener('mousemove', (ev) => {{
+  function showAt(clientX, clientY) {{
     const plot = canvas._plot;
     if (!plot || !plot.seriesDrawn.length) {{ tip.style.display = 'none'; return; }}
     const rect = canvas.getBoundingClientRect();
-    const x = ev.clientX - rect.left;
+    const x = clientX - rect.left;
     const {{ pad, plotW, dates, seriesDrawn, xAt }} = plot;
     if (x < pad.l || x > pad.l + plotW) {{ tip.style.display = 'none'; return; }}
     const t = (x - pad.l) / Math.max(plotW, 1);
@@ -1307,9 +1318,9 @@ function bindImmersionChartHover() {{
     const tipW = tip.offsetWidth || 160;
     const tipH = tip.offsetHeight || 60;
     let left = x + 12;
-    let top = (ev.clientY - rect.top) - tipH - 8;
-    if (left + tipW > rect.width - 4) left = x - tipW - 12;
-    if (top < 4) top = (ev.clientY - rect.top) + 14;
+    let top = (clientY - rect.top) - tipH - 8;
+    if (left + tipW > rect.width - 4) left = Math.max(4, x - tipW - 12);
+    if (top < 4) top = Math.min(rect.height - tipH - 4, (clientY - rect.top) + 14);
     tip.style.left = left + 'px';
     tip.style.top = top + 'px';
 
@@ -1327,10 +1338,21 @@ function bindImmersionChartHover() {{
     ctx.lineTo(gx, plot.pad.t + plot.plotH);
     ctx.stroke();
     ctx.setLineDash([]);
-  }});
-  canvas.addEventListener('mouseleave', () => {{
+  }}
+  function clearTip() {{
     tip.style.display = 'none';
     drawImmersionChart();
+  }}
+  canvas.addEventListener('mousemove', (ev) => showAt(ev.clientX, ev.clientY));
+  canvas.addEventListener('pointerdown', (ev) => {{
+    if (ev.pointerType !== 'mouse') showAt(ev.clientX, ev.clientY);
+  }});
+  canvas.addEventListener('pointermove', (ev) => {{
+    if (ev.pointerType !== 'mouse' && ev.buttons > 0) showAt(ev.clientX, ev.clientY);
+  }});
+  canvas.addEventListener('mouseleave', clearTip);
+  document.addEventListener('pointerdown', (ev) => {{
+    if (ev.target !== canvas && tip.style.display === 'block') clearTip();
   }});
 }}
 
@@ -1692,13 +1714,13 @@ function renderList(data){{
     const id=escapeHtml(c.series_key);
     const rawKey=JSON.stringify(c.series_key);
     html+=`<tr data-row-key="${{id}}">
-      <td class="col-key"><code title="${{id}}">${{id}}</code></td>
-      <td class="col-title"><input data-k="${{id}}" data-f="display_title" value="${{escapeHtml(c.display_title||'')}}" aria-label="display title for ${{id}}"/></td>
-      <td class="col-type">${{typeSelect(c.series_key, c.content_type||'anime')}}</td>
-      <td class="col-tadoku">${{tadokuSelect(c.series_key, c.tadoku_override||'')}}</td>
-      <td class="col-unit">${{unitSelect(c.series_key, c.default_unit||'')}}</td>
-      <td class="col-aliases"><input data-k="${{id}}" data-f="aliases" value="${{escapeHtml(c.aliases||'')}}" placeholder="Plex Name | Other" aria-label="aliases for ${{id}}"/></td>
-      <td class="col-notes"><input data-k="${{id}}" data-f="notes" value="${{escapeHtml(c.notes||'')}}" placeholder="—" aria-label="notes for ${{id}}"/></td>
+      <td class="col-key" data-label="Series key"><code title="${{id}}">${{id}}</code></td>
+      <td class="col-title" data-label="Display title"><input data-k="${{id}}" data-f="display_title" value="${{escapeHtml(c.display_title||'')}}" aria-label="display title for ${{id}}"/></td>
+      <td class="col-type" data-label="Type">${{typeSelect(c.series_key, c.content_type||'anime')}}</td>
+      <td class="col-tadoku" data-label="Tadoku">${{tadokuSelect(c.series_key, c.tadoku_override||'')}}</td>
+      <td class="col-unit" data-label="Unit">${{unitSelect(c.series_key, c.default_unit||'')}}</td>
+      <td class="col-aliases" data-label="Aliases (Plex names)"><input data-k="${{id}}" data-f="aliases" value="${{escapeHtml(c.aliases||'')}}" placeholder="Plex Name | Other" aria-label="aliases for ${{id}}"/></td>
+      <td class="col-notes" data-label="Notes"><input data-k="${{id}}" data-f="notes" value="${{escapeHtml(c.notes||'')}}" placeholder="—" aria-label="notes for ${{id}}"/></td>
       <td class="col-actions">
         <button type="button" class="secondary" title="Save row to DB / Sheets" onclick='saveRow(${{rawKey}})'>Save</button>
         <button type="button" class="process" title="Rewrite matching past logs" onclick='relink(${{rawKey}})'>Relink</button>
