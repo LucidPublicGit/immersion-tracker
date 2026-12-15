@@ -1,4 +1,5 @@
-"""Focused app settings and transparent local-model activity."""
+"""Operational health, manual sync hub, runtime settings, outbound alerts, and local AI settings."""
+
 SETTINGS_CSS = """
 .ai-settings .settings-card {
   border: 1px solid var(--line-strong);
@@ -12,6 +13,15 @@ SETTINGS_CSS = """
   font-size: 1rem;
   letter-spacing: -0.01em;
 }
+.ai-settings .card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.85rem;
+  margin-bottom: 0.65rem;
+}
+.ai-settings .card-head h2 { margin: 0; }
 .ai-settings label { display: block; margin: 0.65rem 0 0.25rem; }
 .ai-settings .switch {
   display: flex;
@@ -45,6 +55,92 @@ SETTINGS_CSS = """
 }
 .ai-settings .hint { font-size: var(--text-sm); color: var(--muted); margin: 0.25rem 0 0.75rem; }
 .ai-settings .settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem 1rem; margin: 0.5rem 0; }
+.ai-settings .field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.35rem 1rem;
+}
+.ai-settings .field-grid label { margin-top: 0.35rem; }
+.ai-settings .field-grid input,
+.ai-settings .field-grid select { width: 100%; margin-top: 0.2rem; }
+.ai-settings .ops-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper-2);
+  color: var(--ink-soft);
+}
+.ai-settings .ops-summary-pill.ok {
+  color: var(--green);
+  background: var(--green-bg);
+  border-color: rgba(52, 211, 153, 0.35);
+}
+.ai-settings .ops-summary-pill.err {
+  color: var(--red);
+  background: var(--red-bg);
+  border-color: rgba(251, 113, 133, 0.4);
+}
+.ai-settings .ops-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--paper-2);
+}
+.ai-settings .ops-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.ai-settings .ops-table th,
+.ai-settings .ops-table td {
+  padding: 0.55rem 0.65rem;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.ai-settings .ops-table tr:last-child td { border-bottom: 0; }
+.ai-settings .ops-table th {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  background: var(--panel-2);
+}
+.ai-settings .ops-source-name { font-weight: 600; color: var(--ink); display: block; }
+.ai-settings .ops-source-sub { font-family: var(--mono); font-size: var(--text-xs); color: var(--muted); }
+.ai-settings .ops-badge {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.ai-settings .ops-badge.healthy { color: var(--green); background: var(--green-bg); }
+.ai-settings .ops-badge.warning { color: var(--amber); background: var(--amber-bg); }
+.ai-settings .ops-badge.error { color: var(--red); background: var(--red-bg); }
+.ai-settings .ops-badge.disabled,
+.ai-settings .ops-badge.unconfigured { color: var(--muted); background: rgba(148, 163, 184, 0.14); }
+.ai-settings .ops-time { font-family: var(--mono); font-size: var(--text-xs); color: var(--muted); white-space: nowrap; }
+.ai-settings .ops-detail { font-size: var(--text-xs); color: var(--ink-soft); max-width: 24rem; overflow-wrap: anywhere; }
+.ai-settings .ops-detail.err { color: var(--red); }
+.ai-settings .ops-sync-btn {
+  padding: 0.28rem 0.65rem;
+  min-height: 2rem;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.ai-settings .ops-action-cell { white-space: nowrap; text-align: right; }
 .ai-settings .activity { list-style: none; padding: 0; margin: 0.5rem 0 0; max-height: 320px; overflow: auto; }
 .ai-settings .activity li { padding: 0.55rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; font-size: var(--text-sm); }
 .ai-settings .activity li:last-child { border-bottom: 0; }
@@ -70,12 +166,116 @@ SETTINGS_CSS = """
   .ai-settings .settings-card { padding: 0.85rem 0.9rem; }
 }
 """
+
 SETTINGS_BODY = """
 <main id="main" class="page page-narrow ai-settings" tabindex="-1">
   <div class="mast">
     <h1>Settings</h1>
-    <div class="meta">Local AI · provider lookup · integration shortcuts</div>
+    <div class="meta">Operational health · manual sync · runtime settings · failure alerts · local AI</div>
   </div>
+
+  <section class="settings-card" aria-labelledby="ops-health-heading">
+    <div class="card-head">
+      <h2 id="ops-health-heading">Operational Health &amp; Manual Sync Hub</h2>
+      <div class="settings-row" style="margin:0">
+        <span id="ops-health-summary" class="ops-summary-pill" role="status">Checking integrations…</span>
+        <button type="button" class="secondary" id="ops-health-refresh">Refresh status</button>
+      </div>
+    </div>
+    <p class="hint" id="ops-sync-feedback" role="status" aria-live="polite" style="margin-top:0">Live status across Tadoku, Google Sheets, and all configured integrations. Trigger an on-demand sync for any poll source below.</p>
+    <div class="ops-table-wrap">
+      <table class="ops-table" id="ops-health-table" aria-label="Integration operational health">
+        <thead>
+          <tr>
+            <th>Integration</th>
+            <th>Status</th>
+            <th>Last run</th>
+            <th>Detail / Last error</th>
+            <th style="text-align:right">Action</th>
+          </tr>
+        </thead>
+        <tbody id="ops-health-tbody">
+          <tr><td colspan="5" class="ops-time">Loading integration health…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="settings-card" aria-labelledby="runtime-settings-heading">
+    <h2 id="runtime-settings-heading">Runtime Settings &amp; Remote Tool Links</h2>
+    <p class="hint">Set Tailscale or LAN URLs for sidebar links and choose your local IANA timezone for Dashboard rollups &amp; streaks. Changes apply immediately without restarting Docker; leave a URL blank to use its default.</p>
+    <form id="runtime-settings-form">
+      <div class="field-grid">
+        <label>Plex URL
+          <input type="url" name="plex_url" maxlength="2048" placeholder="http://127.0.0.1:32400/web">
+        </label>
+        <label>Jellyfin URL
+          <input type="url" name="jellyfin_url" maxlength="2048" placeholder="http://127.0.0.1:8096">
+        </label>
+        <label>Tautulli URL
+          <input type="url" name="tautulli_url" maxlength="2048" placeholder="http://127.0.0.1:8181">
+        </label>
+        <label>App Timezone (IANA)
+          <input type="text" name="app_timezone" list="tz-suggestions" maxlength="128" placeholder="America/Los_Angeles">
+          <datalist id="tz-suggestions">
+            <option value="America/Los_Angeles">
+            <option value="America/Denver">
+            <option value="America/Chicago">
+            <option value="America/New_York">
+            <option value="America/Toronto">
+            <option value="Europe/London">
+            <option value="Europe/Berlin">
+            <option value="Europe/Paris">
+            <option value="Asia/Tokyo">
+            <option value="Asia/Seoul">
+            <option value="Australia/Sydney">
+            <option value="UTC">
+          </datalist>
+        </label>
+      </div>
+      <div class="settings-row">
+        <button type="submit" class="primary" id="runtime-save-btn">Save settings</button>
+        <span id="runtime-settings-message" class="hint" style="margin:0" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </section>
+
+  <section class="settings-card" aria-labelledby="alerts-settings-heading">
+    <h2 id="alerts-settings-heading">Outbound Failure Alerts</h2>
+    <p class="hint">Get notified via Discord webhook, ntfy topic, or a generic JSON webhook when scheduled jobs, Tadoku auth, or upstream canaries fail. Duplicate failures are deduplicated within the cooldown window.</p>
+    <form id="alerts-settings-form">
+      <label class="switch"><input type="checkbox" name="enabled"> Enable outbound failure alerts</label>
+      <div class="field-grid">
+        <label>Webhook URL (Discord / ntfy / generic)
+          <input type="url" name="webhook_url" maxlength="2048" placeholder="https://discord.com/api/webhooks/... or https://ntfy.sh/topic">
+        </label>
+        <label>Provider
+          <select name="provider">
+            <option value="auto">Auto-detect (Discord / ntfy / Generic)</option>
+            <option value="discord">Discord</option>
+            <option value="ntfy">ntfy</option>
+            <option value="generic">Generic JSON</option>
+          </select>
+        </label>
+        <label>Cooldown (minutes)
+          <input type="number" name="cooldown_minutes" min="1" max="10080" step="1" value="60">
+        </label>
+      </div>
+      <fieldset>
+        <legend>Alert triggers</legend>
+        <label class="switch"><input type="checkbox" name="notify_tadoku_auth" checked> Tadoku session expired / auth failure</label>
+        <label class="switch"><input type="checkbox" name="notify_tadoku_canary" checked> Tadoku upstream canary probe failure</label>
+        <label class="switch"><input type="checkbox" name="notify_integrations" checked> Integration poll / sync errors (Sheets, Hoshi, Mokuro, Fushi, ABS, Steam, Anki, Spotify, mpv)</label>
+        <label class="switch"><input type="checkbox" name="notify_submit_failures" checked> Scheduled Tadoku batch submit failures</label>
+      </fieldset>
+      <p class="hint" id="alerts-last-state" style="margin-bottom:0.5rem"></p>
+      <div class="settings-row">
+        <button type="submit" class="primary" id="alerts-save-btn">Save alerts</button>
+        <button type="button" class="secondary" id="alerts-test-btn">Send test alert</button>
+        <span id="alerts-settings-message" class="hint" style="margin:0" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </section>
 
   <section class="settings-card" aria-labelledby="local-ai-heading">
     <h2 id="local-ai-heading">Local AI &amp; Title Matching</h2>
@@ -154,7 +354,253 @@ SETTINGS_BODY = """
   </section>
 </main>
 """
+
 SETTINGS_JS = r"""
+/* ── Operational Health & Manual Sync Hub ── */
+function fmtOpsTime(iso){
+  if(!iso)return '—';
+  const d=new Date(iso);
+  if(Number.isNaN(d.getTime()))return String(iso);
+  return d.toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+}
+const OPS_BADGE_LABELS={healthy:'Healthy',warning:'Warning',error:'Error',disabled:'Disabled',unconfigured:'Unconfigured'};
+async function triggerOpsSync(name,btn){
+  const fb=document.getElementById('ops-sync-feedback');
+  if(btn)btn.disabled=true;
+  const orig=btn?btn.textContent:'Sync now';
+  if(btn)btn.textContent='Syncing…';
+  if(fb)fb.textContent=`Running sync for ${name}…`;
+  try{
+    const r=await fetch(`/api/ops/sync/${encodeURIComponent(name)}`,{method:'POST'});
+    let j=null;try{j=await r.json();}catch(e){}
+    if(!r.ok)throw new Error((j&&j.detail)?String(j.detail):`HTTP ${r.status}`);
+    if(fb)fb.textContent=`${name}: ${j&&j.ok?'OK':'Failed'} — ${(j&&j.message)||''}`;
+  }catch(err){
+    if(fb)fb.textContent=`${name} sync error: ${err.message}`;
+  }finally{
+    if(btn){btn.disabled=false;btn.textContent=orig;}
+    await refreshOpsHealth();
+  }
+}
+async function refreshOpsHealth(){
+  const summary=document.getElementById('ops-health-summary');
+  const tbody=document.getElementById('ops-health-tbody');
+  if(!tbody)return;
+  try{
+    const r=await fetch('/api/health/integrations');
+    if(!r.ok)throw new Error(`HTTP ${r.status}`);
+    const data=await r.json();
+    const unhealthy=Number(data.unhealthy_count||0);
+    if(summary){
+      summary.className='ops-summary-pill '+(unhealthy>0?'err':'ok');
+      summary.textContent=unhealthy>0?`${unhealthy} issue${unhealthy===1?'':'s'} need attention`:'All enabled sources healthy';
+    }
+    tbody.replaceChildren();
+    const items=Array.isArray(data.integrations)?data.integrations:[];
+    if(!items.length){
+      const tr=document.createElement('tr'),td=document.createElement('td');
+      td.colSpan=5;td.className='ops-time';td.textContent='No integrations reported.';
+      tr.appendChild(td);tbody.appendChild(tr);return;
+    }
+    for(const item of items){
+      const tr=document.createElement('tr');
+      const tdName=document.createElement('td');
+      const strong=document.createElement('span');strong.className='ops-source-name';strong.textContent=item.label||item.name;
+      const sub=document.createElement('span');sub.className='ops-source-sub';sub.textContent=`${item.name} · ${item.category||'source'}`;
+      tdName.append(strong,sub);
+
+      const tdStatus=document.createElement('td');
+      const badge=document.createElement('span');
+      const st=String(item.status||'disabled');
+      badge.className='ops-badge '+st;
+      badge.textContent=OPS_BADGE_LABELS[st]||st;
+      tdStatus.appendChild(badge);
+
+      const tdTime=document.createElement('td');
+      tdTime.className='ops-time';
+      tdTime.textContent=fmtOpsTime(item.last_run_at);
+
+      const tdDetail=document.createElement('td');
+      tdDetail.className='ops-detail'+(item.last_error?' err':'');
+      tdDetail.textContent=item.last_error||item.detail||'—';
+
+      const tdAct=document.createElement('td');
+      tdAct.className='ops-action-cell';
+      if(item.can_sync){
+        const btn=document.createElement('button');
+        btn.type='button';
+        btn.className='secondary ops-sync-btn';
+        btn.textContent='Sync now';
+        btn.disabled=!item.enabled&&item.name!=='tadoku_canary';
+        btn.onclick=()=>triggerOpsSync(item.name,btn);
+        tdAct.appendChild(btn);
+      }else if(item.name==='tadoku_auth'){
+        const a=document.createElement('a');
+        a.href='/queue';
+        a.className='ops-source-sub';
+        a.textContent='Manage on Inbox →';
+        tdAct.appendChild(a);
+      }else{
+        const sp=document.createElement('span');
+        sp.className='ops-source-sub';
+        sp.textContent='Webhook';
+        tdAct.appendChild(sp);
+      }
+      tr.append(tdName,tdStatus,tdTime,tdDetail,tdAct);
+      tbody.appendChild(tr);
+    }
+  }catch(err){
+    if(summary){summary.className='ops-summary-pill err';summary.textContent='Health check unavailable';}
+    tbody.replaceChildren();
+    const tr=document.createElement('tr'),td=document.createElement('td');
+    td.colSpan=5;td.className='ops-detail err';td.textContent=`Could not load operational health: ${err.message}`;
+    tr.appendChild(td);tbody.appendChild(tr);
+  }
+}
+const opsRefreshBtn=document.getElementById('ops-health-refresh');
+if(opsRefreshBtn)opsRefreshBtn.onclick=()=>refreshOpsHealth();
+
+/* ── Runtime Settings & Outbound Alerts ── */
+const runtimeForm=document.getElementById('runtime-settings-form');
+const alertsForm=document.getElementById('alerts-settings-form');
+
+function fillRuntimeSettings(data){
+  if(runtimeForm){
+    const ov=data.overrides||{};
+    const def=data.defaults||{};
+    for(const field of ['plex_url','jellyfin_url','tautulli_url']){
+      const el=runtimeForm.elements[field];
+      if(!el)continue;
+      el.value=ov[field]||'';
+      if(def[field])el.placeholder=def[field];
+    }
+    if(runtimeForm.elements.app_timezone)runtimeForm.elements.app_timezone.value=data.app_timezone||'UTC';
+  }
+  if(alertsForm&&data.alerts){
+    const a=data.alerts;
+    if(alertsForm.elements.enabled)alertsForm.elements.enabled.checked=Boolean(a.enabled);
+    if(alertsForm.elements.webhook_url)alertsForm.elements.webhook_url.value=a.webhook_url||'';
+    if(alertsForm.elements.provider)alertsForm.elements.provider.value=a.provider||'auto';
+    if(alertsForm.elements.cooldown_minutes)alertsForm.elements.cooldown_minutes.value=String(a.cooldown_minutes||60);
+    for(const flag of ['notify_tadoku_auth','notify_tadoku_canary','notify_integrations','notify_submit_failures']){
+      if(alertsForm.elements[flag])alertsForm.elements[flag].checked=a[flag]!==false;
+    }
+  }
+  const stEl=document.getElementById('alerts-last-state');
+  if(stEl&&data.alerts_state){
+    const s=data.alerts_state;
+    if(s.last_error)stEl.textContent=`Last alert error (${s.last_source||'alert'}): ${s.last_error}`;
+    else if(s.last_sent_at)stEl.textContent=`Last alert delivered at ${fmtOpsTime(s.last_sent_at)} (${s.last_source||'ops'}).`;
+    else stEl.textContent='No alerts sent yet.';
+  }
+}
+
+async function loadRuntimeSettings(){
+  try{
+    const r=await fetch('/api/settings/runtime');
+    if(!r.ok)throw new Error(`HTTP ${r.status}`);
+    const data=await r.json();
+    fillRuntimeSettings(data);
+  }catch(err){
+    const m=document.getElementById('runtime-settings-message');
+    if(m)m.textContent=`Could not load runtime settings: ${err.message}`;
+  }
+}
+
+if(runtimeForm){
+  runtimeForm.onsubmit=async ev=>{
+    ev.preventDefault();
+    const btn=document.getElementById('runtime-save-btn');
+    const msg=document.getElementById('runtime-settings-message');
+    if(btn)btn.disabled=true;
+    if(msg)msg.textContent='Saving…';
+    const body={
+      plex_url:(runtimeForm.elements.plex_url.value||'').trim(),
+      jellyfin_url:(runtimeForm.elements.jellyfin_url.value||'').trim(),
+      tautulli_url:(runtimeForm.elements.tautulli_url.value||'').trim(),
+      app_timezone:(runtimeForm.elements.app_timezone.value||'').trim(),
+    };
+    try{
+      const r=await fetch('/api/settings/runtime',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const j=await r.json();
+      if(!r.ok)throw new Error(typeof j.detail==='string'?j.detail:'Could not save runtime settings');
+      fillRuntimeSettings(j);
+      for(const [cls,key] of [['plex','plex_url'],['jellyfin','jellyfin_url'],['tautulli','tautulli_url']]){
+        if(j[key])document.querySelectorAll(`.tool-btn.${cls}`).forEach(a=>{a.href=j[key];});
+      }
+      if(msg)msg.textContent='Saved. Sidebar links and timezone updated immediately.';
+    }catch(err){
+      if(msg)msg.textContent=err.message;
+    }finally{
+      if(btn)btn.disabled=false;
+    }
+  };
+}
+
+function collectAlertsPayload(){
+  return {
+    enabled:Boolean(alertsForm.elements.enabled.checked),
+    webhook_url:(alertsForm.elements.webhook_url.value||'').trim(),
+    provider:alertsForm.elements.provider.value||'auto',
+    cooldown_minutes:Number(alertsForm.elements.cooldown_minutes.value||60),
+    notify_tadoku_auth:Boolean(alertsForm.elements.notify_tadoku_auth.checked),
+    notify_tadoku_canary:Boolean(alertsForm.elements.notify_tadoku_canary.checked),
+    notify_integrations:Boolean(alertsForm.elements.notify_integrations.checked),
+    notify_submit_failures:Boolean(alertsForm.elements.notify_submit_failures.checked),
+  };
+}
+
+if(alertsForm){
+  alertsForm.onsubmit=async ev=>{
+    ev.preventDefault();
+    const btn=document.getElementById('alerts-save-btn');
+    const msg=document.getElementById('alerts-settings-message');
+    if(btn)btn.disabled=true;
+    if(msg)msg.textContent='Saving alerts…';
+    try{
+      const r=await fetch('/api/settings/runtime',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({alerts:collectAlertsPayload()})});
+      const j=await r.json();
+      if(!r.ok)throw new Error(typeof j.detail==='string'?j.detail:'Could not save alerts');
+      fillRuntimeSettings(j);
+      if(msg)msg.textContent='Alert settings saved.';
+    }catch(err){
+      if(msg)msg.textContent=err.message;
+    }finally{
+      if(btn)btn.disabled=false;
+    }
+  };
+}
+
+const alertsTestBtn=document.getElementById('alerts-test-btn');
+if(alertsTestBtn){
+  alertsTestBtn.onclick=async ()=>{
+    const msg=document.getElementById('alerts-settings-message');
+    alertsTestBtn.disabled=true;
+    if(msg)msg.textContent='Saving & sending test alert…';
+    try{
+      if(alertsForm){
+        const sr=await fetch('/api/settings/runtime',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({alerts:collectAlertsPayload()})});
+        const sj=await sr.json();
+        if(!sr.ok)throw new Error(typeof sj.detail==='string'?sj.detail:'Invalid alert settings');
+        fillRuntimeSettings(sj);
+      }
+      const r=await fetch('/api/alerts/test',{method:'POST'});
+      const j=await r.json();
+      if(!r.ok||!j.ok)throw new Error((j&&(j.error||j.detail))||`Test alert failed (HTTP ${r.status})`);
+      if(msg)msg.textContent=`Test alert sent via ${j.provider||'webhook'} (HTTP ${j.status_code||200}).`;
+      await loadRuntimeSettings();
+    }catch(err){
+      if(msg)msg.textContent=err.message;
+    }finally{
+      alertsTestBtn.disabled=false;
+    }
+  };
+}
+
+refreshOpsHealth();
+loadRuntimeSettings();
+
+/* ── Local AI & Title Matching (existing behavior preserved) ── */
 const aiForm=document.getElementById('ai-settings-form');
 let aiState=null,aiFormDigest=null,aiLoading=false;
 function fillAISettings(data){

@@ -42,10 +42,20 @@ def _tool_urls() -> dict[str, str]:
         contest_url = contest_leaderboard_page_url(contest.contest_id)
     # Configured contest leaderboard (same as tadoku_contest when set)
     club_url = contest_url
+    try:
+        from app.api.ops_health import get_runtime_tool_urls
+
+        rt_urls = get_runtime_tool_urls()
+    except Exception:  # noqa: BLE001
+        rt_urls = {
+            "plex_url": "http://127.0.0.1:32400/web",
+            "jellyfin_url": (s.jellyfin_url or "").strip() or "http://127.0.0.1:8096",
+            "tautulli_url": "http://127.0.0.1:8181",
+        }
     return {
-        "tautulli": "http://127.0.0.1:8181",
-        "plex": "http://127.0.0.1:32400/web",
-        "jellyfin": "http://127.0.0.1:8096",
+        "tautulli": rt_urls["tautulli_url"],
+        "plex": rt_urls["plex_url"],
+        "jellyfin": rt_urls["jellyfin_url"],
         "tadoku": TADOKU_ORIGIN,
         "tadoku_contest": contest_url,
         "tadoku_club": club_url,
@@ -56,16 +66,97 @@ def _tool_urls() -> dict[str, str]:
     }
 
 
+_OPS_BANNER_CSS = """
+.ops-health-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.9rem;
+  margin: 0.65rem auto 0;
+  max-width: var(--page-max-wide);
+  padding: 0.55rem 0.9rem;
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  border-radius: var(--radius);
+  background: var(--red-bg);
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+.ops-health-banner[hidden] { display: none; }
+.ops-health-banner .ops-hb-msg { display: flex; align-items: center; gap: 0.5rem; min-width: 0; flex: 1 1 260px; overflow-wrap: anywhere; }
+.ops-health-banner .ops-hb-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--red); flex: 0 0 8px; }
+.ops-health-banner .ops-hb-actions { display: flex; align-items: center; gap: 0.55rem; flex: 0 0 auto; }
+.ops-health-banner a { color: var(--ink); font-weight: 600; text-decoration: underline; }
+.ops-health-banner button {
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  color: var(--ink-soft);
+  border-radius: var(--radius-inner);
+  padding: 0.18rem 0.5rem;
+  min-height: 1.75rem;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.ops-health-banner button:hover { border-color: var(--ink); color: var(--ink); }
+"""
+
+_OPS_BANNER_HTML = """
+<div id="ops-health-banner" class="ops-health-banner" role="alert" hidden>
+  <span class="ops-hb-msg"><span class="ops-hb-dot" aria-hidden="true"></span><span id="ops-hb-text"></span></span>
+  <span class="ops-hb-actions">
+    <a href="/settings">Open Settings</a>
+    <button type="button" id="ops-hb-dismiss" aria-label="Dismiss operational alert for this session">Dismiss</button>
+  </span>
+</div>
+<script>
+(function(){
+  const bar=document.getElementById('ops-health-banner');
+  const txt=document.getElementById('ops-hb-text');
+  const btn=document.getElementById('ops-hb-dismiss');
+  if(!bar||!txt)return;
+  const KEY='opsHealthBannerDismissed';
+  let currentFp='';
+  if(btn){
+    btn.addEventListener('click',()=>{
+      bar.hidden=true;
+      try{if(currentFp)sessionStorage.setItem(KEY,currentFp);}catch(e){}
+    });
+  }
+  fetch('/api/health/integrations').then(r=>r.ok?r.json():null).then(data=>{
+    if(!data||!Number(data.unhealthy_count))return;
+    const alerts=Array.isArray(data.alerts)?data.alerts:[];
+    const fp=alerts.map(a=>`${a.source}:${a.message}`).sort().join('|')||String(data.unhealthy_count);
+    currentFp=fp;
+    try{if(sessionStorage.getItem(KEY)===fp)return;}catch(e){}
+    if(alerts.length===1){
+      const a=alerts[0];
+      txt.textContent=`Integration issue (${a.label||a.source}): ${a.message}`;
+    }else if(alerts.length>1){
+      const names=alerts.slice(0,3).map(a=>a.label||a.source).join(', ');
+      txt.textContent=`${alerts.length} integrations need attention (${names}${alerts.length>3?'…':''}).`;
+    }else{
+      txt.textContent=`${data.unhealthy_count} integration(s) need attention.`;
+    }
+    bar.hidden=false;
+  }).catch(()=>{});
+})();
+</script>
+"""
+
+
 def _shell(title: str, body: str, active: str = "", extra_css: str = "") -> str:
     urls = _tool_urls()
     nav = nav_html(
         active,
-        tautulli=urls["tautulli"],
-        tadoku=urls["tadoku"],
-        sheets=urls["sheets"],
-        plex=urls["plex"],
-        jellyfin=urls["jellyfin"],
+        tautulli=escape(urls["tautulli"], quote=True),
+        tadoku=escape(urls["tadoku"], quote=True),
+        sheets=escape(urls["sheets"], quote=True),
+        plex=escape(urls["plex"], quote=True),
+        jellyfin=escape(urls["jellyfin"], quote=True),
     )
+    show_ops_banner = active in ("home", "queue")
+    banner_css = _OPS_BANNER_CSS if show_ops_banner else ""
+    banner_html = _OPS_BANNER_HTML if show_ops_banner else ""
     # Optional fonts — fall back to system stacks in CSS if blocked offline
     fonts = (
         '<link rel="preconnect" href="https://fonts.googleapis.com"/>'
@@ -86,10 +177,11 @@ def _shell(title: str, body: str, active: str = "", extra_css: str = "") -> str:
   <link rel="icon" type="image/png" sizes="16x16" href="/static/brand/favicon-16.png"/>
   <link rel="apple-touch-icon" href="/static/brand/icon-128.png"/>
   {fonts}
-  <style>{SHARED_CSS}{extra_css}</style>
+  <style>{SHARED_CSS}{banner_css}{extra_css}</style>
 </head>
 <body>
 {nav}
+{banner_html}
 {body}
 </body>
 </html>"""

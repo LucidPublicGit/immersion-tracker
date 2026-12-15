@@ -24,6 +24,47 @@ logger = logging.getLogger(__name__)
 _scheduler: BackgroundScheduler | None = None
 
 
+def _record_ops_ok(db: Session | None, source: str) -> None:
+    try:
+        from app.core.alerts import record_ops_run
+
+        record_ops_run(db, source, ok=True)
+    except Exception:  # noqa: BLE001
+        logger.debug("ops ok record failed for %s", source, exc_info=True)
+
+
+def _alert_ops_failure(
+    db: Session | None,
+    source: str,
+    title: str,
+    message: str,
+    *,
+    severity: str = "warning",
+    fingerprint: str = "",
+    record_source: str | None = None,
+) -> None:
+    """Best-effort record error + send deduplicated outbound alert. Never raises."""
+    try:
+        if db is not None:
+            try:
+                db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+        from app.core.alerts import record_ops_run, send_alert
+
+        record_ops_run(db, record_source or source, ok=False, error=message)
+        send_alert(
+            db,
+            source,
+            title,
+            message,
+            severity=severity,
+            fingerprint=fingerprint,
+        )
+    except Exception:  # noqa: BLE001
+        logger.debug("ops failure alert hook failed for %s", source, exc_info=True)
+
+
 def _job_poll_integration(name: str) -> None:
     """Generic scheduled poll for registry-backed integrations (steam/anki/spotify/mpv)."""
     db = _db_session()
@@ -37,8 +78,33 @@ def _job_poll_integration(name: str) -> None:
                 mark_sheets_dirty(db)
         else:
             logger.debug("%s poll: %s", name, result.message or "ok")
-    except Exception:
+
+        if result.ok:
+            _record_ops_ok(db, name)
+        else:
+            err = (
+                result.message
+                or "; ".join(str(e) for e in (result.errors or [])[:3])
+                or f"{name} poll failed"
+            )
+            _alert_ops_failure(
+                db,
+                name,
+                f"{name} integration poll failed",
+                err,
+                severity="error",
+                fingerprint=f"poll:{name}:{err[:120]}",
+            )
+    except Exception as exc:
         logger.exception("%s poll failed", name)
+        _alert_ops_failure(
+            db,
+            name,
+            f"{name} integration poll failed",
+            str(exc) or type(exc).__name__,
+            severity="error",
+            fingerprint=f"poll-exc:{name}:{type(exc).__name__}",
+        )
     finally:
         db.close()
 
@@ -74,8 +140,32 @@ def job_sheet_pull() -> None:
             logger.info("sheet pull (user edits): %s", result)
         else:
             logger.debug("sheet pull: no changes")
-    except Exception:
+        from app.core.alerts import extract_sheets_errors
+
+        errs = extract_sheets_errors(result)
+        if errs:
+            msg = "; ".join(errs[:4])
+            _alert_ops_failure(
+                db,
+                "sheets",
+                "Google Sheets pull failed",
+                msg,
+                severity="error",
+                fingerprint=f"sheets-pull:{msg[:120]}",
+            )
+        else:
+            _record_ops_ok(db, "sheets_pull")
+            _record_ops_ok(db, "sheets")
+    except Exception as exc:
         logger.exception("sheet pull failed")
+        _alert_ops_failure(
+            db,
+            "sheets",
+            "Google Sheets pull failed",
+            str(exc) or type(exc).__name__,
+            severity="error",
+            fingerprint=f"sheets-pull:{type(exc).__name__}",
+        )
     finally:
         db.close()
 
@@ -94,7 +184,10 @@ def job_sheet_push() -> None:
             return
 
         # User priority: always re-read editable tabs before any rewrite
-        pull_user_edits(db, client, include_type_tabs=False)
+        pull_result = pull_user_edits(db, client, include_type_tabs=False)
+        from app.core.alerts import extract_sheets_errors
+
+        pull_errs = extract_sheets_errors(pull_result)
 
         dirty = is_sheets_dirty(db)
         # Even if not dirty, still hash-check occasionally? We skip when clean
@@ -110,6 +203,19 @@ def job_sheet_push() -> None:
 
         if not dirty and not force_bootstrap:
             logger.debug("sheet push: clean, skip")
+            if pull_errs:
+                msg = "; ".join(pull_errs[:4])
+                _alert_ops_failure(
+                    db,
+                    "sheets",
+                    "Google Sheets pull failed",
+                    msg,
+                    severity="error",
+                    fingerprint=f"sheets-pull:{msg[:120]}",
+                )
+            else:
+                _record_ops_ok(db, "sheets_pull")
+                _record_ops_ok(db, "sheets")
             return
 
         from app.sheets.sync import _should_apply_validations
@@ -125,8 +231,31 @@ def job_sheet_push() -> None:
             skip_if_clean=False,
         )
         logger.info("sheet push: %s", result)
-    except Exception:
+        all_errs = pull_errs + [e for e in extract_sheets_errors(result) if e not in pull_errs]
+        if all_errs:
+            msg = "; ".join(all_errs[:4])
+            _alert_ops_failure(
+                db,
+                "sheets",
+                "Google Sheets push failed",
+                msg,
+                severity="error",
+                fingerprint=f"sheets-push:{msg[:120]}",
+            )
+        else:
+            _record_ops_ok(db, "sheets_pull")
+            _record_ops_ok(db, "sheets_push")
+            _record_ops_ok(db, "sheets")
+    except Exception as exc:
         logger.exception("sheet push failed")
+        _alert_ops_failure(
+            db,
+            "sheets",
+            "Google Sheets push failed",
+            str(exc) or type(exc).__name__,
+            severity="error",
+            fingerprint=f"sheets-push:{type(exc).__name__}",
+        )
     finally:
         db.close()
 
@@ -137,8 +266,31 @@ def job_sheet_sync() -> None:
     try:
         result = full_sync(db, run_tadoku=False, include_type_tabs=False)
         logger.info("sheet sync: %s", result)
-    except Exception:
+        from app.core.alerts import extract_sheets_errors
+
+        errs = extract_sheets_errors(result)
+        if errs:
+            msg = "; ".join(errs[:4])
+            _alert_ops_failure(
+                db,
+                "sheets",
+                "Google Sheets sync failed",
+                msg,
+                severity="error",
+                fingerprint=f"sheets-sync:{msg[:120]}",
+            )
+        else:
+            _record_ops_ok(db, "sheets")
+    except Exception as exc:
         logger.exception("sheet sync failed")
+        _alert_ops_failure(
+            db,
+            "sheets",
+            "Google Sheets sync failed",
+            str(exc) or type(exc).__name__,
+            severity="error",
+            fingerprint=f"sheets-sync:{type(exc).__name__}",
+        )
     finally:
         db.close()
 
@@ -152,20 +304,91 @@ def job_process_auto_tadoku() -> None:
             logger.info("tadoku process: %s", result)
             if result.get("pushed") or result.get("promoted_auto"):
                 mark_sheets_dirty(db)
-    except Exception:
+        failed_count = int(result.get("failed") or 0)
+        if failed_count > 0:
+            errors = result.get("errors") or []
+            sample = str(errors[0]) if errors else f"{failed_count} log(s) failed to submit"
+            auth_expired = False
+            try:
+                from app.tadoku.session import get_cached_session_health
+
+                cached = get_cached_session_health()
+                if cached is not None and cached.status in ("expired", "error"):
+                    auth_expired = True
+            except Exception:  # noqa: BLE001
+                pass
+            if auth_expired or any(
+                tok in sample.lower()
+                for tok in ("401", "expired", "cookie", "sign in", "login", "auth")
+            ):
+                _alert_ops_failure(
+                    db,
+                    "tadoku_auth",
+                    "Tadoku session expired or auth failed",
+                    sample,
+                    severity="error",
+                    fingerprint="tadoku_auth:expired",
+                )
+            _alert_ops_failure(
+                db,
+                "tadoku_submit",
+                f"Tadoku batch submit failed ({failed_count} item(s))",
+                sample,
+                severity="error",
+                fingerprint=f"tadoku_submit:{sample[:120]}",
+            )
+        else:
+            _record_ops_ok(db, "tadoku_submit")
+    except Exception as exc:
         logger.exception("tadoku process failed")
+        _alert_ops_failure(
+            db,
+            "tadoku_submit",
+            "Tadoku scheduled submit job failed",
+            str(exc) or type(exc).__name__,
+            severity="error",
+            fingerprint=f"tadoku_submit_exc:{type(exc).__name__}",
+        )
     finally:
         db.close()
 
 
 def job_tadoku_upstream_check() -> None:
     """Infrequent GET-only canaries for contest leaderboard page + API."""
+    db = _db_session()
     try:
         from app.tadoku.upstream_monitor import run_minimal_probes
 
-        run_minimal_probes()
-    except Exception:
+        report = run_minimal_probes()
+        if report.ok:
+            _record_ops_ok(db, "tadoku_canary")
+        elif report.skipped_reason != "no contest_id configured":
+            failed = [
+                f"{p.name}: {p.detail or 'failed'}"
+                for p in (report.probes or [])
+                if not p.ok
+            ]
+            msg = "; ".join(failed) or report.skipped_reason or "Upstream canary probe failed"
+            _alert_ops_failure(
+                db,
+                "tadoku_canary",
+                "Tadoku upstream canary probe failed",
+                msg,
+                severity="error",
+                fingerprint=f"tadoku_canary:{msg[:120]}",
+            )
+    except Exception as exc:
         logger.exception("tadoku upstream monitor job failed")
+        _alert_ops_failure(
+            db,
+            "tadoku_canary",
+            "Tadoku upstream canary job failed",
+            str(exc) or type(exc).__name__,
+            severity="error",
+            fingerprint=f"tadoku_canary_exc:{type(exc).__name__}",
+        )
+    finally:
+        db.close()
 
 
 def job_hoshi_drive_poll() -> None:
@@ -184,8 +407,32 @@ def job_hoshi_drive_poll() -> None:
             or not result.ok
         ):
             logger.info("hoshi poll: %s", result.to_dict())
-    except Exception:
+        if result.ok:
+            _record_ops_ok(db, "hoshi")
+        else:
+            err = (
+                result.reason
+                or "; ".join(str(e) for e in (result.errors or [])[:3])
+                or "Hoshi poll failed"
+            )
+            _alert_ops_failure(
+                db,
+                "hoshi",
+                "Hoshi Reader poll failed",
+                err,
+                severity="error",
+                fingerprint=f"hoshi:{err[:120]}",
+            )
+    except Exception as exc:
         logger.exception("hoshi drive poll failed")
+        _alert_ops_failure(
+            db,
+            "hoshi",
+            "Hoshi Reader poll failed",
+            str(exc) or type(exc).__name__,
+            severity="error",
+            fingerprint=f"hoshi_exc:{type(exc).__name__}",
+        )
     finally:
         db.close()
 
@@ -282,8 +529,33 @@ def job_gsm_auto_export() -> None:
             (result["finish"].get("advanced")) or (result["finish"].get("synced"))
         ):
             logger.info("gsm auto-export finish-only: %s", result.get("finish"))
-    except Exception:
+        if isinstance(result, dict) and result.get("ok") is False:
+            err = str(
+                result.get("error")
+                or result.get("message")
+                or result.get("reason")
+                or "GSM auto-export failed"
+            )
+            _alert_ops_failure(
+                db,
+                "gsm",
+                "GSM auto-export failed",
+                err,
+                severity="error",
+                fingerprint=f"gsm:{err[:120]}",
+            )
+        else:
+            _record_ops_ok(db, "gsm")
+    except Exception as exc:
         logger.exception("gsm auto-export job failed")
+        _alert_ops_failure(
+            db,
+            "gsm",
+            "GSM auto-export job failed",
+            str(exc) or type(exc).__name__,
+            severity="error",
+            fingerprint=f"gsm_exc:{type(exc).__name__}",
+        )
     finally:
         db.close()
 
@@ -333,8 +605,49 @@ def job_abs_auto_export() -> None:
             mark_sheets_dirty(db)
         elif result.get("poll") and not result.get("skipped"):
             logger.debug("abs auto-export: %s", result.get("poll"))
-    except Exception:
+        poll_info = result.get("poll") if isinstance(result, dict) else None
+        if isinstance(poll_info, dict) and poll_info.get("ok") is False:
+            err = str(
+                poll_info.get("error")
+                or poll_info.get("message")
+                or poll_info.get("reason")
+                or "ABS poll failed"
+            )
+            _alert_ops_failure(
+                db,
+                "audiobookshelf",
+                "Audiobookshelf poll failed",
+                err,
+                severity="error",
+                fingerprint=f"abs:{err[:120]}",
+            )
+        elif isinstance(result, dict) and result.get("ok") is False:
+            err = str(
+                result.get("error")
+                or result.get("message")
+                or result.get("reason")
+                or "ABS auto-export failed"
+            )
+            _alert_ops_failure(
+                db,
+                "audiobookshelf",
+                "Audiobookshelf auto-export failed",
+                err,
+                severity="error",
+                fingerprint=f"abs:{err[:120]}",
+            )
+        else:
+            _record_ops_ok(db, "audiobookshelf")
+    except Exception as exc:
         logger.exception("abs auto-export job failed")
+        _alert_ops_failure(
+            db,
+            "audiobookshelf",
+            "Audiobookshelf auto-export job failed",
+            str(exc) or type(exc).__name__,
+            severity="error",
+            fingerprint=f"abs_exc:{type(exc).__name__}",
+        )
     finally:
         db.close()
 
