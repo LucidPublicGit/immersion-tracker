@@ -3017,6 +3017,136 @@ a.dash-cta-btn:hover {
   font-size: 0.76rem;
   min-height: 0;
 }
+.fab-log-dialog .fab-log-body[hidden] {
+  display: none;
+}
+.fab-log-dialog .ql-mode-tabs {
+  display: flex;
+  gap: 0.35rem;
+  padding: 0.45rem 1rem 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper-2);
+  flex-shrink: 0;
+}
+.fab-log-dialog .ql-mode-tab {
+  flex: 1 1 0;
+  padding: 0.42rem 0.65rem;
+  min-height: 2.2rem;
+  border: 1px solid transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-inner) var(--radius-inner) 0 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+.fab-log-dialog .ql-mode-tab:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.04);
+}
+.fab-log-dialog .ql-mode-tab.is-active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  background: rgba(45, 212, 191, 0.1);
+}
+.fab-log-dialog .ql-yt-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
+  align-items: center;
+}
+.fab-log-dialog .ql-yt-check {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.fab-log-dialog .ql-yt-check input[type="checkbox"] {
+  margin: 0;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent);
+}
+.fab-log-dialog .ql-yt-info {
+  margin: 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-inner);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: var(--blue-bg);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+.fab-log-dialog .ql-yt-info[hidden] {
+  display: none;
+}
+.fab-log-dialog .ql-shortcut-fold {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--paper-2);
+  overflow: hidden;
+}
+.fab-log-dialog .ql-shortcut-fold > summary {
+  cursor: pointer;
+  padding: 0.48rem 0.65rem;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--ink-soft);
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.fab-log-dialog .ql-shortcut-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fab-log-dialog .ql-shortcut-fold > summary::after {
+  content: "▾";
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+.fab-log-dialog .ql-shortcut-fold[open] > summary {
+  border-bottom: 1px solid var(--line);
+  color: var(--accent);
+}
+.fab-log-dialog .ql-shortcut-body {
+  padding: 0.55rem 0.65rem 0.65rem;
+  display: grid;
+  gap: 0.45rem;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.fab-log-dialog .ql-shortcut-code {
+  margin: 0;
+  padding: 0.48rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.fab-log-dialog .ql-shortcut-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.fab-log-dialog .ql-shortcut-copy {
+  padding: 0.24rem 0.6rem;
+  min-height: 0;
+  font-size: 0.74rem;
+}
 .sw-widget {
   display: grid;
   gap: 0.4rem;
@@ -3796,6 +3926,10 @@ def nav_html(
     <span class="fab-head-title"><span id="fab-ql-heading">Quick log</span><span class="ql-kbd-hint" aria-hidden="true">Shift+L</span></span>
     <button type="button" class="secondary" id="fab-ql-close" aria-label="Close">×</button>
   </div>
+  <div class="ql-mode-tabs" role="tablist" aria-label="Quick log mode">
+    <button type="button" class="ql-mode-tab is-active" id="fab-ql-tab-manual" role="tab" aria-selected="true" aria-controls="fab-ql-form">Manual</button>
+    <button type="button" class="ql-mode-tab" id="fab-ql-tab-yt" role="tab" aria-selected="false" aria-controls="fab-ql-yt-form">YouTube URL</button>
+  </div>
   <form class="fab-log-body" id="fab-ql-form" autocomplete="off">
     <input type="hidden" id="fab-ql-series" value=""/>
     <div class="ql-presets-bar" id="fab-ql-presets">
@@ -3902,6 +4036,44 @@ def nav_html(
       <button type="button" class="secondary" id="fab-ql-queue">Queue only</button>
       <button type="button" class="secondary" id="fab-ql-local" title="Save locally without queuing for Tadoku">Save locally (skip Tadoku)</button>
     </div>
+  </form>
+  <form class="fab-log-body" id="fab-ql-yt-form" autocomplete="off" hidden>
+    <label for="fab-ql-yt-url">YouTube URL or Share text
+      <input id="fab-ql-yt-url" type="text" autocomplete="off" placeholder="Paste YouTube URL or Share text (youtu.be, watch, shorts, live)…" required/>
+    </label>
+    <div class="fab-row">
+      <label for="fab-ql-yt-minutes">Minutes override <span class="faint" style="display:inline;font-weight:500">(blank = full video)</span>
+        <input id="fab-ql-yt-minutes" type="number" step="any" min="0" placeholder="Full video duration"/>
+      </label>
+      <label for="fab-ql-yt-notes">Notes <span class="faint" style="display:inline;font-weight:500">(optional)</span>
+        <input id="fab-ql-yt-notes" type="text" placeholder="Optional note"/>
+      </label>
+    </div>
+    <div class="ql-yt-checks">
+      <label class="ql-yt-check"><input type="checkbox" id="fab-ql-yt-use-ts"/> Use ?t= timestamp as minutes</label>
+      <label class="ql-yt-check"><input type="checkbox" id="fab-ql-yt-rewatch"/> Allow rewatch today</label>
+    </div>
+    <p class="ql-yt-info" id="fab-ql-yt-info" role="status" aria-live="polite" hidden></p>
+    <div id="fab-ql-yt-err" class="form-msg err" role="alert" aria-live="assertive" style="margin:0;border-radius:var(--radius-inner)" hidden></div>
+    <div class="fab-log-actions">
+      <button type="submit" class="primary" id="fab-ql-yt-submit">Log &amp; submit</button>
+      <button type="button" class="secondary" id="fab-ql-yt-queue">Queue only</button>
+      <button type="button" class="secondary" id="fab-ql-yt-local" title="Save locally without queuing for Tadoku">Save locally</button>
+    </div>
+    <details class="ql-shortcut-fold" id="fab-ql-yt-shortcut">
+      <summary>iPad / Android Shortcut setup</summary>
+      <div class="ql-shortcut-body">
+        <span>In Apple Shortcuts (<em>Get Contents of URL</em>) or Android Share Sheet, POST the shared YouTube text with your <code>WEBHOOK_SECRET</code>:</span>
+        <pre class="ql-shortcut-code" id="fab-ql-yt-snippet">POST /api/webhooks/youtube-url
+Header: X-Webhook-Secret: &lt;YOUR_WEBHOOK_SECRET&gt;
+Header: Content-Type: application/json
+Body: {{"url": "&lt;Shared Text&gt;"}}</pre>
+        <div class="ql-shortcut-foot">
+          <span class="faint">Optional: <code>"mode": "pending"|"auto"|"never"</code>, <code>"partial_minutes": 30</code></span>
+          <button type="button" class="secondary ql-shortcut-copy" id="fab-ql-yt-copy">Copy snippet</button>
+        </div>
+      </div>
+    </details>
   </form>
 </dialog>
 <div class="global-toast hidden" id="global-toast" role="status" aria-live="polite">
@@ -4778,12 +4950,200 @@ def nav_html(
     if (tsNowBtn) tsNowBtn.addEventListener('click', () => {{
       if (tsEl) tsEl.value = '';
     }});
+    const tabManualBtn = document.getElementById('fab-ql-tab-manual');
+    const tabYtBtn = document.getElementById('fab-ql-tab-yt');
+    const ytForm = document.getElementById('fab-ql-yt-form');
+    const ytUrlEl = document.getElementById('fab-ql-yt-url');
+    const ytMinEl = document.getElementById('fab-ql-yt-minutes');
+    const ytNotesEl = document.getElementById('fab-ql-yt-notes');
+    const ytUseTsEl = document.getElementById('fab-ql-yt-use-ts');
+    const ytRewatchEl = document.getElementById('fab-ql-yt-rewatch');
+    const ytInfoEl = document.getElementById('fab-ql-yt-info');
+    const ytErrEl = document.getElementById('fab-ql-yt-err');
+    const ytSubBtn = document.getElementById('fab-ql-yt-submit');
+    const ytQueueBtn = document.getElementById('fab-ql-yt-queue');
+    const ytLocalBtn = document.getElementById('fab-ql-yt-local');
+    const ytSnippetEl = document.getElementById('fab-ql-yt-snippet');
+    const ytCopyBtn = document.getElementById('fab-ql-yt-copy');
+
+    function setYtInfo(msg) {{
+      if (!ytInfoEl) return;
+      ytInfoEl.textContent = msg || '';
+      ytInfoEl.hidden = !msg;
+    }}
+    function setYtError(msg) {{
+      if (!ytErrEl) return;
+      ytErrEl.textContent = msg || '';
+      ytErrEl.hidden = !msg;
+      if (msg && typeof ytErrEl.scrollIntoView === 'function') {{
+        ytErrEl.scrollIntoView({{ block: 'nearest', behavior: 'auto' }});
+      }}
+    }}
+    function ytBuildSnippet() {{
+      const origin = (window.location && window.location.origin && window.location.origin !== 'null')
+        ? window.location.origin
+        : '';
+      return [
+        'POST ' + origin + '/api/webhooks/youtube-url',
+        'Header: X-Webhook-Secret: <YOUR_WEBHOOK_SECRET>',
+        'Header: Content-Type: application/json',
+        'Body: {{"url": "<Shared Text>"}}',
+      ].join('\\n');
+    }}
+    function refreshYtSnippet() {{
+      if (ytSnippetEl) ytSnippetEl.textContent = ytBuildSnippet();
+    }}
+    function setQlTab(tab, opts) {{
+      opts = opts || {{}};
+      const isYt = tab === 'youtube' && Boolean(ytForm);
+      form.hidden = isYt;
+      if (ytForm) ytForm.hidden = !isYt;
+      if (tabManualBtn) {{
+        tabManualBtn.classList.toggle('is-active', !isYt);
+        tabManualBtn.setAttribute('aria-selected', !isYt ? 'true' : 'false');
+      }}
+      if (tabYtBtn) {{
+        tabYtBtn.classList.toggle('is-active', isYt);
+        tabYtBtn.setAttribute('aria-selected', isYt ? 'true' : 'false');
+      }}
+      if (isYt) {{
+        setQlError('');
+        refreshYtSnippet();
+        if (opts.focus !== false && ytUrlEl) setTimeout(() => ytUrlEl.focus(), 30);
+      }} else {{
+        setYtError('');
+        if (opts.focus !== false && titleEl) setTimeout(() => titleEl.focus(), 30);
+      }}
+    }}
+    if (tabManualBtn) tabManualBtn.addEventListener('click', () => setQlTab('manual'));
+    if (tabYtBtn) tabYtBtn.addEventListener('click', () => setQlTab('youtube'));
+    if (ytForm) ytForm.addEventListener('input', () => setYtError(''));
+    if (ytCopyBtn) ytCopyBtn.addEventListener('click', async () => {{
+      const text = ytBuildSnippet();
+      let copied = false;
+      try {{
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {{
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        }}
+      }} catch (e) {{}}
+      if (!copied) {{
+        try {{
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand('copy');
+          document.body.removeChild(ta);
+        }} catch (e) {{}}
+      }}
+      const prev = ytCopyBtn.textContent;
+      ytCopyBtn.textContent = copied ? 'Copied!' : 'Select & copy above';
+      setTimeout(() => {{ ytCopyBtn.textContent = prev || 'Copy snippet'; }}, 1800);
+    }});
+    async function ytSubmit(mode) {{
+      const tadokuMode = (mode === 'auto' || mode === 'never') ? mode : 'pending';
+      setYtError('');
+      const rawUrl = (ytUrlEl && ytUrlEl.value || '').trim();
+      if (!rawUrl) {{
+        setYtError('Paste a YouTube URL or Share text');
+        ytUrlEl?.focus();
+        return;
+      }}
+      const body = {{ url: rawUrl, mode: tadokuMode }};
+      const rawMin = (ytMinEl && ytMinEl.value || '').trim();
+      if (rawMin !== '') {{
+        const pm = Number(rawMin);
+        if (!(pm > 0)) {{
+          setYtError('Minutes override must be > 0');
+          ytMinEl?.focus();
+          return;
+        }}
+        body.partial_minutes = pm;
+      }}
+      if (ytUseTsEl && ytUseTsEl.checked) body.use_timestamp_as_partial = true;
+      if (ytRewatchEl && ytRewatchEl.checked) body.allow_rewatch = true;
+      const ytNotes = (ytNotesEl && ytNotesEl.value || '').trim();
+      if (ytNotes) body.notes = ytNotes;
+      if (ytSubBtn) ytSubBtn.disabled = true;
+      if (ytQueueBtn) ytQueueBtn.disabled = true;
+      if (ytLocalBtn) ytLocalBtn.disabled = true;
+      try {{
+        const r = await fetch('/api/quick-log/youtube-url', {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify(body),
+        }});
+        let j = null; try {{ j = await r.json(); }} catch (e) {{}}
+        if (r.status === 422) {{
+          const errCode = (j && (j.error || (j.detail && j.detail.error))) || '';
+          if (errCode === 'duration_unavailable') {{
+            const rTitle = (j && j.title) || (j && j.detail && j.detail.title) || '';
+            const rChan = (j && j.channel_title) || (j && j.detail && j.detail.channel_title) || '';
+            const label = rTitle ? (rChan ? (rTitle + ' — ' + rChan) : rTitle) : (j && j.video_id ? ('Video ' + j.video_id) : 'Video detected');
+            setYtInfo('Resolved: ' + label);
+            setYtError((j && j.message) || 'Could not detect video length — enter minutes to log');
+            if (ytMinEl) {{ ytMinEl.focus(); ytMinEl.select(); }}
+            return;
+          }}
+          const msg = (j && (j.message || (typeof j.detail === 'string' ? j.detail : ''))) || 'Could not parse YouTube URL';
+          setYtError(msg);
+          return;
+        }}
+        if (!r.ok) {{
+          const msg = (j && (j.message || (typeof j.detail === 'string' ? j.detail : ''))) || ('YouTube log failed (HTTP ' + r.status + ')');
+          setYtError(msg);
+          return;
+        }}
+        if (j && j.accepted === false) {{
+          setYtError(j.message || 'Already logged');
+          if (j.reason === 'duplicate') {{
+            setYtInfo('Already logged. Check "Allow rewatch today" to log a rewatch.');
+          }}
+          return;
+        }}
+        if (ytUrlEl) ytUrlEl.value = '';
+        if (ytMinEl) ytMinEl.value = '';
+        if (ytNotesEl) ytNotesEl.value = '';
+        if (ytUseTsEl) ytUseTsEl.checked = false;
+        if (ytRewatchEl) ytRewatchEl.checked = false;
+        setYtInfo('');
+        setYtError('');
+        dlg.close();
+        const toastMsg = (j && j.message) || ('Logged #' + ((j && j.log_id) || ''));
+        window.showAppToast(toastMsg, {{ logId: j && j.log_id }});
+        if (typeof loadQueue === 'function') loadQueue();
+        if (typeof loadRecentLogs === 'function') loadRecentLogs();
+        if (typeof refreshMetrics === 'function') refreshMetrics();
+        if (typeof refreshDashboardSummary === 'function') refreshDashboardSummary();
+        if (typeof refreshImmersionVisuals === 'function') refreshImmersionVisuals(true);
+        if (typeof loadLogs === 'function') loadLogs();
+      }} catch (e) {{
+        setYtError('YouTube log failed (network)');
+      }} finally {{
+        if (ytSubBtn) ytSubBtn.disabled = false;
+        if (ytQueueBtn) ytQueueBtn.disabled = false;
+        if (ytLocalBtn) ytLocalBtn.disabled = false;
+      }}
+    }}
+    if (ytForm) ytForm.addEventListener('submit', (ev) => {{ ev.preventDefault(); ytSubmit('auto'); }});
+    if (ytQueueBtn) ytQueueBtn.addEventListener('click', () => ytSubmit('pending'));
+    if (ytLocalBtn) ytLocalBtn.addEventListener('click', () => ytSubmit('never'));
+
     window.openQuickLog = function(prefill) {{
       prefill = (prefill && typeof prefill === 'object' && !(prefill instanceof Event)) ? prefill : {{}};
       _qlReturnFocus = document.activeElement;
       _openedFromStopwatch = Boolean(prefill.fromStopwatch);
       setQlError('');
+      setYtError('');
+      setYtInfo('');
       closePresetSaveRow();
+      const startTab = (prefill.tab === 'youtube' || prefill.youtubeUrl) ? 'youtube' : 'manual';
+      if (prefill.youtubeUrl && ytUrlEl) {{
+        ytUrlEl.value = String(prefill.youtubeUrl);
+      }}
       if (prefill.content_type && typeEl && TYPE_META[prefill.content_type]) {{
         typeEl.value = prefill.content_type;
       }}
@@ -4809,9 +5169,11 @@ def nav_html(
       }}
       closeSuggest();
       loadPresets(false);
+      setQlTab(startTab, {{ focus: false }});
       if (typeof dlg.showModal === 'function') dlg.showModal();
       else dlg.setAttribute('open', '');
-      if (titleEl) setTimeout(() => titleEl.focus(), 40);
+      if (startTab === 'youtube' && ytUrlEl) setTimeout(() => ytUrlEl.focus(), 40);
+      else if (titleEl) setTimeout(() => titleEl.focus(), 40);
     }};
     if (fab) fab.addEventListener('click', () => window.openQuickLog());
     if (railBtn) railBtn.addEventListener('click', () => window.openQuickLog());
@@ -4824,6 +5186,8 @@ def nav_html(
       closeSuggest();
       closePresetSaveRow();
       setQlError('');
+      setYtError('');
+      setYtInfo('');
       _openedFromStopwatch = false;
       if (_qlReturnFocus && typeof _qlReturnFocus.focus === 'function' && _qlReturnFocus.isConnected) {{
         _qlReturnFocus.focus();

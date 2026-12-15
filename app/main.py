@@ -25,6 +25,8 @@ from app.api.queue_actions import router as queue_actions_router
 from app.api.quick_log import router as quick_log_router
 from app.api.race_context import router as race_context_router
 from app.api.tadoku_contests import router as tadoku_contests_router
+from app.api.youtube_mobile import router as youtube_mobile_router
+from app.api.youtube_rules import router as youtube_rules_router
 from app.api.routes import router
 from app.core.config import get_settings
 from app.db.session import init_db
@@ -107,6 +109,8 @@ app.include_router(quick_log_router, prefix="/api")
 app.include_router(goals_router, prefix="/api")
 app.include_router(race_context_router, prefix="/api")
 app.include_router(ops_health_router, prefix="/api")
+app.include_router(youtube_rules_router, prefix="/api")
+app.include_router(youtube_mobile_router, prefix="/api")
 app.include_router(router, prefix="/api")
 app.include_router(integrations_router, prefix="/api")
 app.include_router(fushi_preview_router)
