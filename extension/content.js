@@ -43,6 +43,7 @@
     /** Accumulated content seconds (positive currentTime deltas while playing). */
     watchedContentSeconds: 0,
     lastSampleTime: null,
+    lastSampleWallMs: null,
     reported: false,
     localStatus: "", // watching | pending | accepted | duplicate | error | rejected
     localKey: "",
@@ -514,18 +515,27 @@
 
   /**
    * Accrue real content watch time from positive currentTime deltas.
-   * Ignores seeks (jumps > 2.5s) so end-skips do not count as watch time.
+   * Scales max accepted delta by playbackRate and elapsed wall-clock time so
+   * 1.25x–2x speed-watching accumulates accurately while forward seeks are rejected.
    */
   function sampleWatchTime(video) {
     if (!video || !isFinite(video.currentTime)) return;
     const t = video.currentTime;
+    const nowMs = Date.now();
     if (STATE.lastSampleTime != null && !video.paused && !video.ended) {
       const d = t - STATE.lastSampleTime;
-      if (d > 0 && d < 2.5) {
+      const rate = Math.max(0.5, Math.min(4, Number(video.playbackRate) || 1));
+      const elapsedWallSec =
+        STATE.lastSampleWallMs != null
+          ? Math.min(15, Math.max(0.25, (nowMs - STATE.lastSampleWallMs) / 1000))
+          : 2;
+      const maxDelta = Math.max(2.5, elapsedWallSec * rate * 1.45);
+      if (d > 0 && d <= maxDelta) {
         STATE.watchedContentSeconds += d;
       }
     }
     STATE.lastSampleTime = t;
+    STATE.lastSampleWallMs = nowMs;
   }
 
   function effectiveWatchedSeconds(duration, ratio) {
@@ -606,6 +616,7 @@
     STATE.duration = 0;
     STATE.watchedContentSeconds = 0;
     STATE.lastSampleTime = null;
+    STATE.lastSampleWallMs = null;
     STATE.reported = false;
     STATE.localStatus = "";
     STATE.localKey = "";
@@ -763,6 +774,7 @@
         STATE.maxRatio = 0;
         STATE.watchedContentSeconds = 0;
         STATE.lastSampleTime = null;
+        STATE.lastSampleWallMs = null;
         updateLoggedBadge();
       }
       return;
@@ -967,6 +979,9 @@
         if (skip) return { ok: false, error: "filtered", skip };
       }
 
+      const alreadyLogged =
+        STATE.localStatus === "accepted" || STATE.localStatus === "duplicate";
+      const allowRewatch = Boolean((opts && opts.allowRewatch) || alreadyLogged);
       STATE.reported = true;
       STATE.localStatus = "pending";
       updateLoggedBadge();
@@ -989,6 +1004,9 @@
         viewer_channel_id: ctx.viewerChannelId || "",
         viewer_handle: ctx.viewerHandle || "",
       };
+      if (allowRewatch) {
+        payload.allow_rewatch = true;
+      }
 
       // forceRedeliver: ignore stale local "duplicate"/"accepted" and re-POST
       return sendMessage({

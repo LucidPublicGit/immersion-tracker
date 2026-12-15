@@ -40,6 +40,11 @@ try {
   const MAX_HISTORY_REJECTED = 8000;
   const MAX_ATTEMPTS = 25;
   const RETRY_MS = 45_000;
+  const RETRY_ALARM = "it-retry-queue";
+  const HISTORY_AUTOSCAN_ALARM = "it-history-autoscan";
+  const HISTORY_AUTOSCAN_STATE_KEY = "ytHistoryAutoScanState";
+  const HISTORY_SCAN_CACHE_KEY = "historyScanCache";
+  const HISTORY_SCAN_CACHE_REVISION = 3;
   const FLUSH_COOLDOWN_MS = 2_000;
   const HISTORY_MAX_PAGES = 12;
   const HISTORY_MAX_VIDEOS = 400;
@@ -277,16 +282,140 @@ try {
     }
   }
 
+  async function updateActionBadge(count) {
+    try {
+      const action = api.action || api.browserAction;
+      if (!action) return;
+      const n = Math.max(0, Math.floor(Number(count) || 0));
+      const text = n > 0 ? (n > 99 ? "99+" : String(n)) : "";
+      if (action.setBadgeText) {
+        const res = action.setBadgeText({ text });
+        if (res && typeof res.then === "function") await res.catch(() => {});
+      }
+      if (n > 0 && action.setBadgeBackgroundColor) {
+        const res = action.setBadgeBackgroundColor({ color: "#2563eb" });
+        if (res && typeof res.then === "function") await res.catch(() => {});
+      }
+      if (action.setTitle) {
+        const title =
+          n > 0
+            ? "Lucid Immersion Tracker (" + n + " new in watch history)"
+            : "Lucid Immersion Tracker";
+        const res = action.setTitle({ title });
+        if (res && typeof res.then === "function") await res.catch(() => {});
+      }
+    } catch (e) {
+      console.warn("[immersion-tracker] badge update failed", e);
+    }
+  }
+
+  function getAlarmSafe(name) {
+    if (!api.alarms || typeof api.alarms.get !== "function") {
+      return Promise.resolve(null);
+    }
+    try {
+      const res = api.alarms.get(name);
+      if (res && typeof res.then === "function") return res.catch(() => null);
+      return new Promise((resolve) => {
+        try {
+          api.alarms.get(name, (alarm) => resolve(alarm || null));
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    } catch (_) {
+      return Promise.resolve(null);
+    }
+  }
+
+  async function ensureRetryAlarm(forceRecreate = false) {
+    if (!api.alarms || typeof api.alarms.create !== "function") return;
+    const targetPeriod = 1;
+    try {
+      if (!forceRecreate) {
+        const existing = await getAlarmSafe(RETRY_ALARM);
+        if (existing && Number(existing.periodInMinutes) === targetPeriod) {
+          return;
+        }
+      }
+      api.alarms.create(RETRY_ALARM, { periodInMinutes: targetPeriod });
+    } catch (e) {
+      console.warn("[immersion-tracker] failed to create retry alarm", e);
+    }
+  }
+
+  async function syncHistoryAutoScanAlarm(cfgOverride = null, forceRecreate = false) {
+    const cfg =
+      cfgOverride ||
+      (await storageGet({
+        historyAutoScanEnabled: false,
+        historyAutoScanHours: 6,
+      }));
+    const enabled = cfg.historyAutoScanEnabled === true;
+    const hours = Math.max(1, Math.min(72, Number(cfg.historyAutoScanHours) || 6));
+    const targetPeriod = Math.round(hours * 60);
+    if (!api.alarms || typeof api.alarms.create !== "function") {
+      return { ok: true, enabled, hours, alarmsSupported: false };
+    }
+    try {
+      if (enabled) {
+        let shouldCreate = !!forceRecreate;
+        if (!shouldCreate) {
+          const existing = await getAlarmSafe(HISTORY_AUTOSCAN_ALARM);
+          shouldCreate =
+            !existing || Number(existing.periodInMinutes) !== targetPeriod;
+        }
+        if (shouldCreate) {
+          api.alarms.create(HISTORY_AUTOSCAN_ALARM, {
+            periodInMinutes: targetPeriod,
+          });
+        }
+      } else {
+        if (typeof api.alarms.clear === "function") {
+          const cleared = api.alarms.clear(HISTORY_AUTOSCAN_ALARM);
+          if (cleared && typeof cleared.then === "function") {
+            await cleared.catch(() => {});
+          }
+        }
+        await updateActionBadge(0);
+      }
+    } catch (e) {
+      console.warn("[immersion-tracker] failed to sync history autoscan alarm", e);
+    }
+    return { ok: true, enabled, hours, alarmsSupported: true };
+  }
+
+  async function restoreAutoScanBadge() {
+    try {
+      const stored = await storageGet({
+        historyAutoScanEnabled: false,
+        [HISTORY_AUTOSCAN_STATE_KEY]: null,
+      });
+      const state = stored[HISTORY_AUTOSCAN_STATE_KEY];
+      if (stored.historyAutoScanEnabled === true && state && Number(state.readyCount) > 0) {
+        await updateActionBadge(Number(state.readyCount));
+      } else {
+        await updateActionBadge(0);
+      }
+    } catch (_) {}
+  }
+
   applyBrandIcons();
   if (api.runtime.onInstalled) {
     api.runtime.onInstalled.addListener(() => {
       applyBrandIcons();
+      ensureRetryAlarm().catch(() => {});
+      syncHistoryAutoScanAlarm(null, false).catch(() => {});
+      restoreAutoScanBadge().catch(() => {});
       scheduleFlush(500);
     });
   }
   if (api.runtime.onStartup) {
     api.runtime.onStartup.addListener(() => {
       applyBrandIcons();
+      ensureRetryAlarm().catch(() => {});
+      syncHistoryAutoScanAlarm(null, false).catch(() => {});
+      restoreAutoScanBadge().catch(() => {});
       scheduleFlush(1000);
     });
   }
@@ -508,6 +637,18 @@ try {
       }
     }
 
+    const wasLoggedBefore =
+      (prev && isTerminalOk(prev.status)) || (await isVideoEverLogged(videoId));
+    const allowRewatch =
+      payload.allow_rewatch === true ||
+      (force && wasLoggedBefore && payload.allow_rewatch !== false);
+    const normalizedPayload = Object.assign({}, payload, {
+      finished_at: finishedAt || (prev && prev.finishedAt) || nowIso(),
+    });
+    if (allowRewatch) {
+      normalizedPayload.allow_rewatch = true;
+    }
+
     const entry = {
       key: key,
       videoId,
@@ -536,9 +677,7 @@ try {
       attempts: force ? 0 : (prev && prev.attempts) || 0,
       lastAttemptAt: null,
       lastError: "",
-      payload: Object.assign({}, payload, {
-        finished_at: finishedAt || (prev && prev.finishedAt) || nowIso(),
-      }),
+      payload: normalizedPayload,
     };
 
     if (idx >= 0) entries.splice(idx, 1);
@@ -2882,6 +3021,7 @@ try {
       Math.min(90, Number(opts && opts.lookbackDays) || 7)
     );
     const applyFilters = opts && opts.applyFilters !== false;
+    const includeLogged = !!(opts && opts.includeLogged);
 
     try {
       if (typeof ensureDeployedServer === "function") await ensureDeployedServer();
@@ -3182,10 +3322,16 @@ try {
     /** @type {any[]} */
     const toEnrich = [];
     for (const v of timed) {
-      if (loggedMap[v.videoId] || serverKnown[v.videoId] || pendingLocal.has(v.videoId)) {
+      const isAlreadyLogged = !!(
+        loggedMap[v.videoId] ||
+        serverKnown[v.videoId] ||
+        pendingLocal.has(v.videoId)
+      );
+      if (isAlreadyLogged && !includeLogged) {
         skipped.alreadyLogged++;
         continue;
       }
+      v.alreadyLogged = isAlreadyLogged;
       if (rejectedMap[v.videoId]) {
         skipped.rejected++;
         continue;
@@ -3336,6 +3482,8 @@ try {
         isShort: !!v.isShort,
         isLive: !!v.isLive,
         language: normalizeLangCode(v.language) || (hasJapaneseScript(v.title) ? "ja" : ""),
+        alreadyLogged: !!v.alreadyLogged,
+        allowRewatch: !!v.alreadyLogged,
         bucket,
         unfinishedReason,
         decision: "pending",
@@ -3443,6 +3591,13 @@ try {
       let channelId = item.channelId || "";
       let channelTitle = item.channelTitle || "";
 
+      const rawPartial =
+        item.partialMinutes != null && item.partialMinutes !== ""
+          ? Number(item.partialMinutes)
+          : null;
+      const hasPartial =
+        rawPartial != null && Number.isFinite(rawPartial) && rawPartial > 0;
+
       // Never invent 60s — fetch real length so Tadoku amount is correct
       if (!(duration > 0)) {
         const d = await resolveVideoDetails(videoId, apiKey, client);
@@ -3453,7 +3608,7 @@ try {
           if (d.channelTitle) channelTitle = d.channelTitle;
         }
       }
-      if (!(duration > 0)) {
+      if (!(duration > 0) && !hasPartial) {
         results.push({
           videoId,
           ok: false,
@@ -3465,24 +3620,53 @@ try {
 
       const finishedAt =
         (item.watchedAt && String(item.watchedAt)) || new Date().toISOString();
-      // Approve = user confirms a full immersion watch (progress bars are for UI bucketing only)
+      let watchedSeconds = duration;
+      let ratio = 1.0;
+      let partialMinutes = null;
+      if (hasPartial) {
+        if (duration > 0) {
+          const fullMin = duration / 60;
+          if (rawPartial < fullMin - 0.01) {
+            partialMinutes = Math.round(rawPartial * 1000) / 1000;
+            watchedSeconds = Math.min(duration, Math.round(partialMinutes * 60));
+            ratio = Math.max(0.001, Math.min(1.0, (partialMinutes * 60) / duration));
+          }
+        } else {
+          partialMinutes = Math.round(rawPartial * 1000) / 1000;
+          watchedSeconds = Math.round(partialMinutes * 60);
+          ratio = 1.0;
+        }
+      }
+      const allowRewatch = Boolean(
+        item.allowRewatch || item.alreadyLogged || (opts && opts.allowRewatch)
+      );
+      // Approve = user confirms full watch, or explicit partial_minutes override
       const payload = {
         video_id: videoId,
         title,
         channel_id: channelId,
         channel_title: channelTitle,
         duration_seconds: duration,
-        watched_seconds: duration,
-        ratio: 1.0,
+        watched_seconds: watchedSeconds,
+        ratio,
         url: item.url || "https://www.youtube.com/watch?v=" + videoId,
         finished_at: finishedAt,
         viewer_channel_id: viewerChannelId,
         viewer_handle: viewerHandle,
         import_source: "history",
       };
+      if (partialMinutes != null) {
+        payload.partial_minutes = partialMinutes;
+      }
+      if (allowRewatch) {
+        payload.allow_rewatch = true;
+      }
 
       try {
-        const out = await enqueueComplete(payload, cfg);
+        const enqueueCfg = allowRewatch
+          ? Object.assign({}, cfg, { forceRedeliver: true })
+          : cfg;
+        const out = await enqueueComplete(payload, enqueueCfg);
         const accepted =
           !!(out.body && out.body.accepted) ||
           (out.entry && out.entry.status === "accepted");
@@ -3520,6 +3704,124 @@ try {
       duplicates: dupes,
       failed,
       results,
+    };
+  }
+
+  async function runScheduledHistoryScan(opts) {
+    const manual = !!(opts && opts.manual);
+    const cfg = await storageGet({
+      enabled: true,
+      historyAutoScanEnabled: false,
+      historyAutoScanHours: 6,
+      historyLookbackDays: 7,
+      historyApplyFilters: true,
+    });
+    if (cfg.enabled === false) {
+      return { ok: false, skipped: "extension_disabled" };
+    }
+    if (!manual && cfg.historyAutoScanEnabled !== true) {
+      return { ok: false, skipped: "autoscan_disabled" };
+    }
+
+    const lookbackDays = Math.max(
+      1,
+      Math.min(90, Number(cfg.historyLookbackDays) || 7)
+    );
+    const applyFilters = cfg.historyApplyFilters !== false;
+
+    const res = await scanWatchHistory({ lookbackDays, applyFilters });
+    const lastScanAt = nowIso();
+    const readyCount =
+      res && res.ok && Array.isArray(res.candidates) ? res.candidates.length : 0;
+    const unfinishedCount =
+      res && res.ok && Array.isArray(res.unfinished) ? res.unfinished.length : 0;
+
+    const state = {
+      lastScanAt,
+      ok: !!(res && res.ok),
+      readyCount,
+      unfinishedCount,
+      error: res && !res.ok ? String(res.error || "scan_failed") : "",
+    };
+    await storageSet({ [HISTORY_AUTOSCAN_STATE_KEY]: state });
+
+    if (res && res.ok) {
+      // Preserve any existing user decisions / partialMinutes from previous cache
+      const prevDecisions = new Map();
+      try {
+        const stored = await storageGet({ [HISTORY_SCAN_CACHE_KEY]: null });
+        const prevCache = stored[HISTORY_SCAN_CACHE_KEY];
+        if (prevCache && prevCache.revision === HISTORY_SCAN_CACHE_REVISION) {
+          const prevAll = []
+            .concat(Array.isArray(prevCache.candidates) ? prevCache.candidates : [])
+            .concat(Array.isArray(prevCache.unfinished) ? prevCache.unfinished : []);
+          for (const item of prevAll) {
+            if (item && item.videoId) {
+              prevDecisions.set(item.videoId, {
+                decision: item.decision || "pending",
+                partialMinutes:
+                  item.partialMinutes != null ? item.partialMinutes : null,
+              });
+            }
+          }
+        }
+      } catch (_) {}
+
+      const mergePrev = (arr) =>
+        (arr || []).map((row) => {
+          const prev = prevDecisions.get(row.videoId);
+          if (!prev) return row;
+          return Object.assign({}, row, {
+            decision: prev.decision,
+            partialMinutes: prev.partialMinutes,
+          });
+        });
+
+      const mergedCandidates = mergePrev(res.candidates);
+      const mergedUnfinished = mergePrev(res.unfinished);
+      const viewerLabel =
+        (res.viewer && (res.viewer.viewerHandle || res.viewer.viewerChannelId)) ||
+        "signed-in account";
+      const metaText =
+        "Auto-scan (" +
+        viewerLabel +
+        ") · lookback " +
+        lookbackDays +
+        "d · ready " +
+        mergedCandidates.length +
+        " · unfinished " +
+        mergedUnfinished.length;
+
+      try {
+        await storageSet({
+          [HISTORY_SCAN_CACHE_KEY]: {
+            at: Date.now(),
+            revision: HISTORY_SCAN_CACHE_REVISION,
+            lookbackDays,
+            applyFilters,
+            activeTab: mergedCandidates.length
+              ? "ready"
+              : mergedUnfinished.length
+                ? "unfinished"
+                : "ready",
+            viewer: res.viewer || { viewerChannelId: "", viewerHandle: "" },
+            settings: res.settings || {},
+            metaText,
+            candidates: mergedCandidates,
+            unfinished: mergedUnfinished,
+          },
+        });
+      } catch (_) {}
+
+      await updateActionBadge(readyCount);
+    }
+
+    return {
+      ok: !!(res && res.ok),
+      readyCount,
+      unfinishedCount,
+      lastScanAt,
+      error: state.error,
     };
   }
 
@@ -3596,6 +3898,40 @@ try {
 
         case "HISTORY_BATCH_LOG":
           return batchLogHistory(msg.items || [], msg.opts || {});
+
+        case "HISTORY_AUTOSCAN_SYNC":
+          return syncHistoryAutoScanAlarm(msg.cfg || null, true);
+
+        case "HISTORY_AUTOSCAN_RUN":
+          return runScheduledHistoryScan({ manual: true });
+
+        case "HISTORY_AUTOSCAN_STATUS": {
+          const stored = await storageGet({
+            historyAutoScanEnabled: false,
+            historyAutoScanHours: 6,
+            [HISTORY_AUTOSCAN_STATE_KEY]: null,
+          });
+          return {
+            ok: true,
+            enabled: stored.historyAutoScanEnabled === true,
+            hours: Math.max(1, Math.min(72, Number(stored.historyAutoScanHours) || 6)),
+            state: stored[HISTORY_AUTOSCAN_STATE_KEY] || null,
+          };
+        }
+
+        case "HISTORY_BADGE_UPDATE": {
+          const count = Math.max(0, Math.floor(Number(msg.count) || 0));
+          await updateActionBadge(count);
+          try {
+            const stored = await storageGet({ [HISTORY_AUTOSCAN_STATE_KEY]: null });
+            const prev = stored[HISTORY_AUTOSCAN_STATE_KEY];
+            if (prev && typeof prev === "object") {
+              prev.readyCount = count;
+              await storageSet({ [HISTORY_AUTOSCAN_STATE_KEY]: prev });
+            }
+          } catch (_) {}
+          return { ok: true, count };
+        }
 
         case "DETECT_VIEWER":
         case "LIST_YOUTUBE_ACCOUNTS":
@@ -3677,13 +4013,54 @@ try {
     return true;
   });
 
-  // Periodic retry of pending/error
-  setInterval(() => {
-    scheduleFlush(0);
-  }, RETRY_MS);
+  // Periodic retry of pending/error & scheduled mobile/TV watch-history catch-up via MV3 alarms
+  if (
+    api.alarms &&
+    typeof api.alarms.create === "function" &&
+    api.alarms.onAlarm &&
+    typeof api.alarms.onAlarm.addListener === "function"
+  ) {
+    api.alarms.onAlarm.addListener((alarm) => {
+      if (!alarm || !alarm.name) return;
+      if (alarm.name === RETRY_ALARM) {
+        flushPending().catch((e) =>
+          console.warn("[immersion-tracker] alarm flush failed", e)
+        );
+      } else if (alarm.name === HISTORY_AUTOSCAN_ALARM) {
+        runScheduledHistoryScan({ manual: false }).catch((e) =>
+          console.warn("[immersion-tracker] alarm history autoscan failed", e)
+        );
+      }
+    });
+    ensureRetryAlarm().catch(() => {});
+    syncHistoryAutoScanAlarm(null, false).catch(() => {});
+  } else {
+    // Fallback when alarms API is unavailable
+    setInterval(() => {
+      scheduleFlush(0);
+    }, RETRY_MS);
+  }
+
+  if (
+    api.storage &&
+    api.storage.onChanged &&
+    typeof api.storage.onChanged.addListener === "function"
+  ) {
+    api.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName && areaName !== "local") return;
+      if (
+        changes &&
+        (changes.historyAutoScanEnabled || changes.historyAutoScanHours)
+      ) {
+        syncHistoryAutoScanAlarm().catch(() => {});
+      }
+    });
+  }
+
+  restoreAutoScanBadge().catch(() => {});
 
   // Kick once after load
   scheduleFlush(1500);
 
-  console.info("[immersion-tracker] background ready (local queue)");
+  console.info("[immersion-tracker] background ready (local queue + alarms)");
 })();

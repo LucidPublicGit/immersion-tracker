@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -16,7 +17,7 @@ class YouTubeWatchEvent(BaseModel):
     title: str = Field(..., min_length=1)
     channel_id: str = ""
     channel_title: str = ""
-    duration_seconds: float = Field(..., gt=0)
+    duration_seconds: float = Field(..., ge=0)
     watched_seconds: float = Field(..., ge=0)
     ratio: Optional[float] = None
     url: Optional[str] = None
@@ -26,6 +27,10 @@ class YouTubeWatchEvent(BaseModel):
     viewer_handle: str = ""
     # "history" = user-approved log from YouTube watch history (catch-up / any device)
     import_source: Optional[str] = None
+    # Explicit user-edited partial duration (minutes) for history imports (e.g. partial VOD/stream)
+    partial_minutes: Optional[float] = None
+    # Explicit rewatch opt-in (e.g. Force-Queue on a new UTC day); auto-tracking stays once-ever
+    allow_rewatch: bool = False
 
     @field_validator("video_id")
     @classmethod
@@ -43,6 +48,8 @@ class YouTubeWatchEvent(BaseModel):
     def computed_ratio(self) -> float:
         if self.ratio is not None:
             return max(0.0, min(1.0, self.ratio))
+        if self.duration_seconds <= 0:
+            return 0.0
         return max(0.0, min(1.0, self.watched_seconds / self.duration_seconds))
 
     def is_history_import(self) -> bool:
@@ -158,11 +165,65 @@ def find_existing_youtube_log(db: Session, video_id: str) -> Optional[LogEntry]:
     return legacy
 
 
+def _utc_day_str(dt: Optional[datetime]) -> str:
+    if dt is None:
+        return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if dt.tzinfo is None:
+        return dt.strftime("%Y-%m-%d")
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%d")
+
+
+def find_existing_youtube_log_for_day(
+    db: Session, video_id: str, day_str: str
+) -> Optional[LogEntry]:
+    """Check whether video_id already has a YouTube log on the given UTC calendar day."""
+    vid = (video_id or "").strip()
+    if not vid or not day_str:
+        return None
+    day_ref = f"{vid}:{day_str}"
+    same_day = (
+        db.query(LogEntry)
+        .filter(LogEntry.source == "youtube", LogEntry.source_ref == day_ref)
+        .one_or_none()
+    )
+    if same_day:
+        return same_day
+    # Also prevent same-day spam when the original log used source_ref = video_id
+    exact = (
+        db.query(LogEntry)
+        .filter(LogEntry.source == "youtube", LogEntry.source_ref == vid)
+        .one_or_none()
+    )
+    if exact and exact.timestamp is not None:
+        ts = exact.timestamp
+        exact_day = (
+            ts.astimezone(timezone.utc).strftime("%Y-%m-%d")
+            if ts.tzinfo is not None
+            else ts.strftime("%Y-%m-%d")
+        )
+        if exact_day == day_str:
+            return exact
+    return None
+
+
 def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngestResult:
     cfg = get_settings().yaml_config.youtube
+    is_partial_history = (
+        event.is_history_import()
+        and event.partial_minutes is not None
+        and math.isfinite(event.partial_minutes)
+        and event.partial_minutes > 0
+    )
+
+    if not is_partial_history and event.duration_seconds <= 0:
+        return YouTubeIngestResult(
+            accepted=False,
+            reason="invalid_duration",
+        )
+
     ratio = event.computed_ratio()
 
-    if ratio < cfg.completion_threshold:
+    if not is_partial_history and ratio < cfg.completion_threshold:
         return YouTubeIngestResult(
             accepted=False,
             reason=f"below_threshold:{ratio:.3f}<{cfg.completion_threshold}",
@@ -175,8 +236,9 @@ def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngest
         float(event.duration_seconds or 0) * ratio,
     )
     # Log-from-history: user explicitly approved each video after a history scan.
-    # Keep completion_threshold + channel/viewer filters; skip min-watch floor
-    # so shorter full watches can still be logged after review.
+    # Keep completion_threshold (unless user provided explicit partial_minutes)
+    # + channel/viewer filters; skip min-watch floor so shorter watches can still
+    # be logged after review.
     if (
         min_watched > 0
         and effective_watched < min_watched
@@ -195,18 +257,39 @@ def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngest
     if not ok_v:
         return YouTubeIngestResult(accepted=False, reason=why_v)
 
-    # Same video_id only once (ever) — not once per calendar day
-    existing = find_existing_youtube_log(db, event.video_id)
-    if existing:
-        return YouTubeIngestResult(
-            accepted=False,
-            reason="duplicate",
-            log_id=existing.id,
-            log=_log_dict(existing),
-        )
+    if event.allow_rewatch:
+        day_str = _utc_day_str(event.finished_at)
+        existing = find_existing_youtube_log_for_day(db, event.video_id, day_str)
+        if existing:
+            return YouTubeIngestResult(
+                accepted=False,
+                reason="duplicate",
+                log_id=existing.id,
+                log=_log_dict(existing),
+            )
+        source_ref = f"{event.video_id}:{day_str}"
+    else:
+        # Same video_id only once (ever) — not once per calendar day
+        existing = find_existing_youtube_log(db, event.video_id)
+        if existing:
+            return YouTubeIngestResult(
+                accepted=False,
+                reason="duplicate",
+                log_id=existing.id,
+                log=_log_dict(existing),
+            )
+        source_ref = event.video_id
 
-    # Original media duration in minutes (Tadoku-friendly for speed-watching)
-    amount_minutes = round(event.duration_seconds / 60.0, 3)
+    if is_partial_history:
+        req_minutes = round(float(event.partial_minutes), 3)
+        if event.duration_seconds > 0:
+            amount_minutes = min(req_minutes, round(event.duration_seconds / 60.0, 3))
+        else:
+            amount_minutes = req_minutes
+    else:
+        # Original media duration in minutes (Tadoku-friendly for speed-watching)
+        amount_minutes = round(event.duration_seconds / 60.0, 3)
+
     series_key = (
         f"yt:{event.channel_id}" if event.channel_id else f"yt:video:{event.video_id}"
     )
@@ -214,13 +297,16 @@ def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngest
     if event.channel_title:
         title = f"{event.title} — {event.channel_title}"
 
-    source_ref = event.video_id
     notes = (
         f"ratio={ratio:.3f}; duration_s={event.duration_seconds}; "
         f"watched_s={effective_watched:.1f}; video_id={event.video_id}"
     )
     if event.is_history_import():
         notes += "; import=history"
+    if is_partial_history:
+        notes += f"; partial_min={amount_minutes}"
+    if event.allow_rewatch:
+        notes += "; rewatch=1"
     if event.url:
         notes += f"; url={event.url}"
     if event.viewer_channel_id or event.viewer_handle:

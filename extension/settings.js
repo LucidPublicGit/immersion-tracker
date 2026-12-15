@@ -195,9 +195,199 @@ async function useDetectedInAllowlist() {
   }
 }
 
+function formatAutoScanMeta(state, enabled, hours) {
+  if (!state || typeof state !== "object" || !state.lastScanAt) {
+    return enabled
+      ? "Scheduled every " + hours + "h — no background scan yet."
+      : "Disabled. Enable to check YouTube watch history automatically for phone/TV watches.";
+  }
+  const when = typeof formatWhen === "function" ? formatWhen(state.lastScanAt) : state.lastScanAt;
+  if (!state.ok) {
+    return "Last scan " + when + " — error: " + (state.error || "scan_failed");
+  }
+  const ready = Number(state.readyCount) || 0;
+  const unf = Number(state.unfinishedCount) || 0;
+  return (
+    "Last scan " +
+    when +
+    " · " +
+    ready +
+    " ready" +
+    (unf ? " · " + unf + " unfinished" : "")
+  );
+}
+
+function renderAutoScanSection() {
+  if (document.getElementById("secHistoryAutoScan")) return;
+  const anchor = document.getElementById("secConnection");
+  const container = (anchor && anchor.parentElement) || document.querySelector("main.page");
+  if (!container) return;
+
+  const details = document.createElement("details");
+  details.className = "settings-block";
+  details.id = "secHistoryAutoScan";
+  details.open = true;
+
+  const summary = document.createElement("summary");
+  const sumLeft = document.createElement("span");
+  sumLeft.className = "sum-left";
+  sumLeft.appendChild(document.createTextNode("Mobile / TV history catch-up "));
+  const sumHint = document.createElement("span");
+  sumHint.className = "sum-hint";
+  sumHint.textContent = "scheduled scan + badge";
+  sumLeft.appendChild(sumHint);
+  summary.appendChild(sumLeft);
+  details.appendChild(summary);
+
+  const body = document.createElement("div");
+  body.className = "panel-b";
+
+  const toggleLabel = document.createElement("label");
+  toggleLabel.className = "row-check";
+  const toggleInput = document.createElement("input");
+  toggleInput.type = "checkbox";
+  toggleInput.id = "historyAutoScanEnabled";
+  toggleLabel.appendChild(toggleInput);
+  toggleLabel.appendChild(
+    document.createTextNode(" Periodic watch history catch-up scan (shows badge count)")
+  );
+  body.appendChild(toggleLabel);
+
+  const hint1 = document.createElement("p");
+  hint1.className = "hint";
+  hint1.textContent =
+    "Uses browser alarms to periodically scan YouTube watch history in the background, excludes already-logged videos via the server, and displays the count of new ready videos on the extension icon for 1-click approval in Activity → From history.";
+  body.appendChild(hint1);
+
+  const hoursLabel = document.createElement("label");
+  hoursLabel.className = "field";
+  hoursLabel.setAttribute("for", "historyAutoScanHours");
+  hoursLabel.appendChild(document.createTextNode("Scan interval (hours)"));
+  const hoursInput = document.createElement("input");
+  hoursInput.id = "historyAutoScanHours";
+  hoursInput.type = "number";
+  hoursInput.min = "1";
+  hoursInput.max = "72";
+  hoursInput.step = "1";
+  hoursInput.value = "6";
+  hoursLabel.appendChild(hoursInput);
+  body.appendChild(hoursLabel);
+
+  const meta = document.createElement("p");
+  meta.className = "hint";
+  meta.id = "historyAutoScanMeta";
+  meta.textContent = "Disabled.";
+  body.appendChild(meta);
+
+  const buttons = document.createElement("div");
+  buttons.className = "buttons tight";
+  const runBtn = document.createElement("button");
+  runBtn.type = "button";
+  runBtn.id = "runHistoryAutoScanNow";
+  runBtn.className = "secondary mini";
+  runBtn.textContent = "Scan history now";
+  buttons.appendChild(runBtn);
+  body.appendChild(buttons);
+
+  details.appendChild(body);
+  if (anchor) container.insertBefore(details, anchor);
+  else container.appendChild(details);
+
+  const saveAutoScan = async () => {
+    const enabled = !!toggleInput.checked;
+    const rawHours = parseInt(hoursInput.value, 10);
+    const hours = Number.isFinite(rawHours) ? Math.max(1, Math.min(72, rawHours)) : 6;
+    hoursInput.value = String(hours);
+    try {
+      await storageSet({
+        historyAutoScanEnabled: enabled,
+        historyAutoScanHours: hours,
+      });
+      await runtimeSend({
+        type: "HISTORY_AUTOSCAN_SYNC",
+        cfg: { historyAutoScanEnabled: enabled, historyAutoScanHours: hours },
+      });
+      const st = await storageGet({ ytHistoryAutoScanState: null });
+      meta.textContent = formatAutoScanMeta(st.ytHistoryAutoScanState, enabled, hours);
+      setStatus(
+        enabled
+          ? "Watch history catch-up scan scheduled every " + hours + "h."
+          : "Periodic watch history catch-up scan disabled.",
+        "ok"
+      );
+    } catch (e) {
+      setStatus("Could not update catch-up scan settings: " + e, "err");
+    }
+  };
+
+  toggleInput.addEventListener("change", saveAutoScan);
+  hoursInput.addEventListener("change", saveAutoScan);
+
+  runBtn.addEventListener("click", async () => {
+    runBtn.disabled = true;
+    setStatus("Running background watch history catch-up scan…");
+    try {
+      const res = await runtimeSend({ type: "HISTORY_AUTOSCAN_RUN" });
+      const st = await storageGet({
+        historyAutoScanEnabled: false,
+        historyAutoScanHours: 6,
+        ytHistoryAutoScanState: null,
+      });
+      const hours = Math.max(1, Math.min(72, Number(st.historyAutoScanHours) || 6));
+      meta.textContent = formatAutoScanMeta(
+        st.ytHistoryAutoScanState,
+        st.historyAutoScanEnabled === true,
+        hours
+      );
+      if (res && res.ok) {
+        setStatus(
+          "Catch-up scan complete: " +
+            (res.readyCount || 0) +
+            " ready · " +
+            (res.unfinishedCount || 0) +
+            " unfinished.",
+          "ok"
+        );
+      } else {
+        setStatus(
+          "Catch-up scan failed: " + ((res && (res.error || res.skipped)) || "unknown"),
+          "err"
+        );
+      }
+    } catch (e) {
+      setStatus("Catch-up scan error: " + e, "err");
+    } finally {
+      runBtn.disabled = false;
+    }
+  });
+}
+
+async function loadAutoScanSettings() {
+  renderAutoScanSection();
+  const toggleInput = document.getElementById("historyAutoScanEnabled");
+  const hoursInput = document.getElementById("historyAutoScanHours");
+  const meta = document.getElementById("historyAutoScanMeta");
+  if (!toggleInput || !hoursInput) return;
+  try {
+    const stored = await storageGet({
+      historyAutoScanEnabled: false,
+      historyAutoScanHours: 6,
+      ytHistoryAutoScanState: null,
+    });
+    const enabled = stored.historyAutoScanEnabled === true;
+    const hours = Math.max(1, Math.min(72, Number(stored.historyAutoScanHours) || 6));
+    toggleInput.checked = enabled;
+    hoursInput.value = String(hours);
+    if (meta) {
+      meta.textContent = formatAutoScanMeta(stored.ytHistoryAutoScanState, enabled, hours);
+    }
+  } catch (_) {}
+}
+
 async function load() {
   const merged = await loadSettingsIntoCache();
   applyConfigToForm(merged);
+  await loadAutoScanSettings();
   updateDashboardLinks();
   const base = baseUrlFromForm();
   setServerChip("warn", "…");

@@ -168,13 +168,13 @@ function updateTabChrome() {
         thrPct +
         "% and ≥ " +
         Math.round(minW / 60) +
-        " min watched (history bar or live tracking). Appearing in history alone is not enough. Approve still logs a full watch.";
+        " min watched (history bar or live tracking). Edit 'Log min' on any row to import partial minutes.";
     } else {
       hint.hidden = false;
       hint.textContent =
         "Partial progress, no progress data, shorter than " +
         Math.round(minW / 60) +
-        " min, or duration unknown. Finished watches often lack a history % — Approve here if you completed them.";
+        " min, or duration unknown. Edit 'Log min' to log partial VODs/livestreams, or leave blank to log full duration.";
     }
   }
 
@@ -369,6 +369,7 @@ function renderList() {
     }
     bits.push(fmtWhen(c.watchedAt, c.sectionLabel, c.dateUnknown));
     if (c.language) bits.push(c.language);
+    if (c.alreadyLogged) bits.push("logged before · rewatch");
     if (c.unfinishedReason === "below_min_watched") {
       bits.push("< " + Math.round((lastSettings.minWatchedSeconds || 300) / 60) + " min");
     } else if (c.unfinishedReason === "duration_unknown") {
@@ -396,6 +397,99 @@ function renderList() {
       bar.appendChild(fill);
       main.appendChild(bar);
     }
+
+    // Inline partial-minutes override for partial VODs / livestreams
+    const fullMin =
+      c.durationSeconds > 0
+        ? Math.round((Number(c.durationSeconds) / 60) * 10) / 10
+        : 0;
+    const minRow = document.createElement("div");
+    minRow.className = "import-partial-row";
+    minRow.style.display = "flex";
+    minRow.style.alignItems = "center";
+    minRow.style.gap = "0.35rem";
+    minRow.style.marginTop = "0.3rem";
+    minRow.style.fontSize = "11px";
+
+    const minLabel = document.createElement("label");
+    minLabel.textContent = "Log min:";
+    minLabel.style.opacity = "0.8";
+
+    const minInput = document.createElement("input");
+    minInput.type = "number";
+    minInput.className = "import-partial-input";
+    minInput.min = "0.5";
+    minInput.step = "0.5";
+    if (fullMin > 0) minInput.max = String(fullMin);
+    minInput.placeholder = fullMin > 0 ? String(fullMin) : "min";
+    minInput.title =
+      fullMin > 0
+        ? "Leave blank for full duration (" + fullMin + " min), or enter partial minutes"
+        : "Enter watched minutes to log a partial VOD / livestream";
+    minInput.style.width = "4.6rem";
+    minInput.style.padding = "2px 4px";
+    minInput.style.fontSize = "11px";
+    if (c.partialMinutes != null && Number(c.partialMinutes) > 0) {
+      minInput.value = String(c.partialMinutes);
+    }
+
+    const minUnit = document.createElement("span");
+    minUnit.style.opacity = "0.75";
+    const updateMinNote = () => {
+      if (c.partialMinutes != null && Number(c.partialMinutes) > 0) {
+        minUnit.textContent =
+          fullMin > 0
+            ? "/ " + fullMin + " min (partial)"
+            : "min (partial)";
+      } else {
+        minUnit.textContent = fullMin > 0 ? "min (full)" : "min";
+      }
+    };
+    updateMinNote();
+
+    minInput.addEventListener("input", () => {
+      const raw = minInput.value.trim();
+      if (!raw) {
+        c.partialMinutes = null;
+      } else {
+        const parsed = parseFloat(raw);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          if (fullMin > 0 && parsed >= fullMin - 0.05) {
+            c.partialMinutes = null;
+          } else {
+            c.partialMinutes = Math.round(parsed * 100) / 100;
+          }
+        } else {
+          c.partialMinutes = null;
+        }
+      }
+      updateMinNote();
+      schedulePersistScan();
+    });
+
+    minRow.appendChild(minLabel);
+    minRow.appendChild(minInput);
+    minRow.appendChild(minUnit);
+
+    const estMin =
+      c.watchedSeconds >= 60 && c.durationSeconds > 0
+        ? Math.round((Number(c.watchedSeconds) / 60) * 10) / 10
+        : 0;
+    if (estMin > 0 && fullMin > 0 && estMin < fullMin - 0.5) {
+      const useEstBtn = document.createElement("button");
+      useEstBtn.type = "button";
+      useEstBtn.className = "mini secondary";
+      useEstBtn.textContent = "Use ~" + estMin + "m";
+      useEstBtn.title = "Fill estimated watched minutes from history bar";
+      useEstBtn.addEventListener("click", () => {
+        c.partialMinutes = estMin;
+        minInput.value = String(estMin);
+        updateMinNote();
+        schedulePersistScan();
+      });
+      minRow.appendChild(useEstBtn);
+    }
+    main.appendChild(minRow);
 
     const actions = document.createElement("div");
     actions.className = "import-decision";
@@ -451,6 +545,34 @@ function readLookbackDays() {
 
 function readApplyFilters() {
   return !!(document.getElementById("applyFilters") || {}).checked;
+}
+
+function readIncludeLogged() {
+  return !!(document.getElementById("includeLoggedRewatch") || {}).checked;
+}
+
+function ensureRewatchScanToggle() {
+  if (isCompactImport()) return;
+  if (document.getElementById("includeLoggedRewatch")) return;
+  const applyEl = document.getElementById("applyFilters");
+  if (!applyEl || !applyEl.parentElement || !applyEl.parentElement.parentElement) return;
+  const label = document.createElement("label");
+  label.className = "row-check import-filters";
+  label.title = "Include already-logged videos so you can explicitly log a rewatch on a new day";
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.id = "includeLoggedRewatch";
+  label.appendChild(cb);
+  label.appendChild(document.createTextNode(" Include already-logged (rewatch)"));
+  applyEl.parentElement.parentElement.appendChild(label);
+}
+
+function syncImportBadgeCount() {
+  if (typeof runtimeSend !== "function") return;
+  runtimeSend({
+    type: "HISTORY_BADGE_UPDATE",
+    count: readyCandidates.length,
+  }).catch(() => {});
 }
 
 async function persistImportSettings() {
@@ -629,6 +751,7 @@ async function scan() {
 
   const lookbackDays = readLookbackDays();
   const applyFilters = readApplyFilters();
+  const includeLogged = readIncludeLogged();
   if (typeof grantConfiguredServer === "function") {
     const granted = await grantConfiguredServer();
     if (!granted) {
@@ -643,7 +766,7 @@ async function scan() {
     await persistImportSettings();
     const res = await runtimeSend({
       type: "HISTORY_SCAN",
-      opts: { lookbackDays, applyFilters },
+      opts: { lookbackDays, applyFilters, includeLogged },
     });
 
     if (!res || !res.ok) {
@@ -661,6 +784,7 @@ async function scan() {
 
     applyScanResult(res, { fromCache: false });
     await persistScanCache();
+    syncImportBadgeCount();
   } catch (e) {
     setImportStatus(String(e), "err");
   } finally {
@@ -746,6 +870,7 @@ async function batchLog() {
     unfinishedCandidates = unfinishedCandidates.filter((c) => !doneIds.has(c.videoId));
     renderList();
     await persistScanCache();
+    syncImportBadgeCount();
 
     if (failed && res.results) {
       const firstFail = res.results.find((r) => !r.ok);
@@ -782,6 +907,7 @@ async function saveRejectsOnly() {
   setImportStatus("Saved " + rejected.length + " reject(s). Hidden on future scans.", "ok");
   renderList();
   await persistScanCache();
+  syncImportBadgeCount();
 }
 
 async function restoreScanCache() {
@@ -858,6 +984,8 @@ async function loadImportUi() {
 
 function wireImportUi() {
   if (!importUiPresent()) return;
+
+  ensureRewatchScanToggle();
 
   const scanBtn = document.getElementById("scanHistory");
   if (scanBtn) scanBtn.addEventListener("click", () => scan());
