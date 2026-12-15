@@ -4,17 +4,32 @@ import json
 import logging
 import os
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
 import httpx
+from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import TadokuConfig, get_settings
 from app.db.models import LogEntry
 from app.media.title_identity import export_title
 from app.tadoku.session import ensure_session, mark_session_invalid, resolve_cookie
 
 logger = logging.getLogger(__name__)
+
+# SheetSyncState keys for multi-contest selection + registration metadata cache.
+ACTIVE_CONTESTS_STATE_KEY = "tadoku:active_contests"
+REGISTRATIONS_CACHE_STATE_KEY = "tadoku:registrations_cache"
+
+_TWO_COLUMN_UNIT_ALIASES = frozenset(
+    {
+        "two column page",
+        "two column pages",
+        "2 column page",
+        "2 column pages",
+    }
+)
 
 # Tadoku activity IDs (from tadoku immersion-api domain/activities.go)
 ACTIVITY_IDS = {
@@ -94,6 +109,277 @@ def live_submit_blocked() -> bool:
     return flag in _TRUTHY
 
 
+def _is_two_column_pages(unit: Optional[str]) -> bool:
+    norm = (unit or "").lower().replace("_", " ").replace("-", " ").strip()
+    return norm in _TWO_COLUMN_UNIT_ALIASES
+
+
+def parse_contest_end(value: Any) -> Optional[datetime]:
+    """Parse a Tadoku contest end timestamp/date into timezone-aware UTC."""
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    raw = str(value).strip()
+    if not raw:
+        return None
+    # Bare YYYY-MM-DD date → treat as end of that UTC day.
+    if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
+        try:
+            dt = datetime.fromisoformat(raw + "T23:59:59+00:00")
+            return dt.astimezone(timezone.utc)
+        except ValueError:
+            return None
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def is_contest_ended(contest_end: Any, *, now: Optional[datetime] = None) -> bool:
+    end_dt = parse_contest_end(contest_end)
+    if end_dt is None:
+        return False
+    ref = now or datetime.now(timezone.utc)
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=timezone.utc)
+    else:
+        ref = ref.astimezone(timezone.utc)
+    return end_dt < ref
+
+
+def _dedupe_ids(ids: list[str] | tuple[str, ...] | None) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in ids or []:
+        s = str(raw or "").strip()
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
+def _read_state_json(db: Session, key: str) -> Any:
+    from app.sheets.state import get_state
+
+    raw = get_state(db, key)
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _open_optional_db() -> Optional[Session]:
+    """Open a short-lived DB session when the engine/tables exist, else None."""
+    try:
+        from sqlalchemy.orm import sessionmaker
+
+        from app.db.session import get_engine
+
+        engine = get_engine()
+        SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+        return SessionLocal()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def load_cached_registrations(db: Optional[Session] = None) -> list[dict[str, Any]]:
+    own_db = db is None
+    sess = db or _open_optional_db()
+    if sess is None:
+        return []
+    try:
+        data = _read_state_json(sess, REGISTRATIONS_CACHE_STATE_KEY)
+        if isinstance(data, dict) and isinstance(data.get("registrations"), list):
+            return [r for r in data["registrations"] if isinstance(r, dict)]
+        if isinstance(data, list):
+            return [r for r in data if isinstance(r, dict)]
+        return []
+    except Exception:  # noqa: BLE001
+        return []
+    finally:
+        if own_db:
+            sess.close()
+
+
+def save_cached_registrations(db: Session, registrations: list[dict[str, Any]]) -> None:
+    from app.sheets.state import set_state
+
+    payload = {
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "registrations": list(registrations),
+    }
+    set_state(db, REGISTRATIONS_CACHE_STATE_KEY, json.dumps(payload, ensure_ascii=False))
+
+
+def load_active_contests_state(
+    db: Optional[Session] = None,
+    *,
+    cfg: Optional[TadokuConfig] = None,
+    now: Optional[datetime] = None,
+) -> dict[str, Any]:
+    """
+    Resolve active Tadoku contest selection from SheetSyncState (DB), falling back
+    to settings.yaml ``tadoku.contest`` when unset in DB.
+
+    Annotates ``active_registration_ids`` (excluding known-ended contests),
+    ``ended_registration_ids``, and human-readable ``warnings``.
+    """
+    cfg = cfg or get_settings().yaml_config.tadoku
+    yaml_contest = cfg.contest
+    yaml_reg = (yaml_contest.registration_id if yaml_contest else "") or ""
+    yaml_cid = (yaml_contest.contest_id if yaml_contest else "") or ""
+    yaml_name = (yaml_contest.name if yaml_contest else "") or ""
+
+    saved: Optional[dict[str, Any]] = None
+    cached_regs: list[dict[str, Any]] = []
+    own_db = db is None
+    sess = db or _open_optional_db()
+    if sess is not None:
+        try:
+            raw_saved = _read_state_json(sess, ACTIVE_CONTESTS_STATE_KEY)
+            if isinstance(raw_saved, dict):
+                saved = raw_saved
+            cached_regs = load_cached_registrations(sess)
+        except Exception:  # noqa: BLE001
+            saved = None
+            cached_regs = []
+        finally:
+            if own_db:
+                sess.close()
+
+    # Build lookup of registration metadata (cached registrations + saved contests_meta)
+    meta_by_reg: dict[str, dict[str, Any]] = {}
+    for reg in cached_regs:
+        rid = str(reg.get("registration_id") or reg.get("id") or "").strip()
+        if rid:
+            meta_by_reg[rid] = dict(reg)
+
+    if saved is not None and "registration_ids" in saved:
+        source = "db"
+        reg_ids = _dedupe_ids(saved.get("registration_ids"))
+        race_contest_id = str(saved.get("race_contest_id") or "").strip()
+        race_contest_name = str(saved.get("race_contest_name") or "").strip()
+        saved_meta = saved.get("contests_meta")
+        if isinstance(saved_meta, dict):
+            for rid, info in saved_meta.items():
+                if isinstance(info, dict) and str(rid).strip():
+                    merged = dict(meta_by_reg.get(str(rid).strip(), {}))
+                    merged.update(info)
+                    meta_by_reg[str(rid).strip()] = merged
+    else:
+        source = "yaml"
+        reg_ids = [yaml_reg.strip()] if yaml_reg.strip() else []
+        race_contest_id = yaml_cid.strip()
+        race_contest_name = yaml_name.strip()
+
+    active_ids: list[str] = []
+    ended_ids: list[str] = []
+    warnings: list[str] = []
+    for rid in reg_ids:
+        info = meta_by_reg.get(rid) or {}
+        end_val = info.get("contest_end")
+        if is_contest_ended(end_val, now=now):
+            ended_ids.append(rid)
+            cname = str(info.get("contest_name") or rid).strip()
+            warnings.append(
+                f"Contest '{cname}' has ended ({end_val}) and will be excluded from submissions."
+            )
+        else:
+            active_ids.append(rid)
+
+    selected_meta = {
+        rid: meta_by_reg[rid]
+        for rid in reg_ids
+        if rid in meta_by_reg
+    }
+
+    return {
+        "source": source,
+        "registration_ids": reg_ids,
+        "active_registration_ids": active_ids,
+        "ended_registration_ids": ended_ids,
+        "race_contest_id": race_contest_id,
+        "race_contest_name": race_contest_name,
+        "contests_meta": selected_meta,
+        "warnings": warnings,
+    }
+
+
+def save_active_contests_state(
+    db: Session,
+    *,
+    registration_ids: Optional[list[str]] = None,
+    race_contest_id: Optional[str] = None,
+    race_contest_name: Optional[str] = None,
+    contests_meta: Optional[dict[str, dict[str, Any]]] = None,
+    cfg: Optional[TadokuConfig] = None,
+) -> dict[str, Any]:
+    """Persist active Tadoku contest selection into SheetSyncState."""
+    from app.sheets.state import set_state
+
+    current = load_active_contests_state(db, cfg=cfg)
+    cached_regs = load_cached_registrations(db)
+    cache_by_reg = {
+        str(r.get("registration_id") or r.get("id") or "").strip(): dict(r)
+        for r in cached_regs
+        if str(r.get("registration_id") or r.get("id") or "").strip()
+    }
+
+    next_reg_ids = (
+        _dedupe_ids(registration_ids)
+        if registration_ids is not None
+        else list(current["registration_ids"])
+    )
+    next_meta: dict[str, dict[str, Any]] = dict(current.get("contests_meta") or {})
+    for rid in next_reg_ids:
+        if rid in cache_by_reg:
+            merged = dict(next_meta.get(rid, {}))
+            merged.update(cache_by_reg[rid])
+            next_meta[rid] = merged
+    if isinstance(contests_meta, dict):
+        for rid, info in contests_meta.items():
+            key = str(rid).strip()
+            if key and isinstance(info, dict):
+                merged = dict(next_meta.get(key, {}))
+                merged.update(info)
+                next_meta[key] = merged
+
+    next_race_id = (
+        str(race_contest_id).strip()
+        if race_contest_id is not None
+        else current["race_contest_id"]
+    )
+    next_race_name = (
+        str(race_contest_name).strip()
+        if race_contest_name is not None
+        else current["race_contest_name"]
+    )
+    # If race_contest_id matches a known registration and name is blank, populate name
+    if next_race_id and not next_race_name:
+        for info in list(next_meta.values()) + list(cache_by_reg.values()):
+            if str(info.get("contest_id") or "").strip() == next_race_id:
+                cand = str(info.get("contest_name") or "").strip()
+                if cand:
+                    next_race_name = cand
+                    break
+
+    payload = {
+        "registration_ids": next_reg_ids,
+        "race_contest_id": next_race_id,
+        "race_contest_name": next_race_name,
+        "contests_meta": {rid: next_meta[rid] for rid in next_reg_ids if rid in next_meta},
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    set_state(db, ACTIVE_CONTESTS_STATE_KEY, json.dumps(payload, ensure_ascii=False))
+    return load_active_contests_state(db, cfg=cfg)
+
+
 class TadokuClient:
     """
     Submit logs to tadoku.app immersion API when session cookie is configured;
@@ -164,10 +450,16 @@ class TadokuClient:
             logger.warning("tadoku re-login after 401 failed: %s", type(exc).__name__)
             return ""
 
+    def _resolve_registration_state(self) -> dict[str, Any]:
+        return load_active_contests_state(cfg=self.cfg)
+
     def to_local_payload(self, entry: LogEntry) -> dict:
         display = export_title(entry)
         contest = self.cfg.contest
-        return {
+        cstate = self._resolve_registration_state()
+        active_regs = list(cstate.get("active_registration_ids") or [])
+        ended_regs = list(cstate.get("ended_registration_ids") or [])
+        payload: dict[str, Any] = {
             "activity": entry.activity,
             "language": entry.language or self.cfg.language_code or "jpn",
             "amount": entry.amount,
@@ -182,11 +474,23 @@ class TadokuClient:
             "source": entry.source,
             "local_id": entry.id,
             "contest": {
-                "name": contest.name if contest else None,
-                "contest_id": contest.contest_id if contest else None,
-                "registration_id": contest.registration_id if contest else None,
+                "name": cstate.get("race_contest_name") or (contest.name if contest else None),
+                "contest_id": cstate.get("race_contest_id") or (contest.contest_id if contest else None),
+                "registration_id": active_regs[0] if active_regs else (contest.registration_id if contest else None),
+                "registration_ids": active_regs,
+                "skipped_ended_registration_ids": ended_regs,
             },
         }
+        if _is_two_column_pages(entry.unit) and self._activity_id(entry) == 1 and entry.amount:
+            orig = float(entry.amount)
+            payload["two_column_conversion"] = {
+                "original_unit": entry.unit,
+                "original_amount": orig,
+                "converted_unit": "pages",
+                "converted_amount": round(orig * 1.6, 2),
+                "note": f"({orig:g} two-col pages)",
+            }
+        return payload
 
     def _activity_id(self, entry: LogEntry) -> int:
         key = (entry.activity or "listening").strip().lower()
@@ -271,7 +575,9 @@ class TadokuClient:
 
     def _resolve_unit_key(self, entry: LogEntry, activity_id: int) -> str:
         """Canonical amount keys are scoped to reading/writing, never UUIDs."""
-        unit = (entry.unit or "").lower().replace("_", " ").strip()
+        unit = (entry.unit or "").lower().replace("_", " ").replace("-", " ").strip()
+        if unit in _TWO_COLUMN_UNIT_ALIASES and activity_id == 1:
+            return "pages"
         aliases = {
             "page": "pages", "pages": "pages",
             "comic page": "pages", "comic pages": "pages",
@@ -299,9 +605,16 @@ class TadokuClient:
             "tags": self._tags_for(entry),
             "description": self._description_for(entry),
         }
-        reg = (self.cfg.contest.registration_id if self.cfg.contest else "") or ""
-        if reg.strip():
-            body["registration_ids"] = [reg.strip()]
+        cstate = self._resolve_registration_state()
+        active_regs = list(cstate.get("active_registration_ids") or [])
+        ended_regs = list(cstate.get("ended_registration_ids") or [])
+        if ended_regs:
+            logger.warning(
+                "Tadoku submit excluding ended contest registration(s): %s",
+                ended_regs,
+            )
+        if active_regs:
+            body["registration_ids"] = active_regs
 
         duration = self._duration_seconds(entry)
         if entry.amount is None or float(entry.amount) <= 0:
@@ -312,7 +625,14 @@ class TadokuClient:
             body["duration_seconds"] = duration
         else:
             body["unit_key"] = self._resolve_unit_key(entry, activity_id)
-            body["amount"] = float(entry.amount)
+            if _is_two_column_pages(entry.unit) and activity_id == 1:
+                orig_amt = float(entry.amount)
+                body["amount"] = round(orig_amt * 1.6, 2)
+                note_tag = f"({orig_amt:g} two-col pages)"
+                if note_tag not in body["description"]:
+                    body["description"] = f"{body['description']} {note_tag}".strip()
+            else:
+                body["amount"] = float(entry.amount)
 
         return body
 

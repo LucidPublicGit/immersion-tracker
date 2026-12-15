@@ -27,7 +27,7 @@ from app.ingest.service import DuplicateLogError, create_log
 from app.media.catalog_resolve import resolve_series
 from app.media.title_format import suggest_series_key
 from app.tadoku.client import live_submit_blocked
-from app.tadoku.session import ensure_session, resolve_cookie
+from app.tadoku.session import ensure_session, get_session_account_id, resolve_cookie
 
 logger = logging.getLogger(__name__)
 
@@ -128,11 +128,21 @@ def _cookie() -> str:
 
 def discover_user_id() -> Optional[str]:
     """
-    Find Tadoku user UUID from config, then local export payloads.
+    Find Tadoku user UUID from:
+      1. Explicit YAML tadoku.user_id
+      2. Cached or live identity session account.id (GET /api/internal/identity/session)
+      3. Local export payloads (data/tadoku_export/export-*.json)
     """
     cfg_uid = (get_settings().yaml_config.tadoku.user_id or "").strip()
     if cfg_uid:
         return cfg_uid
+
+    try:
+        session_uid = get_session_account_id(probe_if_missing=True, allow_login=True)
+        if session_uid:
+            return session_uid
+    except Exception:  # noqa: BLE001
+        logger.debug("session account_id discovery skipped", exc_info=True)
 
     roots = [Path("data/tadoku_export"), Path("/app/data/tadoku_export")]
     for root in roots:
@@ -555,6 +565,7 @@ def import_remote_log(db: Session, remote: dict[str, Any]) -> Optional[LogEntry]
             tags=",".join(tags)[:500] if tags else None,
             timestamp=_parse_ts(remote.get("created_at")),
             tadoku_mode_override="never",
+            force_mode=True,
             season=season,
             episode=episode,
         )
@@ -728,3 +739,7 @@ def pull_missing_logs(
         "blocked_live": live_submit_blocked(),
         "samples": samples,
     }
+
+
+# Public alias expected by Inbox /api/tadoku/pull endpoint.
+pull_tadoku_logs = pull_missing_logs

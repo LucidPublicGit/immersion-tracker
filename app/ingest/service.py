@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -74,6 +74,7 @@ def create_log(
     timestamp: Optional[datetime] = None,
     watch_ratio: Optional[float] = None,
     tadoku_mode_override: Optional[str] = None,
+    force_mode: bool = False,
     season: Optional[int] = None,
     episode: Optional[int] = None,
 ) -> LogEntry:
@@ -132,9 +133,21 @@ def create_log(
     if not source_ref:
         source_ref = f"{source}:{uuid.uuid4().hex[:16]}"
 
-    mode = tadoku_mode_override or resolve_tadoku_mode(
-        db, content_type, series_key, source, cfg
+    override_mode = (tadoku_mode_override or "").strip().lower() or None
+    effective_force = bool(force_mode) or (src == "manual" and override_mode is not None)
+    catalog_override = (
+        str(catalog.tadoku_override).strip().lower()
+        if catalog and catalog.tadoku_override and str(catalog.tadoku_override).strip()
+        else None
     )
+    if effective_force and override_mode:
+        mode = override_mode
+    elif catalog_override:
+        mode = catalog_override
+    elif override_mode:
+        mode = override_mode
+    else:
+        mode = resolve_tadoku_mode(db, content_type, series_key, source, cfg)
     status = mode_to_initial_status(mode)
     score = estimate_score(activity, amount, unit, cfg)
 
@@ -354,7 +367,19 @@ def update_log(db: Session, entry: LogEntry, fields: dict) -> LogEntry:
                 ts = datetime.fromisoformat(ts.replace("Z", "+00:00"))
             except ValueError as e:
                 raise LogUpdateError("invalid timestamp") from e
-        if entry.timestamp != ts:
+        if isinstance(ts, datetime) and ts.tzinfo is not None:
+            ts = ts.astimezone(timezone.utc)
+        cur_ts = entry.timestamp
+        if (
+            isinstance(cur_ts, datetime)
+            and isinstance(ts, datetime)
+            and cur_ts.tzinfo is None
+            and ts.tzinfo is not None
+        ):
+            cur_cmp = cur_ts.replace(tzinfo=timezone.utc)
+        else:
+            cur_cmp = cur_ts
+        if cur_cmp != ts:
             entry.timestamp = ts
             changed = True
 

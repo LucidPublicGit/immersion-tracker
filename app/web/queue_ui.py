@@ -223,20 +223,233 @@ function authLabel(s){
   if(s.tadoku_password_configured||s.tadoku_username) return 'login partial';
   return 'login MISSING';
 }
-function paintSessionBanner(s){
+let _tadokuLastSettings=null;
+let _tadokuContestsState=null;
+let _tadokuRegistrations=[];
+let _tadokuRegsMessage='';
+let _tadokuDrawerUserClosed=false;
+let _queueEntriesById=new Map();
+
+function ensureTadokuDrawerStyles(){
+  if(document.getElementById('tadoku-drawer-styles')) return;
+  const st=document.createElement('style');
+  st.id='tadoku-drawer-styles';
+  st.textContent=`
+    .tadoku-panel{margin:0.5rem 0 0.75rem;border:1px solid var(--line,#232d40);border-radius:var(--radius,10px);background:var(--panel,#141a26);overflow:hidden}
+    .tadoku-panel>summary{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;padding:0.5rem 0.75rem;cursor:pointer;font-size:0.84rem;font-weight:600;color:var(--ink,#eef2f7);list-style:none}
+    .tadoku-panel>summary::-webkit-details-marker{display:none}
+    .tadoku-panel>summary .td-chev{font-size:0.7rem;color:var(--muted,#a0b2cb);transition:transform .15s}
+    .tadoku-panel[open]>summary .td-chev{transform:rotate(90deg)}
+    .tadoku-panel-body{padding:0.7rem 0.8rem;border-top:1px solid var(--line,#232d40);display:grid;gap:0.85rem}
+    .tadoku-sec-title{font-size:0.75rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#a0b2cb);margin:0 0 0.4rem;font-weight:700}
+    .tadoku-contest-list{display:grid;gap:0.35rem;margin:0.35rem 0}
+    .tadoku-contest-row{display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;padding:0.4rem 0.55rem;border:1px solid var(--line,#232d40);border-radius:7px;background:var(--panel-2,#1b2333);font-size:0.83rem}
+    .tadoku-contest-row.is-ended{border-color:rgba(251,113,133,0.45);background:rgba(244,63,94,0.08)}
+    .tadoku-contest-row label.td-c-check{display:flex;align-items:center;gap:0.45rem;flex:1 1 14rem;cursor:pointer;margin:0}
+    .tadoku-contest-dates{font-size:0.74rem;color:var(--muted,#a0b2cb);font-family:var(--mono,monospace)}
+    .tadoku-badge{display:inline-block;padding:0.1rem 0.42rem;border-radius:999px;font-size:0.7rem;font-weight:700;letter-spacing:.02em}
+    .tadoku-badge.ok{background:var(--green-bg,rgba(16,185,129,0.14));color:var(--green,#34d399)}
+    .tadoku-badge.warn{background:var(--amber-bg,rgba(245,158,11,0.14));color:var(--amber,#fbbf24)}
+    .tadoku-badge.ended{background:var(--red-bg,rgba(244,63,94,0.16));color:var(--red,#fb7185)}
+    .tadoku-badge.auto{background:var(--amber-bg,rgba(245,158,11,0.14));color:var(--amber,#fbbf24);border:1px solid rgba(251,191,36,0.4)}
+    .tadoku-badge.pending{background:var(--blue-bg,rgba(56,189,248,0.14));color:var(--blue,#38bdf8)}
+    .tadoku-badge.never{background:rgba(160,178,203,0.12);color:var(--muted,#a0b2cb)}
+    .tadoku-modes-grid{display:flex;flex-wrap:wrap;gap:0.35rem}
+    .tadoku-mode-chip{display:inline-flex;align-items:center;gap:0.3rem;padding:0.2rem 0.48rem;border-radius:6px;border:1px solid var(--line,#232d40);background:var(--panel-2,#1b2333);font-size:0.76rem}
+    .tadoku-mode-chip.is-auto{border-color:rgba(251,191,36,0.55)}
+    .tadoku-warn-box{padding:0.5rem 0.65rem;border-radius:7px;background:var(--amber-bg,rgba(245,158,11,0.14));border:1px solid rgba(251,191,36,0.4);color:var(--ink,#eef2f7);font-size:0.82rem;margin:0.35rem 0}
+    .tadoku-warn-box.bad{background:var(--red-bg,rgba(244,63,94,0.16));border-color:rgba(251,113,133,0.45)}
+    .tadoku-actions-row{display:flex;flex-wrap:wrap;gap:0.45rem;align-items:center;margin-top:0.45rem}
+    .q-old-badge{display:inline-block;margin-left:0.3rem;padding:0.06rem 0.35rem;border-radius:999px;font-size:0.68rem;font-weight:700;background:var(--amber-bg,rgba(245,158,11,0.14));color:var(--amber,#fbbf24);vertical-align:middle}
+    .q-hd-note{font-size:0.71rem;color:var(--muted,#a0b2cb);margin-top:0.15rem}
+    dialog.tadoku-warn-dialog{max-width:32rem;width:calc(100% - 2rem);padding:0;border:1px solid var(--line-strong,#313f59);border-radius:var(--radius,10px);background:var(--panel,#141a26);color:var(--ink,#eef2f7)}
+    dialog.tadoku-warn-dialog::backdrop{background:rgba(5,8,14,0.72)}
+    .td-dlg-body{padding:1rem 1.1rem;display:grid;gap:0.7rem;font-size:0.88rem;line-height:1.45}
+    .td-dlg-actions{display:flex;justify-content:flex-end;gap:0.5rem;padding:0.75rem 1.1rem;border-top:1px solid var(--line,#232d40);background:var(--panel-2,#1b2333)}
+  `;
+  document.head.appendChild(st);
+}
+
+function ensureTadokuPullToolbarButton(){
+  const cluster=document.querySelector('#queue-fold .process-cluster');
+  if(!cluster || document.getElementById('btn-tadoku-pull-bar')) return;
+  const btn=document.createElement('button');
+  btn.type='button';
+  btn.className='secondary';
+  btn.id='btn-tadoku-pull-bar';
+  btn.textContent='Pull from Tadoku';
+  btn.title='Import logs submitted directly on tadoku.app into local tracker';
+  btn.onclick=()=>pullFromTadoku(btn);
+  cluster.appendChild(btn);
+}
+
+function ensureTadokuDrawer(){
+  ensureTadokuDrawerStyles();
+  ensureTadokuPullToolbarButton();
+  let panel=document.getElementById('tadoku-account-panel');
+  if(panel) return panel;
+  const anchor=document.getElementById('session-banner')||document.getElementById('contest');
+  if(!anchor || !anchor.parentNode) return null;
+  panel=document.createElement('details');
+  panel.id='tadoku-account-panel';
+  panel.className='tadoku-panel';
+  panel.innerHTML=`
+    <summary>
+      <span class="td-chev">▶</span>
+      <span>Tadoku account &amp; contests</span>
+      <span id="tadoku-panel-pills" style="display:inline-flex;gap:0.35rem;flex-wrap:wrap;align-items:center"></span>
+    </summary>
+    <div class="tadoku-panel-body">
+      <div id="tadoku-account-section"></div>
+      <div id="tadoku-contests-section"></div>
+      <div id="tadoku-modes-section"></div>
+    </div>`;
+  panel.addEventListener('toggle',()=>{
+    if(!panel.open) _tadokuDrawerUserClosed=true;
+    else if(!_tadokuRegistrations.length && !_tadokuRegsMessage){
+      loadTadokuRegistrations({silent:true});
+    }
+  });
+  anchor.parentNode.insertBefore(panel, anchor.nextSibling);
+  return panel;
+}
+
+function parseUtcIsoMs(raw){
+  if(raw==null) return NaN;
+  let s=String(raw).trim();
+  if(!s) return NaN;
+  if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s)) s=s.replace(' ', 'T');
+  if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(s)) s+='Z';
+  return Date.parse(s);
+}
+
+function isLogOlderThan24h(e, nowMs){
+  if(!e || !e.timestamp) return false;
+  const t=parseUtcIsoMs(e.timestamp);
+  if(!Number.isFinite(t)) return false;
+  const ref=Number.isFinite(nowMs)?nowMs:Date.now();
+  return (ref-t) > 24*60*60*1000;
+}
+
+function showTadokuConfirmDialog(opts){
+  return new Promise((resolve)=>{
+    const prev=document.querySelector('dialog.tadoku-warn-dialog');
+    if(prev) prev.remove();
+    const dlg=document.createElement('dialog');
+    dlg.className='modal-dialog tadoku-warn-dialog';
+    const title=escapeHtml(opts.title||'Confirm action');
+    const bodyHtml=opts.bodyHtml||'';
+    const okLabel=escapeHtml(opts.confirmLabel||'Continue');
+    const okCls=opts.danger?'danger':'approve';
+    const cancelLabel=escapeHtml(opts.cancelLabel||'Cancel');
+    dlg.innerHTML=`
+      <div class="modal-head">
+        <h2>${title}</h2>
+        <button type="button" class="secondary td-dlg-x" aria-label="Close">×</button>
+      </div>
+      <div class="td-dlg-body">${bodyHtml}</div>
+      <div class="td-dlg-actions">
+        <button type="button" class="secondary td-dlg-cancel">${cancelLabel}</button>
+        <button type="button" class="${okCls} td-dlg-ok">${okLabel}</button>
+      </div>`;
+    let done=false;
+    const finish=(val)=>{
+      if(done) return;
+      done=true;
+      try{ if(dlg.open) dlg.close(); }catch(e){}
+      dlg.remove();
+      resolve(val);
+    };
+    dlg.querySelector('.td-dlg-x')?.addEventListener('click',()=>finish(false));
+    dlg.querySelector('.td-dlg-cancel')?.addEventListener('click',()=>finish(false));
+    dlg.querySelector('.td-dlg-ok')?.addEventListener('click',()=>finish(true));
+    dlg.addEventListener('cancel',(ev)=>{ ev.preventDefault(); finish(false); });
+    dlg.addEventListener('click',(ev)=>{ if(ev.target===dlg) finish(false); });
+    document.body.appendChild(dlg);
+    if(typeof dlg.showModal==='function') dlg.showModal();
+    else dlg.setAttribute('open','open');
+  });
+}
+
+function paintTadokuPanelPills(){
+  const pills=document.getElementById('tadoku-panel-pills');
+  if(!pills) return;
+  const bits=[];
+  const s=_tadokuLastSettings;
+  if(s){
+    const st=s.session_status||'';
+    const cls=(st==='ok'||st==='disabled'||st==='skipped')?'ok':((st==='expired'||st==='missing')?'ended':'warn');
+    bits.push(`<span class="tadoku-badge ${cls}">${escapeHtml(sessionLabel(s))}</span>`);
+  }
+  const c=_tadokuContestsState;
+  if(c){
+    const activeN=(c.active_registration_ids||[]).length;
+    const endedN=(c.ended_registration_ids||[]).length;
+    if(activeN>0) bits.push(`<span class="tadoku-badge ok">${activeN} contest${activeN===1?'':'s'}</span>`);
+    else bits.push(`<span class="tadoku-badge warn">no active contest</span>`);
+    if(endedN>0) bits.push(`<span class="tadoku-badge ended">${endedN} ended</span>`);
+  }
+  pills.innerHTML=bits.join('');
+}
+
+function paintContestLine(){
+  const el=document.getElementById('contest');
+  if(!el || !_tadokuLastSettings) return;
+  const s=_tadokuLastSettings;
+  const c=_tadokuContestsState;
+  const yamlC=s.contest||{};
+  const activeIds=c?(c.active_registration_ids||[]):(yamlC.registration_id?[yamlC.registration_id]:[]);
+  const endedIds=c?(c.ended_registration_ids||[]):[];
+  let contestName=(c&&c.race_contest_name)||yamlC.name||'No contest';
+  if(activeIds.length>1) contestName=`${contestName} (+${activeIds.length-1} more)`;
+  const reg=activeIds.length
+    ?`reg ✓ (${activeIds.length})`
+    :(endedIds.length?'reg ENDED':'reg MISSING');
+  const endedTxt=endedIds.length?` · ${endedIds.length} ENDED`:'';
+  const cook=sessionLabel(s);
+  const auth=authLabel(s);
+  const src=s.session_cookie_source&&s.session_cookie_source!=='none'
+    ?` (${s.session_cookie_source})`:'';
+  el.textContent=
+    `${contestName} · ${reg}${endedTxt} · ${auth} · ${cook}${src} · ${s.auto_submit_on_approve?'auto-submit on':'manual submit'}`;
+}
+
+function paintSessionAlertBanner(s){
+  if(!s) return;
+  const panel=ensureTadokuDrawer();
   const ban=document.getElementById('session-banner');
-  if(!ban) return;
   const st=s.session_status||'';
   const credsOk=!!s.tadoku_credentials_configured;
-  ban.classList.remove('warn','bad','ok','hidden');
-  // Hide only when session is healthy; still show form if login not configured
-  if((st==='ok'||st==='disabled'||st==='skipped')&&credsOk){
-    ban.classList.add('hidden');
-    ban.innerHTML='';
-    return;
+  const healthy=(st==='ok'||st==='disabled'||st==='skipped')&&credsOk;
+  const detail=escapeHtml(s.session_detail||'');
+  const endedWarn=(_tadokuContestsState&&_tadokuContestsState.warnings&&_tadokuContestsState.warnings.length)
+    ?_tadokuContestsState.warnings
+    :[];
+  if(ban){
+    ban.classList.remove('warn','bad','ok','hidden');
+    if(healthy && !endedWarn.length){
+      ban.classList.add('hidden');
+      ban.innerHTML='';
+    }else if(!healthy){
+      if(st==='expired'||st==='missing'||!credsOk) ban.classList.add('bad');
+      else ban.classList.add('warn');
+      ban.innerHTML=`<div class="session-banner-text"><b>${escapeHtml(sessionLabel(s))}</b>
+        · ${escapeHtml(authLabel(s))}${detail?` — ${detail}`:''}
+        ${endedWarn.length?`<br>${endedWarn.map(escapeHtml).join('<br>')}`:''}</div>`;
+      if(panel && !_tadokuDrawerUserClosed) panel.open=true;
+    }else{
+      ban.classList.add('warn');
+      ban.innerHTML=`<div class="session-banner-text"><b>Ended contest selected:</b> ${endedWarn.map(escapeHtml).join(' · ')}
+        <button type="button" class="secondary" style="margin-left:0.5rem" onclick="const p=document.getElementById('tadoku-account-panel');if(p)p.open=true;">Update contests</button></div>`;
+    }
   }
-  if(st==='expired'||st==='missing'||!credsOk) ban.classList.add('bad');
-  else ban.classList.add('warn');
+  paintTadokuPanelPills();
+  paintContestLine();
+}
+
+function paintSessionBanner(s){
+  _tadokuLastSettings=s;
+  ensureTadokuDrawer();
   const detail=escapeHtml(s.session_detail||'');
   const user=escapeHtml(s.tadoku_username||'');
   const pwHint=s.tadoku_password_configured
@@ -246,39 +459,271 @@ function paintSessionBanner(s){
     email address and password. The app signs in automatically and reuses a 30-day session cookie
     (never shown here). Old Kratos cookies no longer work. Save credentials before using
     <b>Refresh Tadoku login</b>; avoid repeated refreshes (Tadoku limits sign-in attempts).`;
-  ban.innerHTML=`
-    <div class="session-banner-text"><b>${escapeHtml(sessionLabel(s))}</b>
-      · ${escapeHtml(authLabel(s))}
-      ${detail?` — ${detail}`:''}<br><span class="faint">${how}</span></div>
-    <form class="session-banner-form" id="tadoku-login-form" autocomplete="on"
-      onsubmit="return saveTadokuCredentials(event)">
-      <input type="text" id="tadoku-username" name="username" autocomplete="username"
-        spellcheck="false" placeholder="Tadoku email address" value="${user}" />
-      <input type="password" id="tadoku-password" name="password"
-        autocomplete="current-password" spellcheck="false"
-        placeholder="${escapeHtml(pwHint)}" />
-      <button type="submit" class="approve" id="btn-save-tadoku-login">Save login</button>
-      <button type="button" class="approve" id="btn-refresh-tadoku-login"
-        onclick="refreshTadokuLogin()">Refresh Tadoku login</button>
-      <button type="button" class="secondary" onclick="probeSession()">Re-check</button>
-      <button type="button" class="secondary" onclick="clearTadokuLogin(this)">Clear login</button>
-    </form>`;
+
+  // Always render account & login controls inside the Tadoku panel (even when session_status === 'ok')
+  const accSec=document.getElementById('tadoku-account-section');
+  if(accSec){
+    accSec.innerHTML=`
+      <div class="tadoku-sec-title">Account &amp; session</div>
+      <div class="session-banner-text" style="margin-bottom:0.45rem">
+        <b>${escapeHtml(sessionLabel(s))}</b> · ${escapeHtml(authLabel(s))}
+        ${detail?` — ${detail}`:''}<br><span class="faint">${how}</span>
+      </div>
+      <form class="session-banner-form" id="tadoku-login-form" autocomplete="on"
+        onsubmit="return saveTadokuCredentials(event)">
+        <input type="text" id="tadoku-username" name="username" autocomplete="username"
+          spellcheck="false" placeholder="Tadoku email address" value="${user}" />
+        <input type="password" id="tadoku-password" name="password"
+          autocomplete="current-password" spellcheck="false"
+          placeholder="${escapeHtml(pwHint)}" />
+        <button type="submit" class="approve" id="btn-save-tadoku-login">Save login</button>
+        <button type="button" class="approve" id="btn-refresh-tadoku-login"
+          onclick="refreshTadokuLogin()">Refresh Tadoku login</button>
+        <button type="button" class="secondary" onclick="probeSession()">Re-check</button>
+        <button type="button" class="secondary" onclick="clearTadokuLogin(this)">Clear login</button>
+      </form>`;
+  }
+  paintSessionAlertBanner(s);
 }
+
+function paintTadokuContestsSection(){
+  const sec=document.getElementById('tadoku-contests-section');
+  const modeSec=document.getElementById('tadoku-modes-section');
+  const st=_tadokuContestsState;
+  if(!sec) return;
+  if(!st){
+    sec.innerHTML=`<div class="tadoku-sec-title">Contests &amp; Pull</div>
+      <div class="faint">Loading contests…</div>`;
+    return;
+  }
+  const selectedSet=new Set(st.registration_ids||[]);
+  const raceId=String(st.race_contest_id||'');
+  const regsById=new Map();
+  for(const r of (_tadokuRegistrations||[])){
+    if(r && r.registration_id) regsById.set(r.registration_id, r);
+  }
+  // Ensure any currently saved registration_id is visible even when offline
+  for(const rid of selectedSet){
+    if(!regsById.has(rid)){
+      const m=(st.contests_meta&&st.contests_meta[rid])||{};
+      regsById.set(rid, {
+        registration_id: rid,
+        contest_id: m.contest_id||'',
+        contest_name: m.contest_name||rid,
+        contest_start: m.contest_start||'',
+        contest_end: m.contest_end||'',
+        ended: (st.ended_registration_ids||[]).includes(rid),
+        selected: true,
+        offline_only: true,
+      });
+    }
+  }
+  const rows=[...regsById.values()];
+  const warnHtml=(st.warnings&&st.warnings.length)
+    ?`<div class="tadoku-warn-box bad">${st.warnings.map(escapeHtml).join('<br>')}</div>`
+    :'';
+  const msgHtml=_tadokuRegsMessage
+    ?`<div class="faint" style="font-size:0.78rem;margin-bottom:0.3rem">${escapeHtml(_tadokuRegsMessage)}</div>`
+    :'';
+  let listHtml='';
+  if(rows.length){
+    listHtml='<div class="tadoku-contest-list">'+rows.map(r=>{
+      const rid=String(r.registration_id||'');
+      const cid=String(r.contest_id||'');
+      const name=String(r.contest_name||rid);
+      const checked=selectedSet.has(rid)?' checked':'';
+      const ended=!!r.ended;
+      const start=(r.contest_start||'').slice(0,10);
+      const end=(r.contest_end||'').slice(0,10);
+      const dateStr=(start||end)?`${start||'?'} → ${end||'?'}`:'';
+      const raceChecked=(cid && raceId && cid===raceId)?' checked':'';
+      return `<div class="tadoku-contest-row${ended?' is-ended':''}">
+        <label class="td-c-check">
+          <input type="checkbox" class="td-contest-cb" value="${escapeHtml(rid)}"
+            data-contest-id="${escapeHtml(cid)}" data-contest-name="${escapeHtml(name)}"
+            data-contest-start="${escapeHtml(r.contest_start||'')}"
+            data-contest-end="${escapeHtml(r.contest_end||'')}"${checked}/>
+          <span><b>${escapeHtml(name)}</b>${ended?' <span class="tadoku-badge ended">ENDED</span>':''}</span>
+        </label>
+        ${dateStr?`<span class="tadoku-contest-dates">${escapeHtml(dateStr)}</span>`:''}
+        ${cid?`<label style="font-size:0.74rem;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;gap:0.25rem;margin:0" title="Primary contest for /race leaderboard">
+          <input type="radio" name="td-race-contest" class="td-race-radio" value="${escapeHtml(cid)}" data-name="${escapeHtml(name)}"${raceChecked}/>
+          /race
+        </label>`:''}
+      </div>`;
+    }).join('')+'</div>';
+  }else{
+    listHtml='<div class="faint" style="font-size:0.8rem;margin:0.3rem 0">No ongoing registrations loaded yet. Click <b>Refresh contests</b> after signing in, or enter registration UUID(s) below.</div>';
+  }
+  const manualVal=(st.registration_ids||[]).join(', ');
+  sec.innerHTML=`
+    <div class="tadoku-sec-title">Active contests (multi-contest) &amp; Pull</div>
+    ${warnHtml}${msgHtml}${listHtml}
+    <div class="tadoku-actions-row">
+      <button type="button" class="approve" id="btn-save-tadoku-contests" onclick="saveTadokuContests()">Save contests</button>
+      <button type="button" class="secondary" id="btn-refresh-tadoku-contests" onclick="loadTadokuRegistrations({silent:false})">Refresh contests</button>
+      <button type="button" class="secondary" id="btn-tadoku-pull" onclick="pullFromTadoku(this)">Pull from Tadoku</button>
+      <span id="tadoku-pull-status" class="faint" style="font-size:0.78rem"></span>
+    </div>
+    <details style="margin-top:0.4rem">
+      <summary class="faint" style="cursor:pointer;font-size:0.75rem">Manual registration UUIDs (offline fallback)</summary>
+      <div class="tadoku-actions-row" style="margin-top:0.35rem">
+        <input type="text" id="tadoku-manual-reg-ids" style="flex:1 1 16rem;font-family:var(--mono,monospace);font-size:0.76rem"
+          placeholder="Comma-separated registration UUIDs" value="${escapeHtml(manualVal)}"/>
+        <button type="button" class="secondary" onclick="saveTadokuContests({manual:true})">Apply UUIDs</button>
+      </div>
+    </details>`;
+
+  if(modeSec){
+    const modes=st.effective_source_modes||{};
+    const keys=Object.keys(modes);
+    if(keys.length){
+      const anyAuto=keys.some(k=>(modes[k]&&modes[k].mode)==='auto');
+      const chips=keys.map(k=>{
+        const m=modes[k]||{};
+        const mode=String(m.mode||'pending');
+        const cls=mode==='auto'?'auto':(mode==='never'?'never':'pending');
+        const tip=`${k} (${m.content_type||''}) → ${mode} via ${m.origin||'default'}`;
+        return `<span class="tadoku-mode-chip${mode==='auto'?' is-auto':''}" title="${escapeHtml(tip)}">
+          <span>${escapeHtml(k)}</span>
+          <span class="tadoku-badge ${cls}">${escapeHtml(mode)}</span>
+        </span>`;
+      }).join('');
+      modeSec.innerHTML=`
+        <div class="tadoku-sec-title">Effective per-source Tadoku modes${anyAuto?' <span class="tadoku-badge auto">auto active</span>':''}</div>
+        <div class="tadoku-modes-grid">${chips}</div>
+        <div class="faint" style="font-size:0.74rem;margin-top:0.3rem">Precedence: Catalog override &gt; per-source <code>tadoku_default</code> &gt; content-type default &gt; <code>pending</code>.</div>`;
+    }else{
+      modeSec.innerHTML='';
+    }
+  }
+  paintTadokuPanelPills();
+  paintContestLine();
+  if(_tadokuLastSettings) paintSessionAlertBanner(_tadokuLastSettings);
+}
+
+async function loadTadokuContests(){
+  try{
+    const r=await fetch('/api/tadoku/contests',{cache:'no-store'});
+    if(!r.ok) return;
+    _tadokuContestsState=await r.json();
+    paintTadokuContestsSection();
+  }catch(e){}
+}
+
+async function loadTadokuRegistrations(opts){
+  const silent=!!(opts&&opts.silent);
+  const btn=document.getElementById('btn-refresh-tadoku-contests');
+  if(btn && !silent){ btn.disabled=true; btn.textContent='Refreshing…'; }
+  try{
+    const r=await fetch('/api/tadoku/registrations',{cache:'no-store'});
+    if(!r.ok){
+      await loadTadokuContests();
+      return;
+    }
+    const j=await r.json();
+    _tadokuContestsState=j;
+    _tadokuRegistrations=Array.isArray(j.registrations)?j.registrations:[];
+    _tadokuRegsMessage=j.message||'';
+    paintTadokuContestsSection();
+    if(!silent) setMsg(j.message||'Contests refreshed');
+  }catch(e){
+    if(!silent) setMsg('Could not refresh Tadoku contests');
+  }finally{
+    if(btn && !silent){ btn.disabled=false; btn.textContent='Refresh contests'; }
+  }
+}
+
+async function saveTadokuContests(opts){
+  const manual=!!(opts&&opts.manual);
+  let regIds=[];
+  const meta={};
+  let raceId=null;
+  let raceName=null;
+  if(manual){
+    const raw=String(document.getElementById('tadoku-manual-reg-ids')?.value||'');
+    regIds=raw.split(/[,\s]+/).map(s=>s.trim()).filter(Boolean);
+  }else{
+    const cbs=[...document.querySelectorAll('#tadoku-contests-section .td-contest-cb')];
+    for(const cb of cbs){
+      if(!cb.checked) continue;
+      const rid=String(cb.value||'').trim();
+      if(!rid) continue;
+      regIds.push(rid);
+      meta[rid]={
+        registration_id: rid,
+        contest_id: cb.dataset.contestId||'',
+        contest_name: cb.dataset.contestName||'',
+        contest_start: cb.dataset.contestStart||'',
+        contest_end: cb.dataset.contestEnd||'',
+      };
+    }
+    const selRadio=document.querySelector('#tadoku-contests-section input.td-race-radio:checked');
+    if(selRadio){
+      raceId=selRadio.value||'';
+      raceName=selRadio.dataset.name||'';
+    }
+  }
+  const body={registration_ids: regIds};
+  if(Object.keys(meta).length) body.contests_meta=meta;
+  if(raceId!==null){ body.race_contest_id=raceId; body.race_contest_name=raceName||''; }
+  setMsg('Saving Tadoku contests…');
+  try{
+    const r=await fetch('/api/tadoku/contests',{
+      method:'PATCH',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(body),
+    });
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){
+      setMsg(j.detail||'Failed to save contests');
+      return;
+    }
+    _tadokuContestsState=j;
+    paintTadokuContestsSection();
+    const n=(j.active_registration_ids||[]).length;
+    setMsg(`Saved ${n} active contest${n===1?'':'s'}`+(j.ended_registration_ids&&j.ended_registration_ids.length?` (${j.ended_registration_ids.length} ended excluded)`:''));
+  }catch(e){
+    setMsg('Failed to save contests (network)');
+  }
+}
+
+async function pullFromTadoku(btn){
+  const statusEl=document.getElementById('tadoku-pull-status');
+  const prev=btn?btn.textContent:'Pull from Tadoku';
+  if(btn){ btn.disabled=true; btn.textContent='Pulling…'; }
+  if(statusEl) statusEl.textContent='Fetching logs from tadoku.app…';
+  setMsg('Pulling logs from Tadoku…');
+  try{
+    const r=await fetch('/api/tadoku/pull',{method:'POST'});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok || j.ok===false){
+      const err=j.error||j.detail||'Tadoku pull failed';
+      setMsg('Pull failed: '+err);
+      if(statusEl) statusEl.textContent=err;
+      return;
+    }
+    const summary=`Pulled ${j.imported||0} new · ${j.already_local||0} already local (${j.remote_total||0} remote)`;
+    setMsg(summary);
+    if(statusEl) statusEl.textContent=summary;
+    loadQueue();
+    loadRecentLogs();
+    if(typeof refreshMetrics==='function') refreshMetrics();
+  }catch(e){
+    setMsg('Pull failed (network)');
+    if(statusEl) statusEl.textContent='Network error';
+  }finally{
+    if(btn){ btn.disabled=false; btn.textContent=prev; }
+  }
+}
+
 async function loadSettings(forceCheck){
   try{
     const q=forceCheck?'?check_session=1':'';
     const s=await (await fetch('/api/tadoku/settings'+q)).json();
-    const c=s.contest||{};
-    const reg=s.registration_id_set?'reg ✓':'reg MISSING';
-    const cook=sessionLabel(s);
-    const auth=authLabel(s);
-    const src=s.session_cookie_source&&s.session_cookie_source!=='none'
-      ?` (${s.session_cookie_source})`:'';
-    const el=document.getElementById('contest');
-    if(el) el.textContent=
-      `${c.name||'No contest'} · ${reg} · ${auth} · ${cook}${src} · ${s.auto_submit_on_approve?'auto-submit on':'manual submit'}`;
     paintSessionBanner(s);
     applyAutoSchedule(s.auto_process);
+    loadTadokuRegistrations({silent:true});
   }catch(e){}
 }
 async function probeSession(){
@@ -415,7 +860,9 @@ async function loadQueue(opts){
   if(bg && digest===_lastQueueDigest) return;
   _lastQueueDigest=digest;
   const map=new Map();
+  _queueEntriesById=new Map();
   for(const e of data){
+    _queueEntriesById.set(Number(e.id), e);
     const k=groupKey(e);
     if(!map.has(k)) map.set(k,[]);
     map.get(k).push(e);
@@ -525,13 +972,20 @@ async function loadQueue(opts){
       const failHtml=isFailed
         ? `<div class="q-fail" title="${escapeHtml(failDetail||'Submit failed')}">${escapeHtml(failDetail||'Submit failed — open Logs for full notes')}</div>`
         : '';
+      const isOld=isLogOlderThan24h(e);
+      const oldBadge=isOld
+        ?'<span class="q-old-badge" title="Tadoku stamps submitted logs with the current time, not the original log date">&gt;24h</span>'
+        :'';
+      const hdNote=(String(e.unit||'').toLowerCase()==='minutes_high_density')
+        ?'<div class="q-hd-note" title="Tadoku accepts duration_seconds only for timed listening (0.4 pts/min)">Tadoku: 0.4/min (duration only)</div>'
+        :'';
       tr.innerHTML=`
         <td class="row-id" data-label="ID">#${e.id}</td>
-        <td data-label="When">${(e.timestamp||'').slice(0,19)}</td>
+        <td data-label="When">${(e.timestamp||'').slice(0,19)}${oldBadge}</td>
         <td class="q-cell-title" title="${escapeHtml(e.tadoku_title||tt)}"><div class="q-title-cell">${yt&&e.cover_url?`<img class="yt-thumb" src="${escapeHtml(e.cover_url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()"/>`:''}<div class="q-title-body">${stateBadge}<div>${escapeHtml(tt)}</div>${e.title_identity?`<div class="muted">Original: ${escapeHtml(e.title)} · <a href="${escapeHtml(e.title_identity.url)}" target="_blank" rel="noopener">${escapeHtml(e.title_identity.provider)} ${escapeHtml(e.title_identity.provider_id)}</a></div>`:''}${failHtml}${titleIdentityActionsHtml(e)}</div></div></td>
         <td class="ep" data-label="${escapeHtml(posHead)}">${mid}</td>
         <td data-label="Amount">${mokuroPagesHtml(e)}</td>
-        <td data-label="Score">${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}</td>
+        <td data-label="Score">${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}${hdNote}</td>
         <td class="col-mode"><span class="m-label">Mode</span>${modeSel}</td>
         <td class="col-actions-q">
           <div class="row-review">
@@ -684,6 +1138,9 @@ async function loadRecentLogs(opts){
       ?`<a class="tadoku-log-link remote-id" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(rid)}">${escapeHtml(ridShort)}</a>`
       :`<span class="remote-id" title="${escapeHtml(rid)}">${escapeHtml(ridShort||'—')}</span>`;
     const delLabel=escapeHtml(tip||('#'+e.id));
+    const hdNote=(String(e.unit||'').toLowerCase()==='minutes_high_density')
+      ?'<div class="q-hd-note" title="Tadoku accepts duration_seconds only for timed listening (0.4 pts/min)">Tadoku: 0.4/min (duration only)</div>'
+      :'';
     html+=`<tr class="${rowClass}"${rowAttrs} data-log-id="${e.id}">
       <td class="row-id" data-label="ID">#${e.id}</td>
       <td class="sent-at" data-label="Sent">${escapeHtml(sent)}</td>
@@ -691,11 +1148,12 @@ async function loadRecentLogs(opts){
       <td>${titleCell}${e.title_identity?`<div class="muted">Saved for future exports: ${escapeHtml(e.title_identity.title)}</div>`:''}${titleIdentityActionsHtml(e)}</td>
       <td class="ep" data-label="Pos">${escapeHtml(epLabel(e))}</td>
       <td data-label="Amount">${mokuroPagesHtml(e)}</td>
-      <td data-label="Score">${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}</td>
+      <td data-label="Score">${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}${hdNote}</td>
       <td data-label="Remote">${remoteCell}</td>
       <td class="col-actions-q">
         <button type="button" class="danger log-del-btn" data-log-id="${e.id}"
-          data-label="${delLabel}" title="Delete this log">Delete</button>
+          data-pushed="1" data-remote-id="${escapeHtml(rid)}" data-tadoku-url="${escapeHtml(href)}"
+          data-label="${delLabel}" title="Delete this local log">Delete</button>
       </td>
     </tr>`;
   }
@@ -712,11 +1170,30 @@ async function loadRecentLogs(opts){
   });
   autoSuggestQueueTitles(data);
 }
-/** First click arms Confirm; second click DELETEs. Auto-disarms after a few seconds. */
-function armOrDeleteLog(btn){
+/** Warn explicitly before deleting pushed Tadoku logs; arm-confirm for non-pushed. */
+async function armOrDeleteLog(btn){
   if(!btn) return;
   const id=Number(btn.dataset.logId||btn.getAttribute('data-log-id'));
   if(!id) return;
+  if(btn.dataset.pushed==='1'){
+    const label=btn.dataset.label||('#'+id);
+    const tadokuUrl=(btn.dataset.tadokuUrl||'').trim();
+    const remoteId=(btn.dataset.remoteId||'').trim();
+    const linkHtml=tadokuUrl
+      ?`<p style="margin:0"><a class="tadoku-log-link" href="${escapeHtml(tadokuUrl)}" target="_blank" rel="noopener noreferrer">Open log on tadoku.app (${escapeHtml(remoteId)}) ↗</a></p>`
+      :'';
+    const ok=await showTadokuConfirmDialog({
+      title: `Delete local log #${id}?`,
+      bodyHtml: `<p style="margin:0"><b>${escapeHtml(label)}</b></p>
+        <div class="tadoku-warn-box bad">Deleting here removes only the local log; delete it on tadoku.app too or it may re-import on pull.</div>
+        ${linkHtml}`,
+      confirmLabel: 'Delete local log',
+      cancelLabel: 'Cancel',
+      danger: true,
+    });
+    if(ok) deleteLogById(id, btn);
+    return;
+  }
   if(btn.dataset.armed==='1'){
     deleteLogById(id, btn);
     return;
@@ -759,7 +1236,36 @@ async function deleteLogById(id, btn){
     if(btn){ btn.disabled=false; btn.dataset.armed=''; btn.classList.remove('is-armed'); btn.textContent='Delete'; }
   }
 }
+async function confirmBeforeApprove(ids){
+  const list=(ids||[]).map(n=>_queueEntriesById.get(Number(n))).filter(Boolean);
+  const oldEntries=list.filter(isLogOlderThan24h);
+  const endedWarns=(_tadokuContestsState&&Array.isArray(_tadokuContestsState.warnings))
+    ?_tadokuContestsState.warnings
+    :[];
+  if(!oldEntries.length && !endedWarns.length) return true;
+  const blocks=[];
+  if(oldEntries.length){
+    const sample=oldEntries.slice(0,4).map(e=>`#${e.id} ${escapeHtml(e.title||'')} (${escapeHtml((e.timestamp||'').slice(0,16))})`).join('<br>');
+    const more=oldEntries.length>4?`<br>…and ${oldEntries.length-4} more`:'';
+    blocks.push(`<div class="tadoku-warn-box"><b>Older than 24 hours (${oldEntries.length} log${oldEntries.length===1?'':'s'}):</b> Tadoku stamps submitted logs with the current time, not the original log date.</div>
+      <div class="faint" style="font-size:0.8rem">${sample}${more}</div>`);
+  }
+  if(endedWarns.length){
+    blocks.push(`<div class="tadoku-warn-box bad"><b>Ended contest selected:</b><br>${endedWarns.map(escapeHtml).join('<br>')}</div>`);
+  }
+  return await showTadokuConfirmDialog({
+    title: oldEntries.length?'Approve older log(s) to Tadoku?':'Confirm Tadoku submission',
+    bodyHtml: blocks.join(''),
+    confirmLabel: 'Approve & submit anyway',
+    cancelLabel: 'Cancel',
+    danger: false,
+  });
+}
 async function act(id,kind){
+  if(kind==='approve'){
+    const ok=await confirmBeforeApprove([id]);
+    if(!ok) return;
+  }
   const r=await fetch(`/api/logs/${id}/${kind}`,{method:'POST'});
   const body=r.ok?await r.json():null;
   if(!r.ok){
@@ -778,6 +1284,8 @@ async function act(id,kind){
 }
 async function batchApprove(ids){
   if(!ids||!ids.length) return;
+  const ok=await confirmBeforeApprove(ids);
+  if(!ok) return;
   const r=await fetch('/api/logs/batch/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});
   const j=await r.json();
   setMsg(r.ok

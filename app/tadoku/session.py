@@ -43,6 +43,7 @@ _CACHE_TTL_BAD_SEC = 60.0
 _lock = threading.Lock()
 _cache: Optional["SessionHealth"] = None
 _cache_mono: float = 0.0
+_cached_account_id: Optional[str] = None
 # Prevent concurrent auto-login storms
 _login_lock = threading.Lock()
 # Survives health-cache invalidations, so scheduled checks cannot retry failed
@@ -244,16 +245,83 @@ class SessionHealth:
     detail: str = ""
     http_status: Optional[int] = None
     live_submit: bool = False
+    account_id: Optional[str] = None
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
 def invalidate_session_cache() -> None:
-    global _cache, _cache_mono
+    global _cache, _cache_mono, _cached_account_id
     with _lock:
         _cache = None
         _cache_mono = 0.0
+        _cached_account_id = None
+
+
+def _identity_session_url() -> str:
+    cfg = get_settings().yaml_config.tadoku
+    api_base = (cfg.api_base or "https://tadoku.app/api/internal/immersion").rstrip("/")
+    if api_base.endswith("/immersion"):
+        api_base = api_base[: -len("/immersion")]
+    return f"{api_base}{_PROBE_PATH}"
+
+
+def get_session_account_id(
+    *,
+    probe_if_missing: bool = True,
+    allow_login: bool = False,
+) -> Optional[str]:
+    """
+    Return the signed-in Tadoku account.id (user UUID) from cached or live
+    GET /api/internal/identity/session. Never logs secrets or email.
+    """
+    global _cached_account_id
+    with _lock:
+        if _cache is not None and _cache.status == "ok" and _cache.account_id:
+            return _cache.account_id
+        if _cached_account_id:
+            return _cached_account_id
+
+    if not probe_if_missing or _live_submit_blocked():
+        return None
+
+    cookie = resolve_cookie()
+    if not cookie and allow_login:
+        try:
+            cookie = ensure_session(force_login=False)
+        except Exception:  # noqa: BLE001
+            cookie = ""
+    if not cookie:
+        return None
+
+    url = _identity_session_url()
+    headers = {
+        "Cookie": cookie,
+        "Accept": "application/json",
+        "Origin": "https://tadoku.app",
+        "Referer": "https://tadoku.app/logs/new",
+        "User-Agent": "immersion-tracker/session-check",
+    }
+    try:
+        with httpx.Client(timeout=15.0, follow_redirects=False) as client:
+            r = client.get(url, headers=headers)
+        if r.status_code != 200:
+            return None
+        payload = r.json()
+        if not isinstance(payload, dict):
+            return None
+        account = payload.get("account")
+        if not isinstance(account, dict) or not account.get("id"):
+            return None
+        uid = str(account["id"]).strip()
+        if uid:
+            with _lock:
+                _cached_account_id = uid
+            return uid
+    except Exception:  # noqa: BLE001
+        logger.debug("tadoku identity account_id probe failed", exc_info=True)
+    return None
 
 
 def mark_session_invalid(
@@ -379,10 +447,7 @@ def check_session(*, force: bool = False) -> SessionHealth:
         _store_cache(health)
         return health
 
-    api_base = (cfg.api_base or "https://tadoku.app/api/internal/immersion").rstrip("/")
-    if api_base.endswith("/immersion"):
-        api_base = api_base[:-len("/immersion")]
-    url = f"{api_base}{_PROBE_PATH}"
+    url = _identity_session_url()
     headers = {
         "Cookie": cookie,
         "Accept": "application/json",
@@ -394,6 +459,7 @@ def check_session(*, force: bool = False) -> SessionHealth:
         with httpx.Client(timeout=15.0, follow_redirects=False) as client:
             r = client.get(url, headers=headers)
         signed_out = False
+        account_id: Optional[str] = None
         if r.status_code == 200:
             payload = r.json()
             if not isinstance(payload, dict) or "account" not in payload:
@@ -402,6 +468,8 @@ def check_session(*, force: bool = False) -> SessionHealth:
             if account is not None and (not isinstance(account, dict) or not account.get("id")):
                 raise ValueError("invalid identity session account")
             signed_out = account is None
+            if isinstance(account, dict) and account.get("id"):
+                account_id = str(account["id"]).strip() or None
         if r.status_code == 401 or signed_out:
             detail = "Session cookie rejected (expired)."
             if creds_ok:
@@ -436,6 +504,7 @@ def check_session(*, force: bool = False) -> SessionHealth:
                 detail="Session accepted by tadoku.app",
                 http_status=r.status_code,
                 live_submit=live,
+                account_id=account_id,
             )
     except Exception as exc:  # noqa: BLE001
         logger.warning("tadoku session probe failed: %s", type(exc).__name__)
@@ -453,10 +522,14 @@ def check_session(*, force: bool = False) -> SessionHealth:
 
 
 def _store_cache(health: SessionHealth) -> None:
-    global _cache, _cache_mono
+    global _cache, _cache_mono, _cached_account_id
     with _lock:
         _cache = health
         _cache_mono = time.monotonic()
+        if health.status == "ok" and health.account_id:
+            _cached_account_id = health.account_id
+        elif health.status in ("expired", "missing"):
+            _cached_account_id = None
 
 
 def session_public_dict(*, force_check: bool = False) -> dict[str, Any]:
@@ -471,6 +544,7 @@ def session_public_dict(*, force_check: bool = False) -> dict[str, Any]:
         "session_detail": health.detail,
         "session_checked_at": health.checked_at,
         "session_http_status": health.http_status,
+        "session_account_id": health.account_id,
         "session_file": str(cookie_file_path()),
         **credentials_public_dict(),
     }

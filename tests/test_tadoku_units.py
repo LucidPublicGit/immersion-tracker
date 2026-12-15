@@ -45,7 +45,7 @@ def test_time_only_submission(submitter, activity, unit, amount, seconds):
     assert not {"unit_key", "unit_id", "amount"} & body.keys()
 
 
-@pytest.mark.parametrize("activity,unit", [("listening", "pages"), ("reading", "two_column_pages"), ("study", "characters")])
+@pytest.mark.parametrize("activity,unit", [("listening", "pages"), ("listening", "two_column_pages"), ("study", "characters")])
 def test_unsupported_amount_rejected(submitter, activity, unit):
     with pytest.raises(ValueError, match="does not support"):
         submitter._api_body(LogEntry(activity=activity, unit=unit, amount=10, title="Test"))
