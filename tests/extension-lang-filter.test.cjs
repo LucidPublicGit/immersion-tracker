@@ -12,11 +12,11 @@ const langFilter = require(path.join(EXT_DIR, "lang-filter.js"));
 // 1. Packaging & manifest wiring assertions
 // ---------------------------------------------------------------------------
 
-test("manifest.json registers lang-filter.js before content.js and background.js, and keeps version 1.10.6", () => {
+test("manifest.json registers lang-filter.js before content.js and background.js, and declares a valid semver version", () => {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(EXT_DIR, "manifest.json"), "utf8")
   );
-  assert.equal(manifest.version, "1.10.6");
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
 
   const isolatedScript = manifest.content_scripts.find(
     (cs) => Array.isArray(cs.js) && cs.js.includes("content.js")
