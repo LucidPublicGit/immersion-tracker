@@ -32,6 +32,8 @@ class YouTubeConfig(BaseModel):
 
 class PlexConfig(BaseModel):
     watch_threshold: float = 0.90
+    # Empty = allow all users; otherwise case-insensitive Plex/Tautulli username or user_id.
+    user_allowlist: list[str] = Field(default_factory=list)
     library_map: dict[str, str] = Field(
         default_factory=lambda: {
             "Anime": "anime",
@@ -49,6 +51,8 @@ class JellyfinConfig(BaseModel):
     """Jellyfin Webhook plugin → same watch-threshold ingest as Plex/Tautulli."""
 
     watch_threshold: float = 0.90
+    # Empty = allow all users; otherwise case-insensitive Jellyfin username or user_id.
+    user_allowlist: list[str] = Field(default_factory=list)
     library_map: dict[str, str] = Field(
         default_factory=lambda: {
             "Anime": "anime",

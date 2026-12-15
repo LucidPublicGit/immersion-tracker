@@ -74,6 +74,8 @@ def _isolate_runtime_settings(settings) -> None:
     settings.yaml_config.youtube.viewer_allowlist = []
     settings.yaml_config.youtube.channel_allowlist = []
     settings.yaml_config.youtube.channel_blocklist = []
+    settings.yaml_config.plex.user_allowlist = []
+    settings.yaml_config.jellyfin.user_allowlist = []
     # Keep status expectations stable regardless of local settings.yaml
     settings.yaml_config.youtube.tadoku_default = "pending"
     settings.yaml_config.plex.tadoku_default = "pending"

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
@@ -26,11 +26,58 @@ class PlexWatchEvent(BaseModel):
     duration_ms: Optional[float] = None
     view_offset_ms: Optional[float] = None
     progress_percent: Optional[float] = None  # 0-100 or 0-1
+    progress_ratio: Optional[float] = None  # unambiguous 0-1 ratio (preferred by _ratio)
     watched: bool = False
     finished_at: Optional[datetime] = None
     year: Optional[int] = None
     season_num: Optional[int] = None
     episode_num: Optional[int] = None
+    username: Optional[str] = None
+    user_id: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_user_fields(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        out = dict(value)
+        account = out.get("Account") or out.get("account")
+        account_title = None
+        account_id = None
+        if isinstance(account, dict):
+            account_title = _first_clean(
+                account.get("title"), account.get("username"), account.get("name")
+            )
+            account_id = _first_clean(account.get("id"))
+
+        raw_username = _first_clean(
+            out.get("username"),
+            out.get("user"),
+            out.get("NotificationUsername"),
+            out.get("Username"),
+            out.get("UserName"),
+            account_title,
+        )
+        raw_user_id = _first_clean(
+            out.get("user_id"),
+            out.get("userId"),
+            out.get("UserId"),
+            account_id,
+        )
+        out["username"] = str(raw_username).strip() if raw_username is not None else None
+        out["user_id"] = str(raw_user_id).strip() if raw_user_id is not None else None
+        if out["username"] == "":
+            out["username"] = None
+        if out["user_id"] == "":
+            out["user_id"] = None
+        if out.get("progress_ratio") is None and _clean_tautulli(out.get("action")) is not None:
+            raw_pct = _first_clean(out.get("progress_percent"), out.get("progress"))
+            if raw_pct is not None:
+                try:
+                    out["progress_ratio"] = max(0.0, min(1.0, float(raw_pct) / 100.0))
+                except (TypeError, ValueError):
+                    pass
+        return out
 
 
 class PlexIngestResult(BaseModel):
@@ -89,14 +136,33 @@ def _recent_watch_duplicate(
 
 
 def _ratio(event: PlexWatchEvent) -> float:
+    if event.progress_ratio is not None:
+        return max(0.0, min(1.0, event.progress_ratio))
     if event.progress_percent is not None:
         p = event.progress_percent
-        return p / 100.0 if p > 1.0 else p
+        return max(0.0, min(1.0, p / 100.0 if p > 1.0 else p))
     if event.duration_ms and event.view_offset_ms is not None and event.duration_ms > 0:
-        return min(1.0, event.view_offset_ms / event.duration_ms)
+        return max(0.0, min(1.0, event.view_offset_ms / event.duration_ms))
     if event.watched:
         return 1.0
     return 0.0
+
+
+def _user_allowed(event: PlexWatchEvent, cfg: Any) -> bool:
+    raw_allowlist = getattr(cfg, "user_allowlist", None) or []
+    allowlist = {
+        str(item).strip().casefold()
+        for item in raw_allowlist
+        if item is not None and str(item).strip()
+    }
+    if not allowlist:
+        return True
+    candidates = {
+        str(val).strip().casefold()
+        for val in (event.username, event.user_id)
+        if val is not None and str(val).strip()
+    }
+    return bool(candidates & allowlist)
 
 
 def map_content_type(library_name: str, media_type: str, cfg: Any = None) -> str:
@@ -118,6 +184,14 @@ def _clean_tautulli(val: Any) -> Any:
             return None
         return s
     return val
+
+
+def _first_clean(*values: Any) -> Any:
+    for val in values:
+        cleaned = _clean_tautulli(val)
+        if cleaned is not None:
+            return cleaned
+    return None
 
 
 def _parse_duration_ms(duration: Any) -> Optional[float]:
@@ -160,17 +234,30 @@ def _parse_intish(val: Any) -> Optional[int]:
 
 def from_tautulli_webhook(payload: dict[str, Any]) -> PlexWatchEvent:
     """
-    Accept common Tautulli webhook shapes (custom JSON body or nested data).
+    Accept common Tautulli webhook shapes (custom JSON body or nested data)
+    as well as Plex webhook payloads with Account/Metadata blocks.
     """
-    data = payload.get("data") or payload
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    meta = payload.get("Metadata") if isinstance(payload.get("Metadata"), dict) else {}
     # nested tautulli often uses action + media fields
-    action = str(_clean_tautulli(payload.get("action") or data.get("action")) or "").lower()
-    watched_flag = data.get("watched")
-    if isinstance(watched_flag, str):
-        watched_flag = watched_flag.strip().lower() in ("1", "true", "yes", "watched")
-    watched = action in ("watched", "on_watched", "stop") or bool(watched_flag)
+    action = str(_first_clean(payload.get("action"), data.get("action")) or "").lower()
+    plex_event = str(_first_clean(payload.get("event"), data.get("event")) or "").lower()
+    watched_raw = _first_clean(
+        data.get("watched"),
+        payload.get("watched") if data is not payload else None,
+    )
+    if isinstance(watched_raw, str):
+        watched_flag = watched_raw.strip().lower() in ("1", "true", "yes", "watched")
+    else:
+        watched_flag = bool(watched_raw)
+    watched = action in ("watched", "on_watched") or plex_event == "media.scrobble" or watched_flag
 
-    progress = _clean_tautulli(data.get("progress_percent") or data.get("progress"))
+    progress = _first_clean(
+        data.get("progress_percent"),
+        data.get("progress"),
+        payload.get("progress_percent") if data is not payload else None,
+        payload.get("progress") if data is not payload else None,
+    )
     if progress is not None:
         try:
             progress = float(progress)
@@ -178,30 +265,91 @@ def from_tautulli_webhook(payload: dict[str, Any]) -> PlexWatchEvent:
             progress = None
 
     duration_ms = _parse_duration_ms(
-        _clean_tautulli(data.get("duration") or data.get("duration_ms"))
+        _first_clean(data.get("duration"), data.get("duration_ms"), meta.get("duration"))
     )
+    raw_offset = _first_clean(data.get("view_offset_ms"), meta.get("viewOffset"))
+    view_offset_ms: Optional[float] = None
+    if raw_offset is not None:
+        try:
+            view_offset_ms = float(raw_offset)
+        except (TypeError, ValueError):
+            view_offset_ms = None
 
     rating_key = str(
-        _clean_tautulli(data.get("rating_key"))
-        or _clean_tautulli(data.get("ratingKey"))
-        or _clean_tautulli(data.get("session_key"))
-        or _clean_tautulli(data.get("id"))
+        _first_clean(
+            data.get("rating_key"),
+            data.get("ratingKey"),
+            data.get("session_key"),
+            data.get("id"),
+            meta.get("ratingKey"),
+        )
         or ""
     )
     title = str(
-        _clean_tautulli(data.get("title"))
-        or _clean_tautulli(data.get("full_title"))
+        _first_clean(data.get("title"), data.get("full_title"), meta.get("title"))
         or "Unknown"
     )
-    show = _clean_tautulli(data.get("grandparent_title") or data.get("show_name"))
+    show = _first_clean(
+        data.get("grandparent_title"),
+        data.get("show_name"),
+        meta.get("grandparentTitle"),
+    )
     library = str(
-        _clean_tautulli(data.get("library_name") or data.get("section_name")) or ""
+        _first_clean(
+            data.get("library_name"),
+            data.get("section_name"),
+            meta.get("librarySectionTitle"),
+        )
+        or ""
     )
     media_type = str(
-        _clean_tautulli(data.get("media_type") or data.get("type")) or "episode"
+        _first_clean(data.get("media_type"), data.get("type"), meta.get("type"))
+        or "episode"
     )
-    season = _parse_intish(data.get("season_num") or data.get("season"))
-    episode = _parse_intish(data.get("episode_num") or data.get("episode") or data.get("media_index"))
+    season = _parse_intish(
+        _first_clean(data.get("season_num"), data.get("season"), meta.get("parentIndex"))
+    )
+    episode = _parse_intish(
+        _first_clean(
+            data.get("episode_num"),
+            data.get("episode"),
+            data.get("media_index"),
+            meta.get("index"),
+        )
+    )
+
+    account = (
+        payload.get("Account")
+        or data.get("Account")
+        or payload.get("account")
+        or data.get("account")
+    )
+    account_title = None
+    account_id = None
+    if isinstance(account, dict):
+        account_title = _first_clean(
+            account.get("title"), account.get("username"), account.get("name")
+        )
+        account_id = _first_clean(account.get("id"))
+
+    raw_username = _first_clean(
+        data.get("username"),
+        data.get("user"),
+        payload.get("username"),
+        payload.get("user"),
+        account_title,
+    )
+    raw_user_id = _first_clean(
+        data.get("user_id"),
+        data.get("userId"),
+        payload.get("user_id"),
+        payload.get("userId"),
+        account_id,
+    )
+
+    progress_ratio = (
+        max(0.0, min(1.0, progress / 100.0)) if progress is not None else None
+    )
 
     event = PlexWatchEvent(
         rating_key=rating_key or title,
@@ -210,11 +358,15 @@ def from_tautulli_webhook(payload: dict[str, Any]) -> PlexWatchEvent:
         library_name=library,
         media_type=media_type,
         duration_ms=duration_ms,
+        view_offset_ms=view_offset_ms,
         progress_percent=progress,
-        watched=watched or (progress is not None and float(progress) >= 90),
+        progress_ratio=progress_ratio,
+        watched=watched,
         finished_at=datetime.now(timezone.utc),
         season_num=season,
         episode_num=episode,
+        username=str(raw_username) if raw_username is not None else None,
+        user_id=str(raw_user_id) if raw_user_id is not None else None,
     )
     return event
 
@@ -227,6 +379,8 @@ def ingest_plex_watch(
     cfg: Any = None,
 ) -> PlexIngestResult:
     cfg = cfg or get_settings().yaml_config.plex
+    if not _user_allowed(event, cfg):
+        return PlexIngestResult(accepted=False, reason="user_not_allowed")
     ratio = _ratio(event)
     if not event.watched and ratio < cfg.watch_threshold:
         return PlexIngestResult(
@@ -259,6 +413,8 @@ def ingest_plex_watch(
     is_movie = (content_type or "").strip().lower() in ("movie", "film") or (
         event.media_type or ""
     ).strip().lower() == "movie"
+    if is_movie and amount <= 0:
+        return PlexIngestResult(accepted=False, reason="missing_movie_duration")
     if is_movie:
         season = None
         episode = None

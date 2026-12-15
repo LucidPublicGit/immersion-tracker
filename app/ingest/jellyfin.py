@@ -13,7 +13,9 @@ from app.ingest.plex import (
     PlexIngestResult,
     PlexWatchEvent,
     _clean_tautulli,
+    _first_clean,
     _parse_intish,
+    _user_allowed,
     ingest_plex_watch,
 )
 
@@ -74,8 +76,11 @@ def from_jellyfin_webhook(payload: dict[str, Any]) -> PlexWatchEvent:
     data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
     ntype = _notification_type(payload, data)
 
-    progress = _clean_tautulli(
-        data.get("progress_percent") or data.get("progress") or payload.get("progress_percent")
+    progress = _first_clean(
+        data.get("progress_percent"),
+        data.get("progress"),
+        payload.get("progress_percent"),
+        payload.get("progress"),
     )
     if progress is not None:
         try:
@@ -89,20 +94,18 @@ def from_jellyfin_webhook(payload: dict[str, Any]) -> PlexWatchEvent:
     offset_ms = _ticks_to_ms(
         data.get("PlaybackPositionTicks") or data.get("playback_position_ticks") or data.get("view_offset_ms")
     )
-    if progress is None and duration_ms and offset_ms is not None and duration_ms > 0:
-        progress = (offset_ms / duration_ms) * 100.0
 
-    played = _truthy(
-        data.get("PlayedToCompletion")
-        or data.get("played_to_completion")
-        or data.get("Played")
-        or data.get("played")
-        or data.get("watched")
+    has_ptc = _first_clean(data.get("PlayedToCompletion"), data.get("played_to_completion")) is not None
+    played_to_completion = _truthy(
+        data.get("PlayedToCompletion") or data.get("played_to_completion")
     )
-    watched = played or (
-        ntype in ("playbackstop", "userdatasaved", "watched", "on_watched")
-        and progress is not None
-        and float(progress) >= 90
+    played_flag = _truthy(data.get("Played") or data.get("played"))
+    watched_flag = _truthy(data.get("watched"))
+    watched = (
+        played_to_completion
+        or watched_flag
+        or ntype in ("watched", "on_watched")
+        or (played_flag and (ntype == "userdatasaved" or not has_ptc))
     )
 
     item_type = str(
@@ -132,6 +135,31 @@ def from_jellyfin_webhook(payload: dict[str, Any]) -> PlexWatchEvent:
     episode = _parse_intish(data.get("EpisodeNumber") or data.get("episode_num") or data.get("episode"))
     year = _parse_intish(data.get("Year") or data.get("year"))
 
+    raw_username = _first_clean(
+        data.get("NotificationUsername"),
+        data.get("Username"),
+        data.get("UserName"),
+        data.get("username"),
+        data.get("user"),
+        payload.get("NotificationUsername"),
+        payload.get("Username"),
+        payload.get("UserName"),
+        payload.get("username"),
+        payload.get("user"),
+    )
+    raw_user_id = _first_clean(
+        data.get("UserId"),
+        data.get("user_id"),
+        data.get("userId"),
+        payload.get("UserId"),
+        payload.get("user_id"),
+        payload.get("userId"),
+    )
+
+    progress_ratio = (
+        max(0.0, min(1.0, progress / 100.0)) if progress is not None else None
+    )
+
     event = PlexWatchEvent(
         rating_key=rating_key or title,
         title=title,
@@ -141,11 +169,14 @@ def from_jellyfin_webhook(payload: dict[str, Any]) -> PlexWatchEvent:
         duration_ms=duration_ms,
         view_offset_ms=offset_ms,
         progress_percent=progress,
-        watched=bool(watched or (progress is not None and float(progress) >= 90)),
+        progress_ratio=progress_ratio,
+        watched=bool(watched),
         finished_at=datetime.now(timezone.utc),
         year=year,
         season_num=season,
         episode_num=episode,
+        username=str(raw_username) if raw_username is not None else None,
+        user_id=str(raw_user_id) if raw_user_id is not None else None,
     )
     event.__dict__["notification_type"] = ntype
     return event
@@ -157,6 +188,8 @@ def ingest_jellyfin_watch(db: Session, event: PlexWatchEvent) -> PlexIngestResul
         return PlexIngestResult(accepted=False, reason=f"ignored_event:{ntype}")
     settings = get_settings()
     cfg = settings.yaml_config.jellyfin
+    if not _user_allowed(event, cfg):
+        return PlexIngestResult(accepted=False, reason="user_not_allowed")
     if not event.library_name:
         try:
             event.library_name = _lookup_library(event.rating_key, settings.jellyfin_url, settings.jellyfin_api_key)
