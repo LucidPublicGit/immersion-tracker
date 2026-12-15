@@ -609,7 +609,13 @@ def _absorb_progress(
     """
     cfg = _cfg()
     if not bool(getattr(cfg, "use_position", True)):
-        return {"absorbed_seconds": 0.0, "buckets_touched": 0, "baselined": 0, "pending": pending}
+        return {
+            "absorbed_seconds": 0.0,
+            "buckets_touched": 0,
+            "baselined": 0,
+            "pending": pending,
+            "progress_credited_by_item": {},
+        }
 
     speed = max(1.0, float(getattr(cfg, "max_play_speed", 2.5) or 2.5))
     wm: dict[str, Any] = dict(_load_json_state(db, STATE_PROGRESS_WM, {}) or {})
@@ -626,6 +632,7 @@ def _absorb_progress(
     absorbed = 0.0
     touched = 0
     baselined = 0
+    progress_credited_by_item: dict[str, float] = {}
     now_ms = datetime.now(timezone.utc).timestamp() * 1000.0
     last_poll = _parse_iso_ms(get_state(db, STATE_LAST_POLL) or "")
     poll_wall = (
@@ -662,6 +669,12 @@ def _absorb_progress(
 
         prev = wm.get(key)
         title, author, media_type = _item_meta_from_sessions(sessions, item_id, ep_id)
+        if title == item_id and not author:
+            raw_mt = str(p.get("mediaType") or "").strip().lower()
+            if raw_mt:
+                media_type = raw_mt
+            elif ep_id:
+                media_type = "podcast"
 
         if not prev or bootstrap:
             wm[key] = {"currentTime": ct, "lastUpdate": lu}
@@ -717,6 +730,9 @@ def _absorb_progress(
         if dur > 0:
             row["duration_seconds"] = dur
         pending[key] = row
+        progress_credited_by_item[item_id] = (
+            progress_credited_by_item.get(item_id, 0.0) + credit
+        )
         absorbed += credit
         touched += 1
 
@@ -731,6 +747,7 @@ def _absorb_progress(
         "baselined": baselined,
         "pending": pending,
         "item_credited": item_credited,
+        "progress_credited_by_item": progress_credited_by_item,
     }
 
 
@@ -741,13 +758,16 @@ def _absorb_listening_stats(
     sessions: Optional[list[dict[str, Any]]] = None,
     pending: Optional[dict[str, Any]] = None,
     item_credited: Optional[dict[str, float]] = None,
+    progress_credited_by_item: Optional[dict[str, float]] = None,
     bootstrap: bool = False,
     persist: bool = True,
 ) -> dict[str, Any]:
     """
-    Raise pending so each item is at least ABS lifetime timeListening.
+    Credit residual ABS lifetime timeListening per item after reconciling
+    against playhead credits absorbed across all buckets of that item in this poll.
 
-    Uses item_credited totals so position credits already banked are not repeated.
+    Maintains per-item watermarks in STATE_STATS_WM so already-seen or
+    reconciled timeListening is never re-credited on subsequent polls.
     """
     cfg = _cfg()
     if not bool(getattr(cfg, "use_listening_stats", True)):
@@ -757,6 +777,10 @@ def _absorb_listening_stats(
     if not isinstance(items, dict):
         return {"absorbed_seconds": 0.0, "buckets_touched": 0, "pending": pending}
 
+    stats_wm: dict[str, float] = {
+        str(k): float(v)
+        for k, v in (_load_json_state(db, STATE_STATS_WM, {}) or {}).items()
+    }
     if item_credited is None:
         item_credited = {
             str(k): float(v)
@@ -765,6 +789,19 @@ def _absorb_listening_stats(
     if pending is None:
         pending = dict(_load_json_state(db, STATE_PENDING, {}) or {})
     sessions = sessions or []
+    prog_map: dict[str, float] = {
+        str(k): max(0.0, float(v or 0.0))
+        for k, v in (progress_credited_by_item or {}).items()
+    }
+    pending_by_item: dict[str, float] = {}
+    for row in pending.values():
+        if not isinstance(row, dict):
+            continue
+        rid = str(row.get("library_item_id") or "").strip()
+        if rid:
+            pending_by_item[rid] = pending_by_item.get(rid, 0.0) + max(
+                0.0, float(row.get("pending_seconds") or 0.0)
+            )
 
     absorbed = 0.0
     touched = 0
@@ -772,22 +809,36 @@ def _absorb_listening_stats(
         if not isinstance(raw, dict):
             continue
         iid = str(item_id).strip()
+        if not iid:
+            continue
         try:
             tl = float(raw.get("timeListening") or 0)
         except (TypeError, ValueError):
             continue
         if tl < 0:
             continue
-        already = float(item_credited.get(iid) or 0)
-        key = _bucket_key(iid, None)
-        pending_s = float((pending.get(key) or {}).get("pending_seconds") or 0)
-        floor = max(already, pending_s)
-        # Bootstrap: do not dump lifetime totals into pending (catch-up pass owns backfill).
+        # Bootstrap: record lifetime baseline without dumping history into pending.
         if bootstrap:
+            stats_wm[iid] = max(float(stats_wm.get(iid) or 0.0), tl)
             continue
-        if tl <= floor + 0.5:
+
+        prog_credited = prog_map.get(iid, 0.0)
+        if iid in stats_wm:
+            prev_tl = float(stats_wm.get(iid) or 0.0)
+        else:
+            # First sight in STATE_STATS_WM (brand-new item or upgrade from legacy
+            # state): subtract this poll's progress credits so already-banked
+            # lifetime totals are respected without double-counting this poll.
+            prior_credited = max(0.0, float(item_credited.get(iid) or 0.0) - prog_credited)
+            prior_pending = max(0.0, float(pending_by_item.get(iid) or 0.0) - prog_credited)
+            prev_tl = max(prior_credited, prior_pending)
+
+        stats_delta = max(0.0, tl - prev_tl)
+        stats_wm[iid] = max(prev_tl, tl)
+        residual = max(0.0, stats_delta - prog_credited)
+        if residual <= 0.5:
             continue
-        delta = tl - floor
+
         title, author, media_type = _meta_from_stats_item(raw, iid)
         st, sa, sm = _item_meta_from_sessions(sessions, iid, None)
         if st and st != iid:
@@ -801,15 +852,16 @@ def _absorb_listening_stats(
             title=title,
             author=author,
             media_type=media_type,
-            delta=delta,
+            delta=residual,
             activity_at=datetime.now(timezone.utc),
             source_tag="stats",
             item_credited=item_credited,
         )
-        absorbed += delta
+        absorbed += residual
         touched += 1
 
     if persist:
+        _save_json_state(db, STATE_STATS_WM, stats_wm)
         _save_json_state(db, STATE_ITEM_CREDITED, item_credited)
         _save_json_state(db, STATE_PENDING, pending)
         db.commit()
@@ -818,6 +870,7 @@ def _absorb_listening_stats(
         "buckets_touched": touched,
         "pending": pending,
         "item_credited": item_credited,
+        "stats_watermarks": stats_wm,
     }
 
 
@@ -969,7 +1022,25 @@ def _position_catchup(
         absorbed += delta
         touched += 1
 
+    stats_wm: dict[str, float] = {
+        str(k): float(v)
+        for k, v in (_load_json_state(db, STATE_STATS_WM, {}) or {}).items()
+    }
+    for item_id, raw in items.items():
+        if not isinstance(raw, dict):
+            continue
+        iid = str(item_id).strip()
+        if not iid:
+            continue
+        try:
+            tl = float(raw.get("timeListening") or 0)
+        except (TypeError, ValueError):
+            continue
+        if tl >= 0:
+            stats_wm[iid] = max(float(stats_wm.get(iid) or 0.0), tl)
+
     _save_json_state(db, STATE_PROGRESS_WM, wm)
+    _save_json_state(db, STATE_STATS_WM, stats_wm)
     _save_json_state(db, STATE_ITEM_CREDITED, item_credited)
     _save_json_state(db, STATE_PENDING, pending)
     db.commit()
@@ -1066,36 +1137,43 @@ def poll_sessions(db: Session) -> dict[str, Any]:
         if do_bootstrap:
             set_state(db, STATE_BOOTSTRAPPED, "true")
             set_state(db, STATE_SEEDED, "true")
+            set_state(db, STATE_CATCHUP, "true")
             messages.append("bootstrapped; historical listening skipped")
 
-    # listening-stats floor (lifetime TL per item)
-    stats_part = _absorb_listening_stats(
-        db,
-        stats,
-        sessions=sessions,
-        pending=pending,
-        bootstrap=do_bootstrap,
-        persist=True,
+    # Playhead deltas (yaabsa/ABS bookmark) FIRST so item-level stats can
+    # reconcile against every (item_id, episode_id) bucket credited this poll.
+    prog_skip = (
+        set(sess_part.get("credited_keys") or set()) if credit_sessions else set()
     )
-    absorbed += float(stats_part.get("absorbed_seconds") or 0)
-    touched += int(stats_part.get("buckets_touched") or 0)
-    pending = stats_part.get("pending") or pending
-
-    # Playhead deltas (yaabsa/ABS bookmark), wall-clock capped
     prog_part = _absorb_progress(
         db,
         progress_rows,
         sessions=sessions,
         pending=pending,
         bootstrap=do_bootstrap,
-        skip_keys=set(),  # max-with-stats handled by separate sources; small overlap ok
+        skip_keys=prog_skip,
         persist=True,
     )
-    # Avoid double-count when stats already covered same seconds this poll:
-    # position credits are still valuable when stats lag; keep both but that's rare.
     absorbed += float(prog_part.get("absorbed_seconds") or 0)
     touched += int(prog_part.get("buckets_touched") or 0)
     pending = prog_part.get("pending") or pending
+    item_credited = prog_part.get("item_credited")
+    progress_credited_by_item = prog_part.get("progress_credited_by_item") or {}
+
+    # listening-stats residual (lifetime TL per item minus progress already credited)
+    stats_part = _absorb_listening_stats(
+        db,
+        stats,
+        sessions=sessions,
+        pending=pending,
+        item_credited=item_credited,
+        progress_credited_by_item=progress_credited_by_item,
+        bootstrap=do_bootstrap,
+        persist=True,
+    )
+    absorbed += float(stats_part.get("absorbed_seconds") or 0)
+    touched += int(stats_part.get("buckets_touched") or 0)
+    pending = stats_part.get("pending") or pending
 
     # One-shot: playhead ahead of ABS timeListening (your medium ~84m vs ~9m TL case)
     if not catchup_done and not do_bootstrap:
@@ -1319,6 +1397,121 @@ def build_preview(db: Session, *, refresh: bool = True) -> dict[str, Any]:
     }
 
 
+def discard_pending(
+    db: Session,
+    keys: Optional[list[str]] = None,
+) -> dict[str, Any]:
+    """
+    Discard one, several, or all pending listening buckets without logging.
+
+    Preserves/advances watermarks (STATE_STATS_WM, STATE_PROGRESS_WM,
+    STATE_WATERMARKS, STATE_ITEM_CREDITED) so discarded seconds are never
+    re-credited on subsequent polls.
+    """
+    pending: dict[str, Any] = dict(_load_json_state(db, STATE_PENDING, {}) or {})
+    progress_wm: dict[str, Any] = dict(_load_json_state(db, STATE_PROGRESS_WM, {}) or {})
+    stats_wm: dict[str, float] = {
+        str(k): float(v)
+        for k, v in (_load_json_state(db, STATE_STATS_WM, {}) or {}).items()
+    }
+    item_credited: dict[str, float] = {
+        str(k): float(v)
+        for k, v in (_load_json_state(db, STATE_ITEM_CREDITED, {}) or {}).items()
+    }
+    now_ms = datetime.now(timezone.utc).timestamp() * 1000.0
+
+    if not keys:
+        target_keys = list(pending.keys())
+    else:
+        seen: set[str] = set()
+        target_keys = []
+        for raw_k in keys:
+            k = str(raw_k)
+            if k in pending and k not in seen:
+                seen.add(k)
+                target_keys.append(k)
+
+    discarded: list[dict[str, Any]] = []
+    for k in target_keys:
+        row = pending.pop(k)
+        if not isinstance(row, dict):
+            continue
+        try:
+            secs = max(0.0, float(row.get("pending_seconds") or 0.0))
+        except (TypeError, ValueError):
+            secs = 0.0
+        item_id = str(row.get("library_item_id") or "").strip()
+        try:
+            bookmark_s = max(0.0, float(row.get("bookmark_seconds") or 0.0))
+        except (TypeError, ValueError):
+            bookmark_s = 0.0
+
+        # Ensure playhead watermark stays at or above the discarded bookmark.
+        if bookmark_s > 0:
+            prev_pw = progress_wm.get(k)
+            prev_ct = (
+                float(prev_pw.get("currentTime") or 0.0)
+                if isinstance(prev_pw, dict)
+                else 0.0
+            )
+            prev_lu = (
+                float(prev_pw.get("lastUpdate") or 0.0)
+                if isinstance(prev_pw, dict)
+                else 0.0
+            )
+            progress_wm[k] = {
+                "currentTime": max(prev_ct, bookmark_s),
+                "lastUpdate": prev_lu or now_ms,
+            }
+
+        # Keep item_credited and stats watermark at or above discarded credit so
+        # subsequent stats/catch-up polls never re-credit discarded seconds.
+        if item_id:
+            item_credited[item_id] = max(
+                float(item_credited.get(item_id) or 0.0), secs
+            )
+            sources = row.get("sources") if isinstance(row.get("sources"), dict) else {}
+            try:
+                stats_src = max(0.0, float(sources.get("stats") or 0.0))
+            except (TypeError, ValueError):
+                stats_src = 0.0
+            if item_id in stats_wm:
+                stats_wm[item_id] = max(float(stats_wm[item_id]), stats_src)
+            elif stats_src > 0:
+                stats_wm[item_id] = stats_src
+
+        discarded.append(
+            {
+                "key": k,
+                "title": row.get("title") or k,
+                "library_item_id": item_id or row.get("library_item_id"),
+                "episode_id": row.get("episode_id"),
+                "discarded_seconds": round(secs, 2),
+                "discarded_minutes": round(secs / 60.0, 2),
+            }
+        )
+
+    _save_json_state(db, STATE_PENDING, pending)
+    _save_json_state(db, STATE_PROGRESS_WM, progress_wm)
+    _save_json_state(db, STATE_STATS_WM, stats_wm)
+    _save_json_state(db, STATE_ITEM_CREDITED, item_credited)
+    db.commit()
+
+    total_s = round(sum(float(d["discarded_seconds"]) for d in discarded), 2)
+    return {
+        "ok": True,
+        "discarded": discarded,
+        "discarded_count": len(discarded),
+        "discarded_seconds": total_s,
+        "discarded_minutes": round(total_s / 60.0, 2),
+        "message": (
+            f"discarded {len(discarded)} item(s)"
+            if discarded
+            else "nothing discarded"
+        ),
+    }
+
+
 def submit_pending(
     db: Session,
     *,
@@ -1326,6 +1519,8 @@ def submit_pending(
     only_min: bool = False,
     only_auto_ready: bool = False,
     min_minutes: Optional[float] = None,
+    submit_to_tadoku: Optional[bool] = None,
+    push_immediately: Optional[bool] = None,
 ) -> dict[str, Any]:
     """Create logs from pending buckets; clear submitted time."""
     cfg = _cfg()
@@ -1384,7 +1579,6 @@ def submit_pending(
                 series_key=series_key,
                 source_ref=source_ref,
                 notes=" · ".join(notes_parts),
-                tadoku_mode_override=(cfg.tadoku_default or None) or None,
                 timestamp=now,
             )
             created.append(
@@ -1394,6 +1588,8 @@ def submit_pending(
                     "amount": amount,
                     "key": key,
                     "source_ref": source_ref,
+                    "tadoku_mode": entry.tadoku_mode,
+                    "tadoku_status": entry.tadoku_status,
                 }
             )
             # clear bucket
@@ -1408,12 +1604,34 @@ def submit_pending(
     _save_json_state(db, STATE_PENDING, pending)
     db.commit()
 
-    # Inbox approve already reviewed the listen — push Tadoku same as GSM submit.
+    # Honor resolved Tadoku mode (CatalogItem.tadoku_override > cfg.tadoku_default >
+    # content_type_defaults > pending). Only push immediately when explicitly
+    # requested (submit_to_tadoku/push_immediately=True) OR when resolved mode is
+    # auto/ready and auto_submit_on_approve is enabled. Never push mode=never.
+    explicit_push = (
+        submit_to_tadoku if submit_to_tadoku is not None else push_immediately
+    )
+    tadoku_cfg = get_settings().yaml_config.tadoku
+    auto_submit = bool(getattr(tadoku_cfg, "auto_submit_on_approve", True))
+    to_push_ids: list[int] = []
+    for c in created:
+        mode = (c.get("tadoku_mode") or "").strip().lower()
+        status = (c.get("tadoku_status") or "").strip().lower()
+        if mode == "never" or status == "skipped":
+            continue
+        if explicit_push is True:
+            to_push_ids.append(c["id"])
+        elif explicit_push is False:
+            continue
+        elif (mode == "auto" or status == "ready") and auto_submit:
+            to_push_ids.append(c["id"])
+
     submitted = None
-    if created:
+    if to_push_ids:
         from app.tadoku.queue import approve_many
 
-        submitted = approve_many(db, [c["id"] for c in created])
+        submitted = approve_many(db, to_push_ids)
+    if created:
         set_state(db, STATE_LAST_SUBMIT, datetime.now(timezone.utc).isoformat())
         db.commit()
 
@@ -1480,21 +1698,14 @@ def process_daily_time_export(db: Session, *, force: bool = False) -> dict[str, 
     today = now.date().isoformat()
 
     if not force:
-        if now.hour != hour:
+        if now.hour < hour:
             return {
                 "ok": True,
                 "skipped": True,
-                "reason": "wrong_hour",
+                "reason": "before_hour",
                 "local_hour": now.hour,
                 "target_hour": hour,
                 "timezone": str(tz),
-                "poll": poll,
-            }
-        if now.minute > 5:
-            return {
-                "ok": True,
-                "skipped": True,
-                "reason": "past_window",
                 "poll": poll,
             }
         last = (get_state(db, STATE_LAST_DAILY) or "").strip()
@@ -1504,6 +1715,25 @@ def process_daily_time_export(db: Session, *, force: bool = False) -> dict[str, 
                 "skipped": True,
                 "reason": "already_ran_today",
                 "date": today,
+                "poll": poll,
+            }
+
+    if poll.get("ok") is False:
+        pending_now = _load_json_state(db, STATE_PENDING, {}) or {}
+        has_pending = any(
+            isinstance(b, dict) and float(b.get("pending_seconds") or 0) > 0
+            for b in pending_now.values()
+        )
+        if not has_pending:
+            return {
+                "ok": False,
+                "skipped": True,
+                "reason": "poll_failed",
+                "error": poll.get("error"),
+                "daily": True,
+                "local_date": today,
+                "timezone": str(tz),
+                "target_hour": hour,
                 "poll": poll,
             }
 

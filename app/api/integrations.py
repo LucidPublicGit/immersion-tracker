@@ -171,6 +171,38 @@ def abs_submit(body: dict | None = None, db: Session = Depends(get_db)):
     return result
 
 
+@router.post("/abs/discard")
+def abs_discard(body: dict | None = None, db: Session = Depends(get_db)):
+    """
+    Discard pending ABS listening bucket(s) without creating logs.
+
+    Body (optional):
+      key: str — single bucket key
+      keys: [bucket keys] — subset; omit/empty = discard all pending
+    """
+    from app.ingest.audiobookshelf import build_preview, discard_pending
+
+    body = body or {}
+    keys = body.get("keys")
+    single_key = body.get("key")
+    if keys is not None and not isinstance(keys, list):
+        raise HTTPException(status_code=400, detail="keys must be a list")
+    if keys is None and single_key is not None:
+        if not isinstance(single_key, str) or not single_key.strip():
+            raise HTTPException(status_code=400, detail="key must be a non-empty string")
+        keys = [single_key.strip()]
+    result = discard_pending(db, keys=keys)
+    preview = build_preview(db, refresh=False)
+    return {
+        "ok": True,
+        "discarded": result["discarded"],
+        "discarded_count": result["discarded_count"],
+        "discarded_minutes": result["discarded_minutes"],
+        "message": result["message"],
+        "preview": preview,
+    }
+
+
 @router.post("/abs/auto-export")
 def abs_auto_export_route(db: Session = Depends(get_db)):
     from app.ingest.audiobookshelf import process_auto_export

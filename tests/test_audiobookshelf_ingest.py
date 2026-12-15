@@ -110,7 +110,7 @@ def test_delta_then_submit(db):
     assert prev["total_pending_minutes"] == pytest.approx(10.0)
     assert prev["entries"][0]["meets_min"] is True
 
-    result = submit_pending(db, keys=None)
+    result = submit_pending(db, keys=None, submit_to_tadoku=True)
     assert result["created_count"] == 1
     assert result.get("submitted") is not None
     logs = db.query(LogEntry).filter(LogEntry.source == "audiobookshelf").all()

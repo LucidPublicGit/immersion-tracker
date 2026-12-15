@@ -2660,8 +2660,24 @@ function absSyncSelectionUI(){
     const n=_absSelected.size;
     hint.textContent=n? (n+' selected') : '';
   }
+  document.querySelectorAll('#abs-preview-rows .abs-row-log,#abs-preview-rows .abs-row-discard').forEach(b=>{
+    b.disabled=_absBusy;
+  });
+}
+function ensureAbsDiscardStyles(){
+  if(typeof document==='undefined' || document.getElementById('abs-discard-styles')) return;
+  const st=document.createElement('style');
+  st.id='abs-discard-styles';
+  st.textContent=`
+    .fold-abs .abs-col-log,.fold-abs .abs-td-log{width:auto;white-space:nowrap}
+    .fold-abs .abs-row-actions{display:inline-flex;align-items:center;gap:0.3rem;justify-content:flex-end}
+    .fold-abs .abs-row-discard{margin:0;padding:0.28rem 0.5rem;font-size:0.76rem;line-height:1.2}
+    .fold-abs .abs-row-discard.is-armed{background:var(--red-bg,rgba(244,63,94,0.18));border-color:rgba(251,113,133,0.6);color:var(--red,#fb7185)}
+  `;
+  document.head.appendChild(st);
 }
 function absPaintRows(entries){
+  ensureAbsDiscardStyles();
   _absEntries=entries||[];
   const tb=document.getElementById('abs-preview-rows');
   if(!tb) return;
@@ -2695,7 +2711,7 @@ function absPaintRows(entries){
         <div class="abs-mins-val">${absFmtHM(e.pending_minutes||0)}</div>
         <div class="abs-mins-k">to log</div>
       </td>
-      <td class="abs-td-log"><button type="button" class="secondary abs-row-log" data-log-key="${escapeHtml(e.key)}">Log</button></td>
+      <td class="abs-td-log"><div class="abs-row-actions"><button type="button" class="secondary abs-row-log" data-log-key="${escapeHtml(e.key)}">Log</button><button type="button" class="secondary abs-row-discard" data-discard-key="${escapeHtml(e.key)}" data-discard-title="${escapeHtml(e.title||e.key)}" title="Discard pending minutes without logging (won't re-credit)">Discard</button></div></td>
     </tr>`;
   }).join('');
   tb.querySelectorAll('input[data-key]').forEach(inp=>{
@@ -2711,7 +2727,50 @@ function absPaintRows(entries){
       if(k) absLogToTadoku({keys:[k]});
     });
   });
+  tb.querySelectorAll('[data-discard-key]').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      const k=btn.getAttribute('data-discard-key');
+      const title=btn.getAttribute('data-discard-title')||k;
+      if(k) absDiscardPending(k, btn, title);
+    });
+  });
   absSyncSelectionUI();
+}
+async function absDiscardPending(key, btn, title){
+  if(_absBusy || !key) return;
+  if(!armButtonConfirm(btn, 'Confirm?')) return;
+  _absBusy=true;
+  absSyncSelectionUI();
+  absSetMsg(`Discarding ${title||key}…`);
+  try{
+    const r=await fetch('/api/abs/discard',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({keys:[key]}),
+    });
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.detail||j.message||r.statusText);
+    _absSelected.delete(key);
+    const p=j.preview;
+    if(p && typeof p==='object'){
+      const entries=p.entries||[];
+      const total=Number(p.total_pending_minutes||0);
+      _lastAbsDigest=JSON.stringify({total:p.total_pending_minutes,entries});
+      if(p.prefs) absPaintPrefs(p.prefs);
+      absSetCount(total);
+      absPaintRows(entries);
+      absPaintTimeline({...p, entries});
+    }else{
+      await loadAbsPanel({preserveMsg:true});
+    }
+    const label=title?`Discarded pending minutes for ${title}`:(j.message||'Discarded pending minutes');
+    absSetMsg(label,'ok');
+  }catch(e){
+    absSetMsg(e.message||String(e),'bad');
+  }finally{
+    _absBusy=false;
+    absSyncSelectionUI();
+  }
 }
 let _lastAbsDigest='';
 async function loadAbsPanel(opts){
@@ -2723,6 +2782,7 @@ async function loadAbsPanel(opts){
   if(bg && queueInteractionActive(fold)) return;
   try{
     const st=await (await fetch('/api/abs/status',{cache:'no-store'})).json();
+    if(bg && queueInteractionActive(fold)) return;
     absPaintPrefs(st.prefs||{});
     if(!st.enabled){
       absSetBanner('Audiobookshelf disabled in settings.yaml','warn');
@@ -2736,6 +2796,8 @@ async function loadAbsPanel(opts){
       return;
     }
     const p=await (await fetch('/api/abs/preview?refresh=true',{cache:'no-store'})).json();
+    // Re-check after async fetch so an armed Discard confirmation or active input is never wiped mid-fetch.
+    if(bg && queueInteractionActive(fold)) return;
     const digest=JSON.stringify({total:p.total_pending_minutes,entries:p.entries});
     if(bg && digest===_lastAbsDigest) return;
     _lastAbsDigest=digest;
