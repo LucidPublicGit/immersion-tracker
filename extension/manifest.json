@@ -91,12 +91,12 @@
         "https://youtube.com/*",
         "https://m.youtube.com/*"
       ],
-      "js": ["browser-api.js", "content.js"],
+      "js": ["browser-api.js", "lang-filter.js", "content.js"],
       "run_at": "document_idle"
     }
   ],
   "background": {
-    "scripts": ["account-select.js", "shared.js", "background.js"],
+    "scripts": ["account-select.js", "shared.js", "lang-filter.js", "background.js"],
     "service_worker": "background.js"
   },
   "options_ui": {

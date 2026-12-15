@@ -4,7 +4,7 @@
  *
  * Works as Chromium service worker or Firefox background script.
  */
-/* global browser, chrome, pickHistoryAccount, authUserIndex, parseAccountSwitcherPayload, accountMatchesAllow, matchedAllowHandle, parseHistoryAccountName */
+/* global browser, chrome, pickHistoryAccount, authUserIndex, parseAccountSwitcherPayload, accountMatchesAllow, matchedAllowHandle, parseHistoryAccountName, ImmersionLangFilter */
 
 try {
   if (typeof pickHistoryAccount !== "function" && typeof importScripts === "function") {
@@ -12,6 +12,9 @@ try {
   }
   if (typeof ensureDeployedServer !== "function" && typeof importScripts === "function") {
     importScripts("shared.js");
+  }
+  if (typeof ImmersionLangFilter === "undefined" && typeof importScripts === "function") {
+    importScripts("lang-filter.js");
   }
 } catch (e) {
   console.error("[immersion-tracker] background helpers load failed", e);
@@ -48,10 +51,17 @@ try {
   const FLUSH_COOLDOWN_MS = 2_000;
   const HISTORY_MAX_PAGES = 12;
   const HISTORY_MAX_VIDEOS = 400;
-  /** videoId -> { durationSeconds, language, title, channelId, channelTitle, at } */
+  /** videoId -> { v: 2, durationSeconds, language, languageConfidence, languageReason, category, ... } */
   const VIDEO_META_CACHE_KEY = "ytVideoMetaCache";
+  const VIDEO_META_CACHE_VERSION = 2;
   const VIDEO_META_CACHE_MAX = 2500;
   const VIDEO_META_CACHE_TTL_MS = 30 * 86400000;
+
+  function getLangFilter() {
+    return typeof ImmersionLangFilter !== "undefined" && ImmersionLangFilter
+      ? ImmersionLangFilter
+      : null;
+  }
 
   /** @type {Map<string, number>} videoId -> last progress write ms */
   const progressThrottle = new Map();
@@ -211,6 +221,8 @@ try {
       r === "viewer_not_allowlisted" ||
       r === "viewer_unknown_with_allowlist" ||
       r === "extension_disabled" ||
+      r === "music_category" ||
+      r.startsWith("non_japanese_language") ||
       r.startsWith("below_threshold") ||
       r.startsWith("below_min_watched")
     );
@@ -233,6 +245,13 @@ try {
     }
     if (r === "channel_blocked") return "uploader channel blocked on server";
     if (r === "channel_not_allowlisted") return "uploader not on server allowlist";
+    if (r === "music_category") return "Music category skipped on server";
+    if (r.startsWith("non_japanese_language")) {
+      const lang = r.split(":")[1] || "";
+      return lang
+        ? "non-Japanese language (" + lang + ") rejected on server"
+        : "non-Japanese language rejected on server";
+    }
     if (r === "duplicate") return "already logged (this video was logged before)";
     if (r.startsWith("below_threshold")) return "below watch threshold on server";
     if (r.startsWith("below_min_watched")) {
@@ -1302,6 +1321,75 @@ try {
     return "";
   }
 
+  function extractChannelIdFromLockupNode(node, depth, out) {
+    if (!node || typeof node !== "object" || depth > 8) return;
+    if (out.ucId) return;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        extractChannelIdFromLockupNode(item, depth + 1, out);
+        if (out.ucId) return;
+      }
+      return;
+    }
+    if (node.browseEndpoint && typeof node.browseEndpoint === "object") {
+      const bid = String(node.browseEndpoint.browseId || "").trim();
+      if (/^UC[\w-]{22}$/.test(bid)) {
+        out.ucId = bid;
+        return;
+      }
+      const canon = String(node.browseEndpoint.canonicalBaseUrl || "").trim();
+      if (!out.handle && canon) {
+        const cm = canon.match(/\/channel\/(UC[\w-]{22})/);
+        if (cm) {
+          out.ucId = cm[1];
+          return;
+        }
+        const hm = canon.match(/\/@([^/?#]+)/);
+        if (hm) out.handle = "@" + decodeMaybe(hm[1]);
+      }
+    }
+    if (
+      node.webCommandMetadata &&
+      typeof node.webCommandMetadata === "object" &&
+      node.webCommandMetadata.url
+    ) {
+      const u = String(node.webCommandMetadata.url);
+      const cm = u.match(/\/channel\/(UC[\w-]{22})/);
+      if (cm) {
+        out.ucId = cm[1];
+        return;
+      }
+      if (!out.handle) {
+        const hm = u.match(/\/@([^/?#]+)/);
+        if (hm) out.handle = "@" + decodeMaybe(hm[1]);
+      }
+    }
+    for (const k of Object.keys(node)) {
+      if (out.ucId) return;
+      const v = node[k];
+      if (v && typeof v === "object") {
+        extractChannelIdFromLockupNode(v, depth + 1, out);
+      }
+    }
+  }
+
+  function extractLockupChannelId(lvm, meta) {
+    const out = { ucId: "", handle: "" };
+    // Inspect metadata / avatar / byline subtrees first (never unrelated thumbnails)
+    const roots = [
+      meta && meta.image,
+      meta && meta.contentMetadata,
+      meta && meta.metadata,
+      lvm && lvm.metadata,
+    ];
+    for (const r of roots) {
+      if (!r) continue;
+      extractChannelIdFromLockupNode(r, 0, out);
+      if (out.ucId) return out.ucId;
+    }
+    return out.handle || "";
+  }
+
   function walkCollect(obj, out, sectionDate) {
     if (!obj || typeof obj !== "object") return;
     if (Array.isArray(obj)) {
@@ -1392,10 +1480,9 @@ try {
 
         const isShort =
           !!(vr.navigationEndpoint && vr.navigationEndpoint.reelWatchEndpoint) ||
-          /short/i.test(len) ||
-          (durationSeconds > 0 &&
-            durationSeconds <= 60 &&
-            /shorts/i.test(JSON.stringify(vr.navigationEndpoint || {})));
+          /^shorts?$/i.test(String(len || "").trim()) ||
+          ((durationSeconds === 0 || durationSeconds <= 180) &&
+            /reelWatchEndpoint|\/shorts\//i.test(JSON.stringify(vr.navigationEndpoint || {})));
 
         const isLive =
           (vr.badges || []).some((b) =>
@@ -1471,6 +1558,9 @@ try {
                 first;
               channelTitle = runsText(textSrc) || "";
             }
+          } catch (_) {}
+          try {
+            channelId = extractLockupChannelId(lvm, meta);
           } catch (_) {}
 
           // Duration badges on lockup image overlays (several YT layout variants)
@@ -1572,10 +1662,18 @@ try {
             thumbnail = "https://i.ytimg.com/vi/" + contentId + "/hqdefault.jpg";
           }
 
+          const lvmSlice = JSON.stringify(lvm).slice(0, 3000);
           const isShort =
-            durationSeconds > 0 &&
-            durationSeconds <= 60 &&
-            /short/i.test(JSON.stringify(lvm).slice(0, 2000));
+            !!(
+              lvm.rendererContext &&
+              lvm.rendererContext.commandContext &&
+              /reelWatchEndpoint|\/shorts\//i.test(
+                JSON.stringify(lvm.rendererContext.commandContext)
+              )
+            ) ||
+            /^shorts?$/i.test(String(durationText || "").trim()) ||
+            ((durationSeconds === 0 || durationSeconds <= 180) &&
+              /shortsLockupViewModel|reelWatchEndpoint|\/shorts\//i.test(lvmSlice));
 
           out.push({
             videoId: contentId,
@@ -1589,7 +1687,44 @@ try {
             sectionLabel: nextSection || sectionDate || "",
             isShort: !!isShort,
             isLive: false,
-            url: "https://www.youtube.com/watch?v=" + contentId,
+            isLiveNow: false,
+            url: isShort
+              ? "https://www.youtube.com/shorts/" + contentId
+              : "https://www.youtube.com/watch?v=" + contentId,
+          });
+        }
+      } catch (_) {}
+    }
+
+    if (obj.shortsLockupViewModel) {
+      try {
+        const slvm = obj.shortsLockupViewModel;
+        const vid =
+          (slvm.onTap &&
+            slvm.onTap.innertubeCommand &&
+            slvm.onTap.innertubeCommand.reelWatchEndpoint &&
+            slvm.onTap.innertubeCommand.reelWatchEndpoint.videoId) ||
+          (slvm.entityId && String(slvm.entityId).replace(/^shorts-shelf-item-/, "")) ||
+          "";
+        if (/^[\w-]{11}$/.test(vid)) {
+          const title =
+            runsText(slvm.overlayMetadata && slvm.overlayMetadata.primaryText) ||
+            slvm.accessibilityText ||
+            vid;
+          out.push({
+            videoId: vid,
+            title: String(title || vid).trim(),
+            channelId: "",
+            channelTitle: "",
+            durationSeconds: 0,
+            durationText: "SHORTS",
+            percentWatched: extractWatchProgress(slvm, 0),
+            thumbnail: "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg",
+            sectionLabel: nextSection || sectionDate || "",
+            isShort: true,
+            isLive: false,
+            isLiveNow: false,
+            url: "https://www.youtube.com/shorts/" + vid,
           });
         }
       } catch (_) {}
@@ -1786,6 +1921,33 @@ try {
 
   function detailsFromPlayerJson(j) {
     if (!j || typeof j !== "object") return null;
+    const lf = getLangFilter();
+    if (lf && typeof lf.extractSpokenSignalsFromPlayer === "function") {
+      const sig = lf.extractSpokenSignalsFromPlayer(j);
+      if (!(sig.durationSeconds > 0) && !sig.title && !sig.channelId) return null;
+      const cls = lf.classifyVideoLanguage(sig);
+      return {
+        durationSeconds: sig.durationSeconds,
+        title: sig.title,
+        channelId: sig.channelId,
+        channelTitle: sig.channelTitle,
+        description: sig.description,
+        category: sig.category,
+        originalAudioLanguage: sig.originalAudioLanguage,
+        defaultAudioLanguage: sig.defaultAudioLanguage,
+        asrLanguage: sig.asrLanguage,
+        captionLanguages: sig.captionLanguages,
+        isLiveNow: sig.isLiveNow,
+        isLive: sig.isLiveNow,
+        isLiveContent: sig.isLiveContent,
+        isShort: sig.isShort,
+        language: cls.language,
+        languageConfidence: cls.confidence,
+        languageReason: cls.reason,
+      };
+    }
+
+    // Minimal fallback when ImmersionLangFilter is absent (bare test VMs)
     const details = j.videoDetails || {};
     const micro =
       (j.microformat && j.microformat.playerMicroformatRenderer) || {};
@@ -1793,7 +1955,14 @@ try {
       parseInt(details.lengthSeconds, 10) ||
       parseInt(micro.lengthSeconds, 10) ||
       0;
-    let language = "";
+    const isLiveNow =
+      details.isLive === true ||
+      details.isLive === "true" ||
+      Boolean(micro.liveBroadcastDetails && micro.liveBroadcastDetails.isLiveNow === true);
+    const defaultAudioLanguage = normalizeLangCode(
+      details.defaultAudioLanguage || micro.audioLanguage || ""
+    );
+    let asrLanguage = "";
     try {
       const tracks =
         (j.captions &&
@@ -1801,23 +1970,36 @@ try {
           j.captions.playerCaptionsTracklistRenderer.captionTracks) ||
         [];
       for (const t of tracks) {
-        const code = String((t && t.languageCode) || "").toLowerCase();
-        if (code.startsWith("ja")) {
-          language = "ja";
-          break;
+        if (t && (t.kind === "asr" || (t.vssId && String(t.vssId).startsWith("a.")))) {
+          const code = normalizeLangCode(t.languageCode || t.vssId);
+          if (code) {
+            asrLanguage = code;
+            break;
+          }
         }
-        if (!language && code) language = code.split("-")[0];
       }
     } catch (_) {}
-    if (!language && hasJapaneseScript(details.title || "")) language = "ja";
+    const spoken = defaultAudioLanguage || asrLanguage || "";
+    const language = spoken || (hasJapaneseScript(details.title || "") ? "ja" : "");
     if (!(length > 0) && !details.title && !details.channelId) return null;
     return {
       durationSeconds: length > 0 ? length : 0,
       title: details.title || "",
       channelId: details.channelId || "",
       channelTitle: details.author || "",
-      isLive: !!(details.isLive || details.isLiveContent),
+      description: String(details.shortDescription || "").slice(0, 1200),
+      category: micro.category ? String(micro.category) : "",
+      originalAudioLanguage: "",
+      defaultAudioLanguage,
+      asrLanguage,
+      captionLanguages: [],
+      isLiveNow,
+      isLive: isLiveNow,
+      isLiveContent: details.isLiveContent === true || details.isLiveContent === "true",
+      isShort: details.isShort === true,
       language,
+      languageConfidence: spoken ? (spoken === "ja" ? "high" : "non_ja") : language === "ja" ? "medium" : "unknown",
+      languageReason: spoken ? "audio:" + spoken : language === "ja" ? "title:kana" : "unknown",
     };
   }
 
@@ -1930,22 +2112,45 @@ try {
           }
         }
       }
-      let language = (fromPlayer && fromPlayer.language) || "";
-      if (!language && hasJapaneseScript(title)) language = "ja";
-      return {
-        durationSeconds: length,
-        title: title || "",
-        channelId: channelId || "",
-        channelTitle: channelTitle || "",
-        isLive: !!(fromPlayer && fromPlayer.isLive),
-        language,
-      };
+      const base = Object.assign(
+        {
+          durationSeconds: length,
+          title: title || "",
+          channelId: channelId || "",
+          channelTitle: channelTitle || "",
+          description: (fromPlayer && fromPlayer.description) || "",
+          category: (fromPlayer && fromPlayer.category) || "",
+          originalAudioLanguage: (fromPlayer && fromPlayer.originalAudioLanguage) || "",
+          defaultAudioLanguage: (fromPlayer && fromPlayer.defaultAudioLanguage) || "",
+          asrLanguage: (fromPlayer && fromPlayer.asrLanguage) || "",
+          isLiveNow: !!(fromPlayer && fromPlayer.isLiveNow),
+          isLive: !!(fromPlayer && fromPlayer.isLiveNow),
+          isLiveContent: !!(fromPlayer && fromPlayer.isLiveContent),
+          isShort: !!(fromPlayer && fromPlayer.isShort),
+        },
+        {}
+      );
+      const lf = getLangFilter();
+      if (lf && typeof lf.classifyVideoLanguage === "function") {
+        const cls = lf.classifyVideoLanguage(base);
+        base.language = cls.language;
+        base.languageConfidence = cls.confidence;
+        base.languageReason = cls.reason;
+      } else {
+        base.language =
+          (fromPlayer && fromPlayer.language) || (hasJapaneseScript(title) ? "ja" : "");
+        base.languageConfidence = (fromPlayer && fromPlayer.languageConfidence) || "";
+        base.languageReason = (fromPlayer && fromPlayer.languageReason) || "";
+      }
+      return base;
     } catch (_) {
       return null;
     }
   }
 
   function normalizeLangCode(code) {
+    const lf = getLangFilter();
+    if (lf && typeof lf.normalizeLang === "function") return lf.normalizeLang(code);
     if (!code) return "";
     let c = String(code).trim().toLowerCase().replace(/_/g, "-");
     if (c === "jp") c = "ja";
@@ -1961,6 +2166,8 @@ try {
       for (const id of Object.keys(raw)) {
         const e = raw[id];
         if (!e || typeof e !== "object") continue;
+        // Cache schema migration: invalidate pre-v2 poisoned entries
+        if (e.v !== VIDEO_META_CACHE_VERSION) continue;
         if (e.at && now - Number(e.at) > VIDEO_META_CACHE_TTL_MS) continue;
         out[id] = e;
       }
@@ -1986,32 +2193,83 @@ try {
   function applyMetaCacheToVideo(v, cache) {
     if (!v || !v.videoId || !cache) return false;
     const e = cache[v.videoId];
-    if (!e) return false;
+    if (!e || e.v !== VIDEO_META_CACHE_VERSION) return false;
     let used = false;
     if (!(Number(v.durationSeconds) > 0) && Number(e.durationSeconds) > 0) {
       v.durationSeconds = Number(e.durationSeconds);
       v.durationEnriched = true;
       used = true;
     }
-    if (!normalizeLangCode(v.language) && e.language) {
+    if (e.originalAudioLanguage && !v.originalAudioLanguage) {
+      v.originalAudioLanguage = normalizeLangCode(e.originalAudioLanguage);
+      used = true;
+    }
+    if (e.defaultAudioLanguage && !v.defaultAudioLanguage) {
+      v.defaultAudioLanguage = normalizeLangCode(e.defaultAudioLanguage);
+      used = true;
+    }
+    if (e.asrLanguage && !v.asrLanguage) {
+      v.asrLanguage = normalizeLangCode(e.asrLanguage);
+      used = true;
+    }
+    if (e.language && !normalizeLangCode(v.language)) {
       v.language = normalizeLangCode(e.language);
       used = true;
     }
+    if (e.languageConfidence && !v.languageConfidence) {
+      v.languageConfidence = String(e.languageConfidence);
+    }
+    if (e.languageReason && !v.languageReason) {
+      v.languageReason = String(e.languageReason);
+    }
+    if (e.category && !v.category) v.category = String(e.category);
+    if (e.description && !v.description) v.description = String(e.description);
+    if (typeof e.isLiveNow === "boolean") {
+      v.isLiveNow = e.isLiveNow;
+      v.isLive = e.isLiveNow;
+    }
+    if (typeof e.isLiveContent === "boolean") v.isLiveContent = e.isLiveContent;
+    if (e.isShort === true) v.isShort = true;
     if (e.title && (!v.title || v.title === v.videoId)) v.title = e.title;
-    if (e.channelId && !v.channelId) v.channelId = e.channelId;
+    if (
+      e.channelId &&
+      (!v.channelId ||
+        (/^UC[\w-]{22}$/.test(String(e.channelId)) &&
+          !/^UC[\w-]{22}$/.test(String(v.channelId))))
+    ) {
+      v.channelId = e.channelId;
+    }
     if (e.channelTitle && !v.channelTitle) v.channelTitle = e.channelTitle;
-    return used;
+    v.metaEnriched = true;
+    return used || Boolean(e.languageConfidence || e.category || e.channelId);
   }
 
   function writeMetaCacheEntry(cache, videoId, d) {
     if (!cache || !videoId || !d) return;
-    const prev = cache[videoId] || {};
+    const prev =
+      cache[videoId] && cache[videoId].v === VIDEO_META_CACHE_VERSION
+        ? cache[videoId]
+        : {};
     cache[videoId] = {
+      v: VIDEO_META_CACHE_VERSION,
       durationSeconds:
         Number(d.durationSeconds) > 0
           ? Number(d.durationSeconds)
           : Number(prev.durationSeconds) || 0,
       language: normalizeLangCode(d.language) || prev.language || "",
+      languageConfidence: d.languageConfidence || prev.languageConfidence || "",
+      languageReason: d.languageReason || prev.languageReason || "",
+      originalAudioLanguage:
+        normalizeLangCode(d.originalAudioLanguage) || prev.originalAudioLanguage || "",
+      defaultAudioLanguage:
+        normalizeLangCode(d.defaultAudioLanguage) || prev.defaultAudioLanguage || "",
+      asrLanguage: normalizeLangCode(d.asrLanguage) || prev.asrLanguage || "",
+      category: d.category || prev.category || "",
+      description: (d.description || prev.description || "").slice(0, 600),
+      isLiveNow: typeof d.isLiveNow === "boolean" ? d.isLiveNow : !!prev.isLiveNow,
+      isLiveContent:
+        typeof d.isLiveContent === "boolean" ? d.isLiveContent : !!prev.isLiveContent,
+      isShort: typeof d.isShort === "boolean" ? d.isShort : !!prev.isShort,
       title: d.title || prev.title || "",
       channelId: d.channelId || prev.channelId || "",
       channelTitle: d.channelTitle || prev.channelTitle || "",
@@ -2039,8 +2297,18 @@ try {
           title: page.title || d.title || "",
           channelId: page.channelId || d.channelId || "",
           channelTitle: page.channelTitle || d.channelTitle || "",
-          isLive: !!(page.isLive || d.isLive),
+          description: page.description || d.description || "",
+          category: page.category || d.category || "",
+          originalAudioLanguage: page.originalAudioLanguage || d.originalAudioLanguage || "",
+          defaultAudioLanguage: page.defaultAudioLanguage || d.defaultAudioLanguage || "",
+          asrLanguage: page.asrLanguage || d.asrLanguage || "",
+          isLiveNow: !!(page.isLiveNow || d.isLiveNow),
+          isLive: !!(page.isLiveNow || d.isLiveNow),
+          isLiveContent: !!(page.isLiveContent || d.isLiveContent),
+          isShort: !!(page.isShort || d.isShort),
           language: page.language || d.language || "",
+          languageConfidence: page.languageConfidence || d.languageConfidence || "",
+          languageReason: page.languageReason || d.languageReason || "",
         };
       }
       return page;
@@ -2048,15 +2316,20 @@ try {
     return d || page;
   }
 
-  function videoNeedsEnrich(v, preferJa) {
+  function videoNeedsEnrich(v, preferJa, opts) {
+    const lf = getLangFilter();
+    if (lf && typeof lf.needsLanguageEnrichment === "function") {
+      return lf.needsLanguageEnrichment(
+        v,
+        Object.assign({}, opts || {}, { preferJapanese: preferJa })
+      );
+    }
     if (!v || !v.videoId) return false;
     if (!(Number(v.durationSeconds) > 0)) return true;
     if (!preferJa) return false;
+    if (v.metaEnriched) return false;
     const lang = normalizeLangCode(v.language);
     if (lang === "ja" || lang === "en" || (lang && lang !== "ja")) return false;
-    // JP title is enough evidence for history filter — skip slow caption lookup
-    if (hasJapaneseScript(v.title)) return false;
-    // Latin-only title + prefer JA: need player captions to detect JA content
     return true;
   }
 
@@ -2071,8 +2344,21 @@ try {
       filled = true;
     }
     if (d.title && (!v.title || v.title === v.videoId)) v.title = d.title;
-    if (d.channelId && !v.channelId) v.channelId = d.channelId;
+    if (d.channelId && (!v.channelId || !/^UC[\w-]{22}$/.test(v.channelId))) {
+      v.channelId = d.channelId;
+    }
     if (d.channelTitle && !v.channelTitle) v.channelTitle = d.channelTitle;
+    if (d.description && !v.description) v.description = d.description;
+    if (d.category) v.category = d.category;
+    if (d.originalAudioLanguage) {
+      v.originalAudioLanguage = normalizeLangCode(d.originalAudioLanguage);
+    }
+    if (d.defaultAudioLanguage) {
+      v.defaultAudioLanguage = normalizeLangCode(d.defaultAudioLanguage);
+    }
+    if (d.asrLanguage) {
+      v.asrLanguage = normalizeLangCode(d.asrLanguage);
+    }
     if (d.language) {
       const next = normalizeLangCode(d.language);
       if (next) {
@@ -2080,7 +2366,15 @@ try {
         language = true;
       }
     }
-    if (d.isLive) v.isLive = true;
+    if (d.languageConfidence) v.languageConfidence = d.languageConfidence;
+    if (d.languageReason) v.languageReason = d.languageReason;
+    if (typeof d.isLiveNow === "boolean") {
+      v.isLiveNow = d.isLiveNow;
+      v.isLive = d.isLiveNow;
+    }
+    if (typeof d.isLiveContent === "boolean") v.isLiveContent = d.isLiveContent;
+    if (d.isShort === true) v.isShort = true;
+    v.metaEnriched = true;
     if (!v.thumbnail) {
       v.thumbnail = "https://i.ytimg.com/vi/" + v.videoId + "/hqdefault.jpg";
     }
@@ -2088,12 +2382,12 @@ try {
   }
 
   /**
-   * Fast enrich: local meta cache → Innertube player (parallel) → optional watch-page
-   * only for still-missing duration. Skips caption fetch when title already has JA.
+   * Fast enrich: local v2 meta cache → prioritized Innertube player (parallel, up to 100)
+   * → optional watch-page only for still-missing duration.
    */
   async function enrichVideosMissingDuration(videos, apiKey, client, maxFetch, opts) {
     const preferJa = !opts || opts.preferJapanese !== false;
-    const playerLimit = Math.max(0, Math.min(80, Number(maxFetch) || 40));
+    const playerLimit = Math.max(0, Math.min(100, Number(maxFetch) || 40));
     const watchPageLimit = Math.max(
       0,
       Math.min(20, Number(opts && opts.watchPageLimit) || 12)
@@ -2104,7 +2398,20 @@ try {
       if (applyMetaCacheToVideo(v, cache)) cacheHits++;
     }
 
-    const need = videos.filter((v) => videoNeedsEnrich(v, preferJa));
+    const need = videos.filter((v) => videoNeedsEnrich(v, preferJa, opts));
+    // Prioritize kana, trusted/allowlisted channels, pure-CJK, and known high progress
+    // before unknown Latin titles so English history never starves JP enrichment.
+    const lf = getLangFilter();
+    if (need.length > 1 && lf && typeof lf.enrichmentPriority === "function") {
+      const indexed = need.map((v, idx) => ({
+        v,
+        idx,
+        prio: lf.enrichmentPriority(v, opts),
+      }));
+      indexed.sort((a, b) => (b.prio - a.prio) || (a.idx - b.idx));
+      for (let i = 0; i < indexed.length; i++) need[i] = indexed[i].v;
+    }
+
     let attempted = 0;
     let filled = 0;
     let languages = 0;
@@ -2128,13 +2435,7 @@ try {
           const r = applyDetailsToVideo(v, d);
           if (r.filled) filled++;
           if (r.language) languages++;
-          writeMetaCacheEntry(cache, v.videoId, {
-            durationSeconds: v.durationSeconds,
-            language: v.language,
-            title: v.title,
-            channelId: v.channelId,
-            channelTitle: v.channelTitle,
-          });
+          writeMetaCacheEntry(cache, v.videoId, v);
         }
       }
       if (!list.length || limit <= 0) return;
@@ -2200,7 +2501,7 @@ try {
     try {
       if (/%[0-9A-Fa-f]{2}/.test(v)) v = decodeURIComponent(v);
     } catch (_) {}
-    if (v.startsWith("UC") && v.length >= 22) return v;
+    if (/^uc[\w-]{20,}$/i.test(v)) return v.toLowerCase();
     const fold = (s) =>
       s
         .split("")
@@ -3043,11 +3344,13 @@ try {
       videoBlocklist: "",
       preferJapanese: true,
       languageUnknownPolicy: "log",
+      skipMusic: false,
       blockShorts: true,
       blockLive: true,
       minDurationSeconds: 60,
       minWatchedSeconds: 300,
       threshold: 0.9,
+      trustedChannels: [],
     });
 
     // Immersion settings: full-watch history logs use media length as watched time.
@@ -3360,6 +3663,15 @@ try {
     }
 
     // Enrich only survivors (cache + player; watch-page only if duration still missing)
+    const allowlistedChannels = parseLinesToTokens(cfg.channelAllowlist);
+    const trustedChannels = Array.isArray(cfg.trustedChannels)
+      ? cfg.trustedChannels
+      : parseLinesToTokens(cfg.trustedChannels);
+    const classifyOpts = {
+      trustedChannels,
+      allowlistedChannels,
+    };
+
     let enrichInfo = {
       fetched: 0,
       filled: 0,
@@ -3369,9 +3681,13 @@ try {
       remaining: 0,
     };
     try {
-      const enrichCap = Math.min(50, Math.max(12, toEnrich.length));
+      const enrichCap = Math.min(100, Math.max(12, toEnrich.length));
       enrichInfo = await enrichVideosMissingDuration(toEnrich, apiKey, client, enrichCap, {
         preferJapanese: cfg.preferJapanese !== false && applyFilters,
+        skipMusic: cfg.skipMusic === true && applyFilters,
+        threshold: completionThreshold,
+        trustedChannels,
+        allowlistedChannels,
         watchPageLimit: Math.min(12, enrichCap),
       });
     } catch (e) {
@@ -3379,32 +3695,70 @@ try {
     }
 
     /**
-     * History bulk review is stricter than live tracking:
-     * Japanese only requires positive evidence (captions/audio ja OR Japanese in title).
-     * Caption "en" always wins over a weak title guess. Unknown with no JA title is hidden
-     * so English history doesn't flood Ready (live still respects languageUnknownPolicy).
+     * History bulk review uses the shared multi-signal Japanese classifier:
+     * spoken audio/ASR > kana-vs-hanzi + channel/description fallback.
+     * Explicit non-Japanese audio/ASR always rejects; low/unknown without JP evidence is hidden.
      */
     function languageFilterReason(v) {
+      const lf = getLangFilter();
+      if (lf && typeof lf.classifyVideoLanguage === "function") {
+        const res = lf.classifyVideoLanguage(v, classifyOpts);
+        v.language = res.language;
+        v.languageConfidence = res.confidence;
+        v.languageReason = res.reason;
+        if (cfg.preferJapanese === false) return null;
+        if (res.confidence === "non_ja" || (res.language && res.language !== "ja")) {
+          return "language: " + (res.language || "non_ja");
+        }
+        if (res.language === "ja") return null;
+        return "language: " + (res.reason || "unknown");
+      }
       if (cfg.preferJapanese === false) return null;
       const lang = normalizeLangCode(v.language);
       const titleJa = hasJapaneseScript(v.title);
-      // Explicit non-Japanese from player/captions — filter even if title has a JP char
       if (lang === "en") return "language: en";
       if (lang && lang !== "ja") return "language: " + lang;
       if (lang === "ja") return null;
       if (titleJa) return null;
-      // No language + no Japanese in title
-      if (cfg.languageUnknownPolicy === "skip") return "language: unknown";
-      // History: still hide unknowns without JA evidence (avoids EN noise in bulk review)
       return "language: unknown";
     }
 
-    // toEnrich already passed logged/rejected/shorts/live/channel filters
+    const lf = getLangFilter();
+
+    // toEnrich already passed pre-filter; re-check enriched channel/live/shorts/music/language
     for (const v of toEnrich) {
       let filterReason = null;
       if (applyFilters) {
+        const isShort =
+          lf && typeof lf.isShortVideo === "function"
+            ? lf.isShortVideo(v)
+            : !!v.isShort;
+        if (cfg.blockShorts !== false && isShort) {
+          filterReason = "shorts";
+        }
+        const isLiveNow =
+          lf && typeof lf.isCurrentlyLive === "function"
+            ? lf.isCurrentlyLive(v)
+            : typeof v.isLiveNow === "boolean"
+              ? v.isLiveNow
+              : !!v.isLive;
+        if (!filterReason && cfg.blockLive !== false && isLiveNow) {
+          filterReason = "live";
+        }
+        if (!filterReason && cfg.skipMusic === true) {
+          const isMusic =
+            lf && typeof lf.isMusicCategory === "function"
+              ? lf.isMusicCategory(v)
+              : String(v.category || "").trim().toLowerCase() === "music";
+          if (isMusic) filterReason = "music_category";
+        }
+        if (!filterReason) {
+          const cbPost = channelFilterReason(cfg, v.channelId, v.channelTitle);
+          if (cbPost) filterReason = cbPost;
+        }
         // Hard min content length (settings minDurationSeconds) — still hide junk
         if (
+          !filterReason &&
           Number.isFinite(minContentDuration) &&
           minContentDuration > 0 &&
           v.durationSeconds > 0 &&
@@ -3419,6 +3773,11 @@ try {
             skipped.language++;
           }
         }
+      } else if (lf && typeof lf.classifyVideoLanguage === "function") {
+        const res = lf.classifyVideoLanguage(v, classifyOpts);
+        v.language = res.language;
+        v.languageConfidence = res.confidence;
+        v.languageReason = res.reason;
       }
 
       if (filterReason) {
@@ -3480,8 +3839,13 @@ try {
         dateUnknown: !!v.dateUnknown,
         url: v.url,
         isShort: !!v.isShort,
-        isLive: !!v.isLive,
-        language: normalizeLangCode(v.language) || (hasJapaneseScript(v.title) ? "ja" : ""),
+        isLive: typeof v.isLiveNow === "boolean" ? v.isLiveNow : !!v.isLive,
+        isLiveNow: typeof v.isLiveNow === "boolean" ? v.isLiveNow : !!v.isLive,
+        isLiveContent: !!v.isLiveContent,
+        category: v.category || "",
+        language: normalizeLangCode(v.language) || "",
+        languageConfidence: v.languageConfidence || "",
+        languageReason: v.languageReason || "",
         alreadyLogged: !!v.alreadyLogged,
         allowRewatch: !!v.alreadyLogged,
         bucket,
@@ -3661,6 +4025,11 @@ try {
       if (allowRewatch) {
         payload.allow_rewatch = true;
       }
+      if (item.language) payload.detected_language = normalizeLangCode(item.language);
+      if (item.languageConfidence) payload.language_confidence = String(item.languageConfidence);
+      if (item.languageReason) payload.language_reason = String(item.languageReason);
+      if (item.category) payload.category = String(item.category);
+      if (item.isShort) payload.is_short = true;
 
       try {
         const enqueueCfg = allowRewatch

@@ -1,4 +1,4 @@
-# Pack the YouTube extension for install on this PC or copy to other machines.
+﻿# Pack the YouTube extension for install on this PC or copy to other machines.
 # Output: dist/immersion-tracker-youtube.zip  (Chrome/Edge/Brave "Load unpacked" after extract,
 #          or rename to .xpi and Load Temporary Add-on in Firefox)
 
@@ -27,6 +27,7 @@ $files = @(
     "account-select.js",
     "background.js",
     "browser-api.js",
+    "lang-filter.js",
     "page-bridge.js",
     "content.js",
     "styles.css",

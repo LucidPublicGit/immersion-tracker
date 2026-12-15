@@ -29,6 +29,7 @@
     videoBlocklist: "",
     preferJapanese: true,
     languageUnknownPolicy: "log", // "log" | "skip"
+    skipMusic: false,
     blockShorts: true,
     blockLive: true,
     minDurationSeconds: 60,
@@ -50,23 +51,36 @@
     localLogId: null,
     title: "",
     channelId: "",
+    canonicalChannelId: "",
     channelTitle: "",
+    description: "",
     // Signed-in *viewer* only (never the video uploader)
     viewerChannelId: "",
     viewerHandle: "",
     viewerLoggedIn: null,
     viewerSource: "",
     // Media meta from page bridge / URL
+    metaVideoId: "",
     language: "",
     languages: [],
+    originalAudioLanguage: "",
+    defaultAudioLanguage: "",
+    asrLanguage: "",
+    captionLanguages: [],
+    languageConfidence: "",
+    languageReason: "",
+    isLiveNow: false,
     isLive: false,
     isLiveContent: false,
+    isShort: false,
     category: "",
     metaSource: "",
     restorePending: false,
     lastProgressSentAt: 0,
     lastProgressRatio: 0,
   };
+
+  let lastHref = location.href;
 
   function storageGet(defaults) {
     if (!storage) return Promise.resolve(defaults);
@@ -101,7 +115,7 @@
     try {
       if (/%[0-9A-Fa-f]{2}/.test(v)) v = decodeURIComponent(v);
     } catch (_) {}
-    if (v.startsWith("UC") && v.length >= 22) return v;
+    if (/^uc[\w-]{20,}$/i.test(v)) return v.toLowerCase();
     const fold = (s) => s.replace(/[A-Za-z]+/g, (m) => m.toLowerCase());
     if (v.startsWith("@")) return "@" + fold(v.slice(1));
     if (!v.includes("/") && !v.includes(" ")) return "@" + fold(v);
@@ -156,14 +170,25 @@
     return false;
   }
 
-  function channelMatchesList(list, channelId, channelTitle) {
-    return listMatches(list, channelId, channelTitle && channelTitle.startsWith("@") ? channelTitle : "");
+  function channelMatchesList(list, channelId, channelTitle, channelHandle) {
+    return listMatches(
+      list,
+      channelId,
+      channelHandle || "",
+      channelTitle && channelTitle.startsWith("@") ? channelTitle : ""
+    );
   }
 
   function videoInBlocklist(list, videoId) {
     if (!list.length || !videoId) return false;
     const id = String(videoId).trim();
     return list.some((v) => String(v).trim() === id);
+  }
+
+  function getLangFilter() {
+    return typeof ImmersionLangFilter !== "undefined" && ImmersionLangFilter
+      ? ImmersionLangFilter
+      : null;
   }
 
   function isShortsUrl(href) {
@@ -179,18 +204,67 @@
   }
 
   function normalizeLang(code) {
+    const lf = getLangFilter();
+    if (lf && typeof lf.normalizeLang === "function") return lf.normalizeLang(code);
     if (!code) return "";
     let c = String(code).trim().toLowerCase().replace(/_/g, "-");
     if (c === "jp") c = "ja";
     return c.split("-")[0] || "";
   }
 
-  function resolveLanguage(title) {
-    let lang = normalizeLang(STATE.language);
-    if (lang) return lang;
-    // Weak title signal only when player meta is missing
-    if (hasJapaneseScript(title || STATE.title)) return "ja";
-    return "";
+  function resolveChannelId(domMeta) {
+    if (STATE.canonicalChannelId && /^UC[\w-]{22}$/.test(STATE.canonicalChannelId)) {
+      return STATE.canonicalChannelId;
+    }
+    if (STATE.channelId && /^UC[\w-]{22}$/.test(STATE.channelId)) {
+      return STATE.channelId;
+    }
+    if (domMeta && domMeta.channelId && /^UC[\w-]{22}$/.test(domMeta.channelId)) {
+      return domMeta.channelId;
+    }
+    return (domMeta && domMeta.channelId) || STATE.channelId || "";
+  }
+
+  function classifyCurrentVideo(meta, cfg) {
+    const title = (meta && meta.title) || STATE.title || "";
+    const channelTitle = (meta && meta.channelTitle) || STATE.channelTitle || "";
+    const channelId = resolveChannelId(meta);
+    const channelHandle =
+      meta && meta.channelId && String(meta.channelId).startsWith("@")
+        ? String(meta.channelId)
+        : "";
+    const lf = getLangFilter();
+    if (lf && typeof lf.classifyVideoLanguage === "function") {
+      return lf.classifyVideoLanguage(
+        {
+          originalAudioLanguage: STATE.originalAudioLanguage,
+          defaultAudioLanguage: STATE.defaultAudioLanguage,
+          asrLanguage: STATE.asrLanguage,
+          title,
+          channelTitle,
+          channelId,
+          channelHandle,
+          description: STATE.description,
+        },
+        {
+          allowlistedChannels: parseAccountList(cfg && cfg.channelAllowlist),
+        }
+      );
+    }
+    const lang = normalizeLang(
+      STATE.originalAudioLanguage || STATE.defaultAudioLanguage || STATE.asrLanguage || STATE.language
+    );
+    if (lang) {
+      return {
+        language: lang,
+        confidence: lang === "ja" ? "high" : "non_ja",
+        reason: "audio:" + lang,
+      };
+    }
+    if (hasJapaneseScript(title)) {
+      return { language: "ja", confidence: "medium", reason: "title:kana" };
+    }
+    return { language: "", confidence: "unknown", reason: "unknown" };
   }
 
   /**
@@ -211,7 +285,7 @@
     if (videoInBlocklist(videoBlock, ctx.videoId)) return "video blocked";
 
     const blocklist = parseAccountList(cfg.channelBlocklist);
-    if (channelMatchesList(blocklist, ctx.channelId, ctx.channelTitle)) {
+    if (channelMatchesList(blocklist, ctx.channelId, ctx.channelTitle, ctx.channelHandle)) {
       return "channel blocked";
     }
 
@@ -219,14 +293,22 @@
     const allowlist = parseAccountList(cfg.channelAllowlist);
     if (mode === "allowlist") {
       if (!allowlist.length) return "channel allowlist empty";
-      if (!ctx.channelId && !ctx.channelTitle) return "channel unknown";
-      if (!channelMatchesList(allowlist, ctx.channelId, ctx.channelTitle)) {
+      if (!ctx.channelId && !ctx.channelTitle && !ctx.channelHandle) return "channel unknown";
+      if (!channelMatchesList(allowlist, ctx.channelId, ctx.channelTitle, ctx.channelHandle)) {
         return "channel not on allowlist";
       }
     }
 
     if (cfg.blockShorts !== false && ctx.isShorts) return "Shorts off";
-    if (cfg.blockLive !== false && (ctx.isLive || ctx.isLiveContent)) return "Live off";
+    // Block live broadcasts ONLY when currently live (never archived DVR VODs!)
+    if (cfg.blockLive !== false && ctx.isLiveNow) return "Live off";
+
+    const lf = getLangFilter();
+    const isMusic =
+      lf && typeof lf.isMusicCategory === "function"
+        ? lf.isMusicCategory({ category: ctx.category })
+        : String(ctx.category || "").trim().toLowerCase() === "music";
+    if (cfg.skipMusic === true && isMusic) return "music category";
 
     const minDur = Number(cfg.minDurationSeconds);
     if (
@@ -239,10 +321,14 @@
     }
 
     if (cfg.preferJapanese !== false) {
-      const lang = resolveLanguage(ctx.title);
-      if (lang === "en") return "language: en";
-      if (lang && lang !== "ja") return "language: " + lang;
-      if (!lang) {
+      const res = ctx.langResult || classifyCurrentVideo(ctx, cfg);
+      if (res.confidence === "non_ja" || (res.language && res.language !== "ja")) {
+        return "language: " + (res.language || "non_ja");
+      }
+      if (res.language !== "ja") {
+        if (res.confidence === "low") {
+          return "language: " + (res.reason || "low");
+        }
         const policy = cfg.languageUnknownPolicy === "skip" ? "skip" : "log";
         if (policy === "skip") return "language: unknown";
       }
@@ -255,7 +341,7 @@
     try {
       const u = new URL(location.href);
       if (u.pathname === "/watch") return u.searchParams.get("v");
-      const m = u.pathname.match(/\/shorts\/([^/?]+)/);
+      const m = u.pathname.match(/\/(?:shorts|live)\/([^/?#]+)/i);
       if (m) return m[1];
     } catch (_) {}
     return null;
@@ -400,11 +486,10 @@
 
   function getViewer() {
     detectViewerFromDom();
-    if (!STATE.channelId) {
-      const meta = getMeta();
-      STATE.channelId = meta.channelId;
-      STATE.channelTitle = meta.channelTitle;
-    }
+    const meta = getMeta();
+    const resolvedCid = resolveChannelId(meta);
+    if (resolvedCid) STATE.channelId = resolvedCid;
+    if (!STATE.channelTitle && meta.channelTitle) STATE.channelTitle = meta.channelTitle;
     rejectIfLooksLikeUploader();
     return {
       viewerChannelId: STATE.viewerChannelId || "",
@@ -584,7 +669,7 @@
       patch: {
         videoId: STATE.videoId,
         title: meta.title || STATE.title || STATE.videoId,
-        channelId: meta.channelId || STATE.channelId || "",
+        channelId: resolveChannelId(meta),
         channelTitle: meta.channelTitle || STATE.channelTitle || "",
         url: location.href,
         durationSeconds: STATE.duration || 0,
@@ -621,11 +706,22 @@
     STATE.localStatus = "";
     STATE.localKey = "";
     STATE.localLogId = null;
+    STATE.metaVideoId = "";
     STATE.language = "";
     STATE.languages = [];
+    STATE.originalAudioLanguage = "";
+    STATE.defaultAudioLanguage = "";
+    STATE.asrLanguage = "";
+    STATE.captionLanguages = [];
+    STATE.languageConfidence = "";
+    STATE.languageReason = "";
+    STATE.isLiveNow = false;
     STATE.isLive = false;
     STATE.isLiveContent = false;
+    STATE.isShort = false;
     STATE.category = "";
+    STATE.description = "";
+    STATE.canonicalChannelId = "";
     STATE.metaSource = "";
     STATE.lastProgressSentAt = 0;
     STATE.lastProgressRatio = 0;
@@ -637,20 +733,39 @@
     restoreLocalForVideo(id);
   }
 
-  function buildFilterContext(meta, durationSeconds) {
+  function buildFilterContext(meta, durationSeconds, cfg) {
     const viewer = getViewer();
+    const channelId = resolveChannelId(meta);
+    const channelHandle =
+      meta && meta.channelId && String(meta.channelId).startsWith("@")
+        ? String(meta.channelId)
+        : "";
+    const lf = getLangFilter();
+    const isShorts =
+      lf && typeof lf.isShortVideo === "function"
+        ? lf.isShortVideo({ url: location.href, isShort: STATE.isShort })
+        : isShortsUrl(location.href) || !!STATE.isShort;
+    const langResult = classifyCurrentVideo(meta, cfg);
+    STATE.languageConfidence = langResult.confidence || "";
+    STATE.languageReason = langResult.reason || "";
     return {
       videoId: STATE.videoId || getVideoId() || "",
       title: (meta && meta.title) || STATE.title || "",
-      channelId: (meta && meta.channelId) || STATE.channelId || "",
+      channelId,
+      channelHandle,
       channelTitle: (meta && meta.channelTitle) || STATE.channelTitle || "",
       viewerChannelId: viewer.viewerChannelId,
       viewerHandle: viewer.viewerHandle,
       durationSeconds: durationSeconds || STATE.duration || 0,
-      isShorts: isShortsUrl(location.href),
-      isLive: !!STATE.isLive,
+      isShorts,
+      isLiveNow: !!STATE.isLiveNow,
+      isLive: !!STATE.isLiveNow,
       isLiveContent: !!STATE.isLiveContent,
-      language: resolveLanguage((meta && meta.title) || STATE.title),
+      category: STATE.category || "",
+      language: langResult.language || "",
+      languageConfidence: langResult.confidence || "",
+      languageReason: langResult.reason || "",
+      langResult,
       languages: STATE.languages || [],
     };
   }
@@ -693,7 +808,7 @@
       if (STATE.reported) return;
 
       const meta = getMeta();
-      const ctx = buildFilterContext(meta, duration);
+      const ctx = buildFilterContext(meta, duration, cfg);
       const skip = evaluateFilters(cfg, ctx);
       if (skip) {
         console.info("[immersion-tracker] skip:", skip, ctx);
@@ -708,9 +823,9 @@
       updateLoggedBadge();
       const payload = {
         video_id: STATE.videoId,
-        title: meta.title || STATE.title || STATE.videoId,
-        channel_id: meta.channelId || STATE.channelId || "",
-        channel_title: meta.channelTitle || STATE.channelTitle || "",
+        title: ctx.title || STATE.videoId,
+        channel_id: ctx.channelId || "",
+        channel_title: ctx.channelTitle || "",
         duration_seconds: duration,
         watched_seconds: Math.min(duration, watched),
         ratio: finalRatio,
@@ -719,6 +834,11 @@
         viewer_channel_id: ctx.viewerChannelId || "",
         viewer_handle: ctx.viewerHandle || "",
       };
+      if (ctx.language) payload.detected_language = ctx.language;
+      if (ctx.languageConfidence) payload.language_confidence = ctx.languageConfidence;
+      if (ctx.languageReason) payload.language_reason = ctx.languageReason;
+      if (ctx.category) payload.category = ctx.category;
+      if (ctx.isShorts) payload.is_short = true;
 
       sendMessage({ type: "YOUTUBE_COMPLETE", payload, config: cfg }).then((res) => {
         console.info("[immersion-tracker] report result", res);
@@ -775,6 +895,22 @@
         STATE.watchedContentSeconds = 0;
         STATE.lastSampleTime = null;
         STATE.lastSampleWallMs = null;
+        STATE.metaVideoId = "";
+        STATE.canonicalChannelId = "";
+        STATE.language = "";
+        STATE.languages = [];
+        STATE.originalAudioLanguage = "";
+        STATE.defaultAudioLanguage = "";
+        STATE.asrLanguage = "";
+        STATE.captionLanguages = [];
+        STATE.languageConfidence = "";
+        STATE.languageReason = "";
+        STATE.isLiveNow = false;
+        STATE.isLive = false;
+        STATE.isLiveContent = false;
+        STATE.isShort = false;
+        STATE.category = "";
+        STATE.description = "";
         updateLoggedBadge();
       }
       return;
@@ -831,13 +967,54 @@
 
     if (data.type === "VIDEO_META") {
       const p = data.payload || {};
-      if (p.language) STATE.language = normalizeLang(p.language);
+      const incomingId = p.videoId ? String(p.videoId).trim() : "";
+      const urlId = getVideoId() || "";
+      if (urlId && urlId !== STATE.videoId) {
+        lastHref = location.href;
+        resetForVideo(urlId);
+      }
+      const currentId = urlId || STATE.videoId || "";
+      // Guard against SPA contamination: discard mismatched or empty videoId payloads
+      if (!incomingId || (currentId && incomingId !== currentId)) {
+        return;
+      }
+      STATE.metaVideoId = incomingId;
+      if (p.channelId && /^UC[\w-]{22}$/.test(String(p.channelId))) {
+        STATE.canonicalChannelId = String(p.channelId);
+        STATE.channelId = String(p.channelId);
+      }
+      if (p.channelTitle) STATE.channelTitle = String(p.channelTitle);
+      if (p.title) STATE.title = String(p.title);
+      if (typeof p.description === "string") STATE.description = p.description;
+      if (p.originalAudioLanguage !== undefined) {
+        STATE.originalAudioLanguage = normalizeLang(p.originalAudioLanguage);
+      }
+      if (p.defaultAudioLanguage !== undefined) {
+        STATE.defaultAudioLanguage = normalizeLang(p.defaultAudioLanguage);
+      }
+      if (p.asrLanguage !== undefined) {
+        STATE.asrLanguage = normalizeLang(p.asrLanguage);
+      }
+      if (Array.isArray(p.captionLanguages)) {
+        STATE.captionLanguages = p.captionLanguages.map(normalizeLang).filter(Boolean);
+      }
+      if (p.language !== undefined) STATE.language = normalizeLang(p.language);
       if (Array.isArray(p.languages)) {
         STATE.languages = p.languages.map(normalizeLang).filter(Boolean);
       }
-      if (typeof p.isLive === "boolean") STATE.isLive = p.isLive;
+      if (typeof p.isLiveNow === "boolean") {
+        STATE.isLiveNow = p.isLiveNow;
+        STATE.isLive = p.isLiveNow;
+      } else if (typeof p.isLive === "boolean") {
+        STATE.isLiveNow = p.isLive;
+        STATE.isLive = p.isLive;
+      }
       if (typeof p.isLiveContent === "boolean") STATE.isLiveContent = p.isLiveContent;
-      if (p.category) STATE.category = String(p.category);
+      if (typeof p.isShort === "boolean") STATE.isShort = p.isShort;
+      if (p.category !== undefined) STATE.category = String(p.category || "");
+      if (Number(p.durationSeconds) > 0 && !STATE.duration) {
+        STATE.duration = Number(p.durationSeconds);
+      }
       if (p.source) STATE.metaSource = p.source;
     }
   });
@@ -855,7 +1032,7 @@
       if (r > maxRatio) maxRatio = r;
     }
 
-    const ctx = buildFilterContext(meta, duration);
+    const ctx = buildFilterContext(meta, duration, cfg);
     const skipReason = cfg ? evaluateFilters(cfg, ctx) : null;
     const channelAllow = parseAccountList(cfg && cfg.channelAllowlist);
     const channelBlock = parseAccountList(cfg && cfg.channelBlocklist);
@@ -887,18 +1064,23 @@
       localLogId: STATE.localLogId,
       href: location.href,
       isShorts: ctx.isShorts,
-      isLive: ctx.isLive || ctx.isLiveContent,
+      isLive: ctx.isLiveNow,
+      isLiveNow: ctx.isLiveNow,
+      isLiveContent: ctx.isLiveContent,
       language: ctx.language || "",
+      languageConfidence: ctx.languageConfidence || "",
+      languageReason: ctx.languageReason || "",
       languages: ctx.languages || [],
-      category: STATE.category || "",
+      category: ctx.category || "",
       skipReason: skipReason,
       willLog: !skipReason && !STATE.reported && meetsRatio && meetsWatch,
-      channelOnAllowlist: channelMatchesList(channelAllow, ctx.channelId, ctx.channelTitle),
-      channelOnBlocklist: channelMatchesList(channelBlock, ctx.channelId, ctx.channelTitle),
+      channelOnAllowlist: channelMatchesList(channelAllow, ctx.channelId, ctx.channelTitle, ctx.channelHandle),
+      channelOnBlocklist: channelMatchesList(channelBlock, ctx.channelId, ctx.channelTitle, ctx.channelHandle),
       videoOnBlocklist: videoInBlocklist(videoBlock, ctx.videoId),
       channelMode: mode,
       filters: {
         preferJapanese: cfg ? cfg.preferJapanese !== false : true,
+        skipMusic: cfg ? cfg.skipMusic === true : false,
         blockShorts: cfg ? cfg.blockShorts !== false : true,
         blockLive: cfg ? cfg.blockLive !== false : true,
         minDurationSeconds: cfg ? Number(cfg.minDurationSeconds) || 0 : 60,
@@ -973,7 +1155,7 @@
         };
       }
 
-      const ctx = buildFilterContext(meta, duration);
+      const ctx = buildFilterContext(meta, duration, cfg);
       if (!(opts && opts.ignoreFilters)) {
         const skip = evaluateFilters(cfg, ctx);
         if (skip) return { ok: false, error: "filtered", skip };
@@ -993,9 +1175,9 @@
           : Math.min(duration, watched);
       const payload = {
         video_id: videoId,
-        title: meta.title || STATE.title || videoId,
-        channel_id: meta.channelId || STATE.channelId || "",
-        channel_title: meta.channelTitle || STATE.channelTitle || "",
+        title: ctx.title || videoId,
+        channel_id: ctx.channelId || "",
+        channel_title: ctx.channelTitle || "",
         duration_seconds: duration,
         watched_seconds: watchedOut,
         ratio: Math.min(1, ratio),
@@ -1004,6 +1186,11 @@
         viewer_channel_id: ctx.viewerChannelId || "",
         viewer_handle: ctx.viewerHandle || "",
       };
+      if (ctx.language) payload.detected_language = ctx.language;
+      if (ctx.languageConfidence) payload.language_confidence = ctx.languageConfidence;
+      if (ctx.languageReason) payload.language_reason = ctx.languageReason;
+      if (ctx.category) payload.category = ctx.category;
+      if (ctx.isShorts) payload.is_short = true;
       if (allowRewatch) {
         payload.allow_rewatch = true;
       }
@@ -1068,7 +1255,6 @@
     return true;
   });
 
-  let lastHref = location.href;
   setInterval(() => {
     if (location.href !== lastHref) {
       lastHref = location.href;

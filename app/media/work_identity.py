@@ -939,6 +939,9 @@ def needs_key_rewrite(series_key: str, title: str = "") -> bool:
     sk = (series_key or "").strip()
     if not sk or ":" not in sk:
         return True
+    # Preserve opaque YouTube channel/video IDs verbatim (case-sensitive UC... base64 IDs).
+    if sk.startswith("yt:") and len(sk) > 3:
+        return False
     if looks_like_fragment_key(sk):
         return True
     prefix, slug = sk.split(":", 1)
@@ -990,6 +993,10 @@ def canonical_series_key(
         m = _STUDY_TOOL_RE.match((title or "").strip())
         work_title = (m.group(0) if m else normalize_work_title(title) or "study")
         return suggest_series_key("study", work_title)
+
+    # Preserve opaque YouTube channel/video IDs verbatim (case-sensitive UC... base64 IDs).
+    if raw.startswith("yt:") and len(raw) > 3:
+        return raw
 
     if prefer_existing and raw and not needs_key_rewrite(raw, title):
         if not raw.startswith("gsm:"):

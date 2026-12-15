@@ -31,6 +31,12 @@ class YouTubeWatchEvent(BaseModel):
     partial_minutes: Optional[float] = None
     # Explicit rewatch opt-in (e.g. Force-Queue on a new UTC day); auto-tracking stays once-ever
     allow_rewatch: bool = False
+    # Optional client-classified language & content metadata
+    detected_language: Optional[str] = None
+    language_confidence: Optional[str] = None
+    language_reason: Optional[str] = None
+    category: Optional[str] = None
+    is_short: Optional[bool] = None
 
     @field_validator("video_id")
     @classmethod
@@ -43,6 +49,27 @@ class YouTubeWatchEvent(BaseModel):
         if v is None:
             return None
         s = str(v).strip().lower()
+        return s or None
+
+    @field_validator("detected_language")
+    @classmethod
+    def norm_detected_language(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        s = str(v).strip().lower().replace("_", "-")
+        if not s:
+            return None
+        base = s.split("-")[0].strip()
+        if base in ("jp", "jpn"):
+            return "ja"
+        return base or None
+
+    @field_validator("language_confidence", "language_reason", "category")
+    @classmethod
+    def strip_optional_meta(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        s = str(v).strip()
         return s or None
 
     def computed_ratio(self) -> float:
@@ -75,8 +102,8 @@ def _norm_account_token(value: str) -> str:
             v = unquote(v)
         except Exception:  # noqa: BLE001
             pass
-    if v.startswith("UC") and len(v) >= 22:
-        return v
+    if len(v) >= 22 and v[:2].lower() == "uc" and all(c.isalnum() or c in "_-" for c in v):
+        return v.lower()
     # Case-fold ASCII only so Japanese handles stay intact
     def _fold(s: str) -> str:
         return "".join(ch.lower() if "A" <= ch <= "Z" else ch for ch in s)
@@ -104,13 +131,16 @@ def channel_allowed(channel_id: str) -> tuple[bool, str]:
     """Filter by *uploader* channel (who made the video)."""
     cfg = get_settings().yaml_config.youtube
     cid = (channel_id or "").strip()
-    if cfg.channel_blocklist and cid in cfg.channel_blocklist:
-        return False, "channel_blocked"
+    present = _account_tokens(cid)
+    if cfg.channel_blocklist:
+        blocked = _account_tokens(*[str(x) for x in cfg.channel_blocklist if str(x).strip()])
+        if present.intersection(blocked):
+            return False, "channel_blocked"
     if cfg.channel_allowlist:
-        if not cid:
+        if not present:
             return False, "channel_unknown_with_allowlist"
-        allowed = set(cfg.channel_allowlist)
-        if cid not in allowed and f"@{cid.lstrip('@')}" not in allowed:
+        allowed = _account_tokens(*[str(x) for x in cfg.channel_allowlist if str(x).strip()])
+        if not present.intersection(allowed):
             return False, "channel_not_allowlisted"
     return True, "ok"
 
@@ -257,6 +287,20 @@ def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngest
     if not ok_v:
         return YouTubeIngestResult(accepted=False, reason=why_v)
 
+    if getattr(cfg, "require_japanese", False):
+        if event.detected_language and event.detected_language != "ja":
+            return YouTubeIngestResult(
+                accepted=False,
+                reason=f"non_japanese_language:{event.detected_language}",
+            )
+
+    if getattr(cfg, "skip_music", False):
+        if event.category and event.category.lower() == "music":
+            return YouTubeIngestResult(
+                accepted=False,
+                reason="music_category",
+            )
+
     if event.allow_rewatch:
         day_str = _utc_day_str(event.finished_at)
         existing = find_existing_youtube_log_for_day(db, event.video_id, day_str)
@@ -313,6 +357,17 @@ def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngest
         notes += (
             f"; viewer={event.viewer_handle or event.viewer_channel_id}"
         )
+    if event.detected_language:
+        if event.language_confidence:
+            notes += f"; lang={event.detected_language}({event.language_confidence})"
+        else:
+            notes += f"; lang={event.detected_language}"
+    elif event.language_confidence:
+        notes += f"; lang=unknown({event.language_confidence})"
+    if event.category:
+        notes += f"; cat={event.category}"
+    if event.is_short:
+        notes += "; short=1"
 
     try:
         entry = create_log(
