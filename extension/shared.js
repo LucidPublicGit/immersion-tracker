@@ -1386,6 +1386,167 @@ async function clearHistoryList() {
   }
 }
 
+function validRuleChannelId(raw) {
+  let cid = String(raw || "").trim();
+  if (!cid) return "";
+  if (cid.toLowerCase().startsWith("yt:")) cid = cid.slice(3).trim();
+  if (!cid || cid.toLowerCase().startsWith("video:")) return "";
+  if (/\s/.test(cid)) return "";
+  return cid;
+}
+
+/**
+ * Patch the cached serverYoutubeRules snapshot in storage.local immediately
+ * so content.js and popup status reflect block/allow/trust changes local-first
+ * without waiting for the next server config pull.
+ */
+async function patchCachedServerYoutubeRules(channelId, channelTitle, action) {
+  const cid = validRuleChannelId(channelId);
+  if (!cid || typeof storageGet !== "function" || typeof storageSet !== "function") return false;
+  try {
+    const stored = await storageGet({ serverYoutubeRules: null });
+    const current = stored && stored.serverYoutubeRules;
+    if (!current || typeof current !== "object") return false;
+
+    const targetKey = cid.toLowerCase();
+    const itemKey = (entry) => {
+      const raw =
+        entry && typeof entry === "object"
+          ? entry.channel_id || entry.channelId || entry.id || ""
+          : entry;
+      return (validRuleChannelId(raw) || String(raw || "").trim()).toLowerCase();
+    };
+    const filterOut = (arr) =>
+      (Array.isArray(arr) ? arr : []).filter((entry) => {
+        const k = itemKey(entry);
+        return k && k !== targetKey;
+      });
+
+    const next = Object.assign({}, current);
+    if (action === "block") {
+      const block = filterOut(current.channel_blocklist);
+      block.push(cid);
+      next.channel_blocklist = block;
+      next.channel_allowlist = filterOut(current.channel_allowlist);
+      next.trusted_channels = filterOut(current.trusted_channels);
+    } else if (action === "allow") {
+      next.channel_blocklist = filterOut(current.channel_blocklist);
+      const allow = filterOut(current.channel_allowlist);
+      allow.push(cid);
+      next.channel_allowlist = allow;
+    } else if (action === "trust") {
+      next.channel_blocklist = filterOut(current.channel_blocklist);
+      const trusted = filterOut(current.trusted_channels);
+      trusted.push({ channel_id: cid, title: String(channelTitle || "").trim() });
+      next.trusted_channels = trusted;
+    } else if (action === "clear") {
+      next.channel_blocklist = filterOut(current.channel_blocklist);
+      next.channel_allowlist = filterOut(current.channel_allowlist);
+      next.trusted_channels = filterOut(current.trusted_channels);
+    } else {
+      return false;
+    }
+
+    await storageSet({ serverYoutubeRules: next });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * Sync a channel rule (block / trust / allow / clear) to the tracker server.
+ * Call grantConfiguredServer() synchronously in the click handler BEFORE any await
+ * and pass the resulting promise as permissionPromise.
+ */
+async function syncChannelRuleToServer(opts) {
+  const cid = validRuleChannelId(opts && opts.channelId);
+  if (!cid) {
+    return {
+      ok: false,
+      reason: "invalid_channel_id",
+      shortReason: "no channel ID",
+      message: "no valid channel ID",
+    };
+  }
+  const action = String((opts && opts.action) || "").trim();
+  if (!action) {
+    return {
+      ok: false,
+      reason: "invalid_action",
+      shortReason: "invalid action",
+      message: "invalid channel rule action",
+    };
+  }
+
+  if (opts && opts.permissionPromise) {
+    let granted = false;
+    try {
+      granted = !!(await opts.permissionPromise);
+    } catch (_) {
+      granted = false;
+    }
+    if (!granted) {
+      return {
+        ok: false,
+        reason: "permission_denied",
+        shortReason: "host permission not granted",
+        message: "server host permission not granted",
+      };
+    }
+  }
+
+  let url = "";
+  try {
+    url = validatedServerUrl(baseUrlFromForm()) + "/api/webhooks/youtube-channel-rule";
+  } catch (_) {
+    return {
+      ok: false,
+      reason: "invalid_server_url",
+      shortReason: "invalid server URL",
+      message: "invalid server URL",
+    };
+  }
+
+  const headers = { "Content-Type": "application/json" };
+  const secret = String((cachedSettings && cachedSettings.webhookSecret) || "").trim();
+  if (secret) headers["X-Webhook-Secret"] = secret;
+
+  try {
+    const resp = await trackerFetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        channel_id: cid,
+        channel_title: String((opts && opts.channelTitle) || "").trim(),
+        action,
+        skip_pending: !!(opts && opts.skipPending),
+      }),
+    });
+    if (!resp || !resp.ok) {
+      const status = resp && resp.status ? resp.status : 0;
+      return {
+        ok: false,
+        status,
+        reason: "http_" + status,
+        shortReason: "server HTTP " + status,
+        message: "server returned HTTP " + status,
+      };
+    }
+    if (typeof runtimeSend === "function") {
+      runtimeSend({ type: "PULL_SERVER_YOUTUBE_CONFIG", opts: { force: false } }).catch(() => {});
+    }
+    return { ok: true };
+  } catch (_) {
+    return {
+      ok: false,
+      reason: "offline",
+      shortReason: "server offline",
+      message: "server offline",
+    };
+  }
+}
+
 function channelTokensFromWatch(watch) {
   if (!watch) return [];
   if (watch.channelId) return [watch.channelId];
@@ -1401,45 +1562,81 @@ async function onToggleChannel() {
     return;
   }
 
+  // Firefox requires host permission requests on the original click stack before any await.
+  let permissionPromise = Promise.resolve(true);
+  if (typeof grantConfiguredServer === "function") {
+    try {
+      permissionPromise = grantConfiguredServer();
+    } catch (_) {
+      permissionPromise = Promise.resolve(false);
+    }
+  }
+
+  let action = "block";
+  let baseMsg = "Channel blocked: " + tokens[0];
   const hasForm = !!document.getElementById("channelBlocklist");
   if (hasForm) {
     if (watch.channelOnBlocklist) {
+      action = "allow";
+      baseMsg = "Channel allowed: " + tokens[0];
       removeFromListField("channelBlocklist", tokens);
       addToListField("channelAllowlist", tokens);
       await persistSettings();
-      setStatus("Channel allowed: " + tokens[0], "ok");
     } else if (watch.channelMode === "allowlist" && !watch.channelOnAllowlist) {
+      action = "allow";
+      baseMsg = "Channel added to allowlist: " + tokens[0];
       addToListField("channelAllowlist", tokens);
       removeFromListField("channelBlocklist", tokens);
       await persistSettings();
-      setStatus("Channel added to allowlist: " + tokens[0], "ok");
     } else {
+      action = "block";
+      baseMsg = "Channel blocked: " + tokens[0];
       addToListField("channelBlocklist", tokens);
       removeFromListField("channelAllowlist", tokens);
       await persistSettings();
-      setStatus("Channel blocked: " + tokens[0], "ok");
     }
   } else {
     let allow = cachedSettings.channelAllowlist || "";
     let block = cachedSettings.channelBlocklist || "";
     if (watch.channelOnBlocklist) {
+      action = "allow";
+      baseMsg = "Channel allowed: " + tokens[0];
       block = removeTokensFromList(block, tokens);
       allow = addTokensToList(allow, tokens);
       await storageSet({ channelAllowlist: allow, channelBlocklist: block });
-      setStatus("Channel allowed: " + tokens[0], "ok");
     } else if (watch.channelMode === "allowlist" && !watch.channelOnAllowlist) {
+      action = "allow";
+      baseMsg = "Channel added to allowlist: " + tokens[0];
       allow = addTokensToList(allow, tokens);
       block = removeTokensFromList(block, tokens);
       await storageSet({ channelAllowlist: allow, channelBlocklist: block });
-      setStatus("Channel added to allowlist: " + tokens[0], "ok");
     } else {
+      action = "block";
+      baseMsg = "Channel blocked: " + tokens[0];
       block = addTokensToList(block, tokens);
       allow = removeTokensFromList(allow, tokens);
       await storageSet({ channelAllowlist: allow, channelBlocklist: block });
-      setStatus("Channel blocked: " + tokens[0], "ok");
     }
   }
+  const cid = validRuleChannelId(tokens[0]);
+  if (cid) {
+    await patchCachedServerYoutubeRules(cid, watch.channelTitle || "", action);
+  }
+  setStatus(baseMsg, "ok");
   refreshPageStatus();
+
+  if (cid) {
+    const syncRes = await syncChannelRuleToServer({
+      channelId: cid,
+      channelTitle: watch.channelTitle || "",
+      action,
+      skipPending: action === "block",
+      permissionPromise,
+    });
+    if (!syncRes.ok) {
+      setStatus(baseMsg + " (saved locally; " + syncRes.shortReason + ")", "");
+    }
+  }
 }
 
 async function onToggleVideo() {

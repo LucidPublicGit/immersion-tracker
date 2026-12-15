@@ -185,6 +185,17 @@
               <p class="hint" id="tabHint" style="margin-top:0.35rem">
                 Known progress ≥ threshold and ≥ min watched. Approve logs a full watch.
               </p>
+              <div class="import-search-row" style="display:flex;align-items:center;gap:0.4rem;margin:0.45rem 0 0.35rem">
+                <input
+                  type="search"
+                  id="importSearch"
+                  placeholder="Filter by title or channel…"
+                  aria-label="Filter candidates by title or channel"
+                  autocomplete="off"
+                  style="flex:1;min-width:0;padding:0.35rem 0.55rem;font-size:12px"
+                />
+                <button type="button" id="importSearchClear" class="secondary mini" hidden>Clear</button>
+              </div>
               <div class="import-batch-bar">
                 <span id="decisionSummary">0 approve · 0 reject · 0 undecided</span>
                 <div class="buttons tight" style="margin:0">
