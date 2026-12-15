@@ -49,6 +49,49 @@ PALETTE = [
 
 DEFAULT_CACHE_TTL_SECONDS = 15 * 60  # 15 minutes
 _lock = threading.Lock()
+_contest_locks_guard = threading.Lock()
+_contest_locks: dict[str, threading.Lock] = {}
+_refreshing_contests: set[str] = set()
+
+
+def _get_contest_lock(contest_id: str) -> threading.Lock:
+    with _contest_locks_guard:
+        lock = _contest_locks.get(contest_id)
+        if lock is None:
+            lock = threading.Lock()
+            _contest_locks[contest_id] = lock
+        return lock
+
+
+def is_contest_refreshing(contest_id: str) -> bool:
+    with _contest_locks_guard:
+        if contest_id in _refreshing_contests:
+            return True
+        lock = _contest_locks.get(contest_id)
+        return bool(lock is not None and lock.locked())
+
+
+def resolve_active_contest_id(contest_id: Optional[str] = None) -> str:
+    """
+    Resolve active `/race` contest ID:
+      1. Explicit `contest_id` argument if provided
+      2. DB active contests state (`race_contest_id` from `load_active_contests_state`)
+      3. YAML `tadoku.contest.contest_id` fallback
+    """
+    explicit = (contest_id or "").strip()
+    if explicit:
+        return explicit
+    cfg = get_settings().yaml_config.tadoku
+    try:
+        from app.tadoku.client import load_active_contests_state
+
+        state = load_active_contests_state(cfg=cfg)
+        db_cid = str(state.get("race_contest_id") or "").strip()
+        if db_cid:
+            return db_cid
+    except Exception:  # noqa: BLE001
+        logger.debug("contest_cache active contest DB lookup failed; falling back to YAML", exc_info=True)
+    return (cfg.contest.contest_id if cfg.contest else "") or ""
 
 
 def _utc_now() -> datetime:
@@ -80,14 +123,17 @@ def _api_base() -> str:
     return (cfg.api_base or "https://tadoku.app/api/internal/immersion").rstrip("/")
 
 
-def _headers() -> dict[str, str]:
-    return {
-        "Cookie": _cookie(),
+def _headers(cookie: Optional[str] = None) -> dict[str, str]:
+    resolved = _cookie() if cookie is None else cookie
+    headers = {
         "Accept": "application/json",
         "Origin": "https://tadoku.app",
         "Referer": "https://tadoku.app/",
         "User-Agent": "immersion-tracker/contest-cache",
     }
+    if resolved:
+        headers["Cookie"] = resolved
+    return headers
 
 
 def color_for_user(user_id: str) -> str:
@@ -163,7 +209,7 @@ def _read_json(path: Path) -> Any:
 
 def _write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_suffix(f"{path.suffix}.{threading.get_ident()}.tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
 
@@ -605,6 +651,17 @@ def build_snapshot(
         row = {k: v for k, v in u.items() if k != "series"}
         table_users.append(row)
 
+    raw_langs = contest_meta.get("allowed_languages") or contest_meta.get("languages") or []
+    contest_langs: list[str] = []
+    if isinstance(raw_langs, list):
+        for item in raw_langs:
+            if isinstance(item, dict):
+                code = str(item.get("code") or item.get("name") or "").strip()
+                if code:
+                    contest_langs.append(code)
+            elif item:
+                contest_langs.append(str(item).strip())
+
     return {
         "contest": {
             "id": contest_id,
@@ -613,6 +670,7 @@ def build_snapshot(
             "end": end_s,
             "description": (contest_meta.get("description") or "")[:400],
             "official": bool(contest_meta.get("official")),
+            "languages": contest_langs,
         },
         "summary": {
             "participant_count": summary.get("participant_count")
@@ -687,58 +745,40 @@ def cache_age_seconds(contest_id: str) -> Optional[float]:
         return None
 
 
-def refresh_contest_cache(
-    contest_id: Optional[str] = None,
+def _fetch_and_store_snapshot(
+    contest_id: str,
     *,
-    force: bool = False,
-    ttl_seconds: int = DEFAULT_CACHE_TTL_SECONDS,
+    force: bool,
+    ttl_seconds: int,
 ) -> dict[str, Any]:
-    """
-    Fetch (or reuse cache) leaderboard + activity and rebuild snapshot.
-
-    Skips remote fetches when cache is fresh unless force=True.
-    Reuses per-user activity files when that user's total score is unchanged.
-    """
-    settings = get_settings()
-    cfg = settings.yaml_config.tadoku
-    contest_id = contest_id or (cfg.contest.contest_id if cfg.contest else "")
-    if not contest_id:
-        raise ValueError("No contest_id configured")
-
-    with _lock:
+    """Fetch public (or authenticated if cookie exists) contest data and persist snapshot."""
+    contest_lock = _get_contest_lock(contest_id)
+    with contest_lock:
         paths = CachePaths.for_contest(contest_id)
         paths.root.mkdir(parents=True, exist_ok=True)
         paths.activity_dir.mkdir(parents=True, exist_ok=True)
 
-        age = cache_age_seconds(contest_id)
-        if not force and age is not None and age < ttl_seconds:
-            snap = load_cached_snapshot(contest_id)
-            if snap:
-                snap["cache"] = {
-                    "hit": True,
-                    "age_seconds": round(age),
-                    "ttl_seconds": ttl_seconds,
-                }
-                return snap
+        # Double-check freshness after acquiring lock in case another worker finished first.
+        if not force:
+            age = cache_age_seconds(contest_id)
+            if age is not None and age < ttl_seconds:
+                snap = load_cached_snapshot(contest_id)
+                if snap:
+                    snap["cache"] = {
+                        "hit": True,
+                        "age_seconds": round(age),
+                        "ttl_seconds": ttl_seconds,
+                        "refreshing": False,
+                    }
+                    return snap
 
         cookie = _cookie()
-        if not cookie or live_submit_blocked():
-            # Offline / test: serve stale cache if any
-            snap = load_cached_snapshot(contest_id)
-            if snap:
-                snap["cache"] = {
-                    "hit": True,
-                    "stale": True,
-                    "reason": "no_cookie_or_dry_run",
-                    "age_seconds": round(age) if age is not None else None,
-                }
-                return snap
-            raise RuntimeError(
-                "TADOKU_COOKIE not set (or dry-run) and no local contest cache yet"
-            )
-
         fetched_at = _utc_now().isoformat().replace("+00:00", "Z")
-        with httpx.Client(headers=_headers(), timeout=45.0, follow_redirects=True) as client:
+        with httpx.Client(
+            headers=_headers(cookie=cookie),
+            timeout=45.0,
+            follow_redirects=True,
+        ) as client:
             contest_meta = fetch_contest_meta(client, contest_id)
             try:
                 summary = fetch_contest_summary(client, contest_id)
@@ -788,18 +828,6 @@ def refresh_contest_cache(
                 # Be polite to tadoku.app
                 time.sleep(0.05)
 
-        _write_json(paths.leaderboard, leaderboard)
-        _write_json(
-            paths.meta,
-            {
-                "contest_id": contest_id,
-                "fetched_at": fetched_at,
-                "user_count": len(leaderboard),
-                "activity_refreshed": refreshed,
-                "activity_reused": reused,
-            },
-        )
-
         snapshot = build_snapshot(
             contest_id=contest_id,
             contest_meta=contest_meta,
@@ -812,18 +840,157 @@ def refresh_contest_cache(
             "hit": False,
             "age_seconds": 0,
             "ttl_seconds": ttl_seconds,
+            "refreshing": False,
+            "authenticated": bool(cookie),
             "activity_refreshed": refreshed,
             "activity_reused": reused,
         }
+        # Commit leaderboard + snapshot atomically BEFORE meta.json so
+        # cache_age_seconds() never reports fresh before the new snapshot is readable.
+        _write_json(paths.leaderboard, leaderboard)
         _write_json(paths.snapshot, snapshot)
+        _write_json(
+            paths.meta,
+            {
+                "contest_id": contest_id,
+                "fetched_at": fetched_at,
+                "user_count": len(leaderboard),
+                "activity_refreshed": refreshed,
+                "activity_reused": reused,
+            },
+        )
         logger.info(
-            "contest cache refreshed contest=%s users=%s refreshed=%s reused=%s",
+            "contest cache refreshed contest=%s users=%s refreshed=%s reused=%s auth=%s",
             contest_id,
             len(leaderboard),
             refreshed,
             reused,
+            bool(cookie),
         )
         return snapshot
+
+
+def _trigger_background_refresh(
+    contest_id: str,
+    *,
+    ttl_seconds: int = DEFAULT_CACHE_TTL_SECONDS,
+) -> bool:
+    """
+    Spawn a daemon thread to refresh a stale contest cache without blocking HTTP.
+
+    Deduplicates per-contest so concurrent requests never spawn duplicate scrape threads.
+    Returns True if a new thread was started, False if a refresh is already in flight.
+    """
+    with _contest_locks_guard:
+        if contest_id in _refreshing_contests:
+            return False
+        _refreshing_contests.add(contest_id)
+
+    def _worker() -> None:
+        try:
+            _fetch_and_store_snapshot(
+                contest_id,
+                force=False,
+                ttl_seconds=ttl_seconds,
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "background contest refresh failed for contest=%s",
+                contest_id,
+                exc_info=True,
+            )
+        finally:
+            with _contest_locks_guard:
+                _refreshing_contests.discard(contest_id)
+
+    thread = threading.Thread(
+        target=_worker,
+        name=f"contest-refresh-{contest_id[:8]}",
+        daemon=True,
+    )
+    try:
+        thread.start()
+    except Exception:  # noqa: BLE001
+        with _contest_locks_guard:
+            _refreshing_contests.discard(contest_id)
+        logger.warning(
+            "failed to start background contest refresh thread for contest=%s",
+            contest_id,
+            exc_info=True,
+        )
+        return False
+    return True
+
+
+def refresh_contest_cache(
+    contest_id: Optional[str] = None,
+    *,
+    force: bool = False,
+    ttl_seconds: int = DEFAULT_CACHE_TTL_SECONDS,
+) -> dict[str, Any]:
+    """
+    Fetch (or reuse cache) leaderboard + activity and rebuild snapshot.
+
+    - Active contest ID is resolved from DB state (`race_contest_id`) first,
+      falling back to YAML `tadoku.contest.contest_id`.
+    - Public contest endpoints are fetched without requiring a session cookie
+      (while still respecting `live_submit_blocked()` in tests / dry-run).
+    - When a stale cached snapshot already exists and `force=False`, returns the
+      cached snapshot immediately (`cache.refreshing = True`) and updates in a
+      deduplicated daemon background thread.
+    - Blocks synchronously only when no cache exists yet or `force=True`.
+    """
+    contest_id = resolve_active_contest_id(contest_id)
+    if not contest_id:
+        raise ValueError("No contest_id configured")
+
+    age = cache_age_seconds(contest_id)
+    snap = load_cached_snapshot(contest_id)
+
+    # Fresh cache hit
+    if not force and snap is not None and age is not None and age < ttl_seconds:
+        snap["cache"] = {
+            "hit": True,
+            "age_seconds": round(age),
+            "ttl_seconds": ttl_seconds,
+            "refreshing": is_contest_refreshing(contest_id),
+        }
+        return snap
+
+    # Tests / explicit dry-run never hit live Tadoku HTTP
+    if live_submit_blocked():
+        if snap is not None:
+            snap["cache"] = {
+                "hit": True,
+                "stale": True,
+                "refreshing": False,
+                "reason": "dry_run",
+                "age_seconds": round(age) if age is not None else None,
+                "ttl_seconds": ttl_seconds,
+            }
+            return snap
+        raise RuntimeError(
+            "Live Tadoku fetch blocked (dry-run/test mode) and no local contest cache yet"
+        )
+
+    # Stale cache + non-forced: return immediately and refresh asynchronously
+    if not force and snap is not None:
+        _trigger_background_refresh(contest_id, ttl_seconds=ttl_seconds)
+        snap["cache"] = {
+            "hit": True,
+            "stale": True,
+            "refreshing": True,
+            "age_seconds": round(age) if age is not None else None,
+            "ttl_seconds": ttl_seconds,
+        }
+        return snap
+
+    # Cold cache or explicit force=True: fetch synchronously (serialized per contest)
+    return _fetch_and_store_snapshot(
+        contest_id,
+        force=force,
+        ttl_seconds=ttl_seconds,
+    )
 
 
 def get_contest_momentum(

@@ -749,24 +749,234 @@ table.race-table th.proj-col,
 table.race-table td.proj-col {
   background: color-mix(in srgb, var(--blue-bg) 45%, transparent);
 }
+table.race-table tr.is-me {
+  background: linear-gradient(90deg, rgba(45, 212, 191, 0.10), transparent 65%);
+}
+table.race-table tr.is-me td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* Local unsubmitted points overlay bar */
+.race-local-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.9rem;
+  padding: 0.55rem 0.95rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper-2);
+  font-size: 0.8rem;
+}
+.race-local-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.race-local-toggle input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.race-local-pts {
+  font-family: var(--mono);
+  color: var(--accent);
+}
+.race-local-breakdown {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.race-jump-badge {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.08rem 0.34rem;
+  border-radius: 4px;
+  background: var(--green-bg);
+  color: var(--green);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  margin-left: 0.3rem;
+  vertical-align: middle;
+}
+.race-local-plus {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--accent);
+  margin-left: 0.25rem;
+}
+
+/* Pin as me / Unpin button inside standings Runner cell */
+.cell-user-meta {
+  min-width: 0;
+  flex: 1;
+}
+.cell-user-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.btn-pin-me {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.45rem;
+  min-height: 0;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-2);
+  color: var(--ink-soft);
+  cursor: pointer;
+  line-height: 1.3;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+.btn-pin-me:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+  background: var(--paper-2);
+}
+.btn-pin-me.is-pinned {
+  border-color: rgba(45, 212, 191, 0.45);
+  color: var(--accent);
+  background: rgba(45, 212, 191, 0.1);
+}
+
+/* Target Rank Calculator panel */
+.race-target-calc {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  margin-bottom: 0.9rem;
+  overflow: hidden;
+}
+.target-calc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  padding: 0.6rem 0.95rem;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+}
+.target-calc-head h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+.target-calc-head .hint {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.target-calc-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 1rem;
+  padding: 0.6rem 0.95rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper-2);
+}
+.target-calc-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.target-calc-controls select {
+  width: auto;
+  min-height: 2rem;
+  font-size: 0.82rem;
+  padding: 0.25rem 0.5rem;
+}
+.target-calc-days {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.target-calc-result {
+  padding: 0.75rem 0.95rem;
+}
+.target-calc-headline {
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.45;
+}
+.target-calc-headline .hl-accent {
+  color: var(--accent);
+}
+.target-calc-meta {
+  margin-top: 0.35rem;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .target-calc-controls select {
+    font-size: 16px;
+    min-height: var(--hit);
+  }
+  .btn-pin-me {
+    padding: 0.28rem 0.55rem;
+    font-size: 0.74rem;
+  }
+}
 """
 
 MOMENTUM_JS = r"""
 (function () {
   const state = {
     data: null,
+    raceContext: null,
     sortKey: 'rank',
     sortDir: 1,
     filter: '',
     chartMode: 'top5', // top12 | all | heating
     hidden: new Set(),
     hlUser: null,
+    // Local unsubmitted points overlay
+    includeUnsubmitted: false,
+    // Target rank calculator
+    targetRank: null,
+    targetRankUserChosen: false,
+    targetScoreMode: 'current', // current | projected
+    // Non-blocking background refresh polling
+    _refreshPollTimer: null,
+    _refreshPollCount: 0,
     // Projection: "what place if current pace holds for N days"
     projectDays: 30,
     projectModel: 'velocity', // velocity | baseline | accel
     projectHorizon: '30', // preset key; 'custom' uses projectDays
     projected: null, // list from projectStandings()
   };
+
+  try {
+    state.includeUnsubmitted = localStorage.getItem('race.includeUnsubmitted') === '1';
+  } catch (e) {}
 
   const $ = (id) => document.getElementById(id);
 
@@ -857,7 +1067,7 @@ MOMENTUM_JS = r"""
     }
     const days = resolveProjectDays();
     state.projectDays = days;
-    state.projected = projectStandings(state.data.users || [], days, state.projectModel);
+    state.projected = projectStandings(effectiveUsers(), days, state.projectModel);
   }
 
   function projectedById() {
@@ -892,11 +1102,16 @@ MOMENTUM_JS = r"""
   }
 
 
+  const UNPINNED_SENTINEL = '__unpinned__';
+
   function resolveMeUserId(users) {
     try {
       const forced = localStorage.getItem('race.meUserId');
+      if (forced === UNPINNED_SENTINEL) return null;
       if (forced) return forced;
     } catch (e) {}
+    const ctxUid = state.raceContext && state.raceContext.me_user_id;
+    if (ctxUid) return String(ctxUid);
     const me = (window.RACE_ME && window.RACE_ME.username) || '';
     if (!me) return null;
     const m = me.toLowerCase().trim();
@@ -907,11 +1122,290 @@ MOMENTUM_JS = r"""
     return null;
   }
 
+  function getUnsubmittedInfo() {
+    const unsub = (state.raceContext && state.raceContext.unsubmitted) || null;
+    if (!unsub) {
+      return {
+        available: false,
+        queueScore: 0,
+        queueCount: 0,
+        buffersIncluded: false,
+        bufferLabel: 'Unlogged buffers',
+        gsmScore: 0,
+        hoshiScore: 0,
+        absScore: 0,
+        totalBufferScore: 0,
+        totalScore: 0,
+      };
+    }
+    const buf = unsub.buffers || {};
+    return {
+      available: true,
+      queueScore: Number(unsub.queue_score) || 0,
+      queueCount: Number(unsub.queue_count) || 0,
+      buffersIncluded: Boolean(buf.included),
+      bufferLabel: buf.label || "Today's unlogged buffers",
+      gsmScore: Number(buf.gsm_score) || 0,
+      hoshiScore: Number(buf.hoshi_score) || 0,
+      absScore: Number(buf.abs_score) || 0,
+      totalBufferScore: Number(buf.total_buffer_score) || 0,
+      totalScore: Number(unsub.total_unsubmitted_score) || 0,
+    };
+  }
+
+  function effectiveUsers() {
+    const raw = (state.data && state.data.users) || [];
+    const meId = resolveMeUserId(raw);
+    const unsub = getUnsubmittedInfo();
+    const added = (state.includeUnsubmitted && meId && unsub.totalScore > 0) ? unsub.totalScore : 0;
+    const list = raw.map(u => {
+      const baseScore = Number(u.score ?? u.total_score) || 0;
+      const baseRank = Number(u.rank) || 9999;
+      const isMe = Boolean(meId && u.user_id === meId);
+      const bump = isMe ? added : 0;
+      return Object.assign({}, u, {
+        base_score: baseScore,
+        base_rank: baseRank,
+        unsubmitted_added: bump,
+        score: Math.round((baseScore + bump) * 100) / 100,
+        live_rank_jump: 0,
+      });
+    });
+    if (added <= 0) {
+      return list;
+    }
+    list.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.base_rank !== b.base_rank) return a.base_rank - b.base_rank;
+      return String(a.display_name || '').localeCompare(String(b.display_name || ''));
+    });
+    list.forEach((u, idx) => {
+      u.rank = idx + 1;
+      u.live_rank_jump = u.base_rank - u.rank;
+      if (idx === 0) {
+        u.gap_above = null;
+        u.days_to_catch = null;
+      } else {
+        const above = list[idx - 1];
+        const gap = Math.max(0, Math.round((above.score - u.score) * 100) / 100);
+        u.gap_above = gap;
+        if (gap <= 0) {
+          u.days_to_catch = 0;
+        } else {
+          const rel = (Number(u.velocity_7d) || 0) - (Number(above.velocity_7d) || 0);
+          u.days_to_catch = rel > 0.5 ? Math.round((gap / rel) * 10) / 10 : null;
+        }
+      }
+    });
+    return list;
+  }
+
+  function ensureEnhancedContainers() {
+    const sbSection = document.querySelector('.race-scoreboard');
+    if (sbSection && !$('race-local-bar')) {
+      const bar = document.createElement('div');
+      bar.id = 'race-local-bar';
+      bar.className = 'race-local-bar';
+      bar.innerHTML =
+        '<label class="race-local-toggle">' +
+          '<input type="checkbox" id="chk-include-unsubmitted"/>' +
+          '<span>Include my unsubmitted local points (<b class="race-local-pts" id="local-unsub-pts">+0.0 pts</b>)</span>' +
+        '</label>' +
+        '<span class="race-local-breakdown" id="local-unsub-breakdown"></span>';
+      const youLine = $('race-you-line');
+      if (youLine && youLine.parentNode === sbSection) {
+        sbSection.insertBefore(bar, youLine);
+      } else {
+        sbSection.appendChild(bar);
+      }
+      const chk = $('chk-include-unsubmitted');
+      if (chk) {
+        chk.checked = Boolean(state.includeUnsubmitted);
+        chk.addEventListener('change', () => Race.setIncludeUnsubmitted(chk.checked));
+      }
+    }
+
+    const mainEl = $('race-main');
+    if (mainEl && sbSection && !$('race-target-calc')) {
+      const panel = document.createElement('section');
+      panel.id = 'race-target-calc';
+      panel.className = 'race-target-calc';
+      panel.setAttribute('aria-label', 'Target Rank Calculator');
+      panel.innerHTML =
+        '<div class="target-calc-head">' +
+          '<h2>Target Rank Calculator</h2>' +
+          '<span class="hint">daily pace needed by contest end</span>' +
+        '</div>' +
+        '<div class="target-calc-controls">' +
+          '<label>Target rank <select id="target-rank-select"></select></label>' +
+          '<label>Beat <select id="target-score-mode">' +
+            '<option value="current">Target\'s current score</option>' +
+            '<option value="projected">Target\'s projected score (contest end)</option>' +
+          '</select></label>' +
+          '<span class="target-calc-days" id="target-calc-days"></span>' +
+        '</div>' +
+        '<div class="target-calc-result" id="target-calc-result"></div>';
+      if (sbSection.nextSibling) {
+        mainEl.insertBefore(panel, sbSection.nextSibling);
+      } else {
+        mainEl.appendChild(panel);
+      }
+      const rankSel = $('target-rank-select');
+      if (rankSel) {
+        rankSel.addEventListener('change', () => Race.setTargetRank(Number(rankSel.value)));
+      }
+      const modeSel = $('target-score-mode');
+      if (modeSel) {
+        modeSel.value = state.targetScoreMode;
+        modeSel.addEventListener('change', () => Race.setTargetScoreMode(modeSel.value));
+      }
+    }
+  }
+
+  function renderLocalBar(users, meId) {
+    ensureEnhancedContainers();
+    const info = getUnsubmittedInfo();
+    const ptsEl = $('local-unsub-pts');
+    const chk = $('chk-include-unsubmitted');
+    const breakdownEl = $('local-unsub-breakdown');
+    if (ptsEl) {
+      ptsEl.textContent = `+${fmt(info.totalScore, 1)} pts`;
+    }
+    if (chk) {
+      chk.checked = Boolean(state.includeUnsubmitted);
+    }
+    if (breakdownEl) {
+      if (!info.available) {
+        breakdownEl.textContent = 'Local unsubmitted points unavailable';
+        breakdownEl.title = '';
+        return;
+      }
+      const queuePart = `Queue: +${fmt(info.queueScore, 1)} pts (${info.queueCount} log${info.queueCount === 1 ? '' : 's'})`;
+      let bufPart;
+      if (info.buffersIncluded) {
+        const sub = [
+          `GSM +${fmt(info.gsmScore, 1)}`,
+          `Hoshi +${fmt(info.hoshiScore, 1)}`,
+          `ABS +${fmt(info.absScore, 1)}`,
+        ].join(' · ');
+        bufPart = `Today's unlogged buffers: +${fmt(info.totalBufferScore, 1)} pts (${sub})`;
+      } else {
+        bufPart = 'Unlogged buffers excluded (contest not active today)';
+      }
+      const pinHint = meId ? '' : ' · Pin yourself in Standings to apply';
+      breakdownEl.textContent = `${queuePart} · ${bufPart}${pinHint}`;
+      breakdownEl.title = `${queuePart}\n${bufPart}`;
+    }
+  }
+
+  function calcRemainingContestDays(contestEnd, nowDate) {
+    if (!contestEnd) return { days: 1, ended: false, known: false, endLabel: '—' };
+    const raw = String(contestEnd).trim();
+    let endMs;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      endMs = Date.parse(raw + 'T23:59:59Z');
+    } else {
+      endMs = Date.parse(raw);
+    }
+    if (!Number.isFinite(endMs)) {
+      return { days: 1, ended: false, known: false, endLabel: raw };
+    }
+    const nowMs = nowDate ? nowDate.getTime() : Date.now();
+    const diffSec = (endMs - nowMs) / 1000;
+    const days = Math.max(1, Math.ceil(diffSec / 86400));
+    return { days, ended: diffSec <= 0, known: true, endLabel: raw.slice(0, 10) };
+  }
+
+  function renderTargetCalculator(users, meId) {
+    ensureEnhancedContainers();
+    const rankSel = $('target-rank-select');
+    const modeSel = $('target-score-mode');
+    const daysEl = $('target-calc-days');
+    const resEl = $('target-calc-result');
+    if (!rankSel || !resEl) return;
+
+    const ordered = (users || []).slice().sort((a, b) => (a.rank || 9999) - (b.rank || 9999));
+    if (!ordered.length) {
+      resEl.innerHTML = '<div class="target-calc-meta">No runners available yet.</div>';
+      return;
+    }
+
+    const me = meId ? ordered.find(u => u.user_id === meId) : null;
+    const defaultRank = me ? Math.max(1, (me.rank || 1) - 1) : 1;
+    if (!state.targetRankUserChosen || !state.targetRank || state.targetRank > ordered.length) {
+      state.targetRank = defaultRank;
+    }
+    const targetRank = Math.max(1, Math.min(ordered.length, Number(state.targetRank) || defaultRank));
+
+    rankSel.innerHTML = ordered.map((u, idx) => {
+      const r = u.rank || (idx + 1);
+      const label = `#${r} — ${u.display_name || u.username || 'Runner'} (${fmt(u.score, 1)} pts)`;
+      return `<option value="${r}"${r === targetRank ? ' selected' : ''}>${esc(label)}</option>`;
+    }).join('');
+    if (modeSel && modeSel.value !== state.targetScoreMode) {
+      modeSel.value = state.targetScoreMode;
+    }
+
+    const contestEnd = (state.raceContext && state.raceContext.contest_end)
+      || (state.data && state.data.contest && state.data.contest.end)
+      || '';
+    const rem = calcRemainingContestDays(contestEnd);
+    if (daysEl) {
+      daysEl.textContent = rem.known
+        ? (rem.ended
+            ? `Contest ended (${rem.endLabel}) · using 1d floor`
+            : `${rem.days} day${rem.days === 1 ? '' : 's'} remaining (ends ${rem.endLabel})`)
+        : 'Remaining days: 1d (end date unknown)';
+    }
+
+    const targetUser = ordered.find(u => u.rank === targetRank) || ordered[targetRank - 1];
+    if (!targetUser) return;
+
+    const targetBaseScore = Number(targetUser.score) || 0;
+    const targetRate = dailyRateFor(targetUser, state.projectModel);
+    const targetScore = state.targetScoreMode === 'projected'
+      ? Math.round((targetBaseScore + targetRate * rem.days) * 100) / 100
+      : targetBaseScore;
+    const scoreModeTxt = state.targetScoreMode === 'projected'
+      ? `projected (${fmt(targetBaseScore, 1)} + ${fmt(targetRate, 1)}/d × ${rem.days}d)`
+      : 'current';
+
+    if (!me) {
+      const refDaily = targetScore / rem.days;
+      const refAnimeMin = refDaily / 0.4;
+      const refCharsK = (refDaily / 0.0025) / 1000;
+      resEl.innerHTML =
+        `<div class="target-calc-headline">Target #${targetRank} (${esc(targetUser.display_name)}): ${fmt(targetScore, 1)} pts (${esc(scoreModeTxt)})</div>` +
+        `<div class="target-calc-meta">Pin yourself via <b>Pin as me</b> in Standings to compute your personal gap · Reference from 0: ${fmt(refDaily, 1)} pts/day ≈ ${fmt(refAnimeMin, 0)} min/day anime (0.4/min) or ${fmt(refCharsK, 1)}k chars/day reading (0.0025/char)</div>`;
+      return;
+    }
+
+    const myScore = Number(me.score) || 0;
+    const gap = Math.max(0, Math.round((targetScore - myScore) * 100) / 100);
+    const ptsPerDay = gap / rem.days;
+    const animeMinPerDay = ptsPerDay / 0.4;
+    const charsKPerDay = (ptsPerDay / 0.0025) / 1000;
+    const localNote = me.unsubmitted_added > 0 ? ` (incl. +${fmt(me.unsubmitted_added, 1)} local)` : '';
+
+    if (gap <= 0) {
+      const lead = Math.max(0, Math.round((myScore - targetScore) * 100) / 100);
+      resEl.innerHTML =
+        `<div class="target-calc-headline"><span class="hl-accent">0.0 pts/day needed</span> — already ${lead > 0 ? `ahead of #${targetRank} by +${fmt(lead, 1)} pts` : `at #${targetRank}`}!</div>` +
+        `<div class="target-calc-meta">Your score: ${fmt(myScore, 1)} pts${esc(localNote)} · Target #${targetRank} (${esc(targetUser.display_name)}): ${fmt(targetScore, 1)} pts (${esc(scoreModeTxt)}) · Remaining: ${rem.days}d</div>`;
+      return;
+    }
+
+    resEl.innerHTML =
+      `<div class="target-calc-headline"><span class="hl-accent">${fmt(ptsPerDay, 1)} pts/day needed</span> ≈ ${fmt(animeMinPerDay, 0)} min/day anime (0.4/min) or ${fmt(charsKPerDay, 1)}k chars/day reading (0.0025/char)</div>` +
+      `<div class="target-calc-meta">Gap to #${targetRank} (${esc(targetUser.display_name)}): <b>${fmt(gap, 1)} pts</b> (${fmt(targetScore, 1)} ${esc(scoreModeTxt)} − ${fmt(myScore, 1)}${esc(localNote)}) · Remaining: ${rem.days}d · Your 7d pace: ${fmt(me.velocity_7d, 1)} pts/day</div>`;
+  }
+
   function renderScoreboard() {
     const host = $('race-scoreboard');
     if (!host || !state.data) return;
-    const users = (state.data.users || []).slice().sort((a, b) => (a.rank || 999) - (b.rank || 999));
+    const users = effectiveUsers().slice().sort((a, b) => (a.rank || 999) - (b.rank || 999));
     const meId = resolveMeUserId(users);
+    renderLocalBar(users, meId);
     if (meId && !state._pinnedHl) {
       state.hlUser = meId;
       state._pinnedHl = true;
@@ -929,14 +1423,20 @@ MOMENTUM_JS = r"""
       const mom = (u.momentum || 'steady').toLowerCase();
       const pace = u.velocity_7d != null ? fmt(u.velocity_7d, 1) + '/d' : '—';
       const uid = esc(u.user_id);
+      const jumpBadge = (isMe && u.live_rank_jump > 0)
+        ? `<span class="race-jump-badge">#${u.base_rank}→#${u.rank}</span>`
+        : '';
+      const localPlus = (isMe && u.unsubmitted_added > 0)
+        ? `<span class="race-local-plus">+${fmt(u.unsubmitted_added, 1)}</span>`
+        : '';
       return `<div class="sb-row${isMe ? ' is-me' : ''}${state.hlUser === u.user_id ? ' hl' : ''}" data-uid="${uid}" data-rank="${u.rank || ''}" role="button" tabindex="0" onclick="Race.hl('${uid}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();Race.hl('${uid}');}">
         <div class="sb-rank">#${u.rank || '—'}</div>
         <div class="sb-main">
-          <div class="sb-name">${esc(u.display_name || u.username || '—')}${isMe ? '<span class="sb-you">YOU</span>' : ''}</div>
+          <div class="sb-name">${esc(u.display_name || u.username || '—')}${isMe ? '<span class="sb-you">YOU</span>' : ''}${jumpBadge}</div>
           <div class="sb-bar-wrap"><div class="sb-bar" style="width:${pct}%"></div></div>
         </div>
         <div class="sb-side">
-          <div class="sb-score">${fmt(score, 0)}</div>
+          <div class="sb-score">${fmt(score, 0)}${localPlus}</div>
           <div class="sb-pace">${pace}</div>
           <span class="sb-pill ${esc(mom)}">${esc(mom)}</span>
         </div>
@@ -948,11 +1448,19 @@ MOMENTUM_JS = r"""
       const me = users.find(u => u.user_id === meId);
       if (me) {
         youLine.hidden = false;
+        const rankPart = me.live_rank_jump > 0
+          ? `#${me.base_rank} → #${me.rank} <span class="race-jump-badge">↑${me.live_rank_jump}</span>`
+          : `#${me.rank || '—'}`;
+        const localPart = me.unsubmitted_added > 0
+          ? ` <span class="race-local-plus">(+${fmt(me.unsubmitted_added, 1)} local)</span>`
+          : '';
         const gap = me.gap_above != null ? ' · gap ↑ ' + fmt(me.gap_above, 0) : '';
         const catchd = me.days_to_catch != null ? ' · catch ~' + fmt(me.days_to_catch, 0) + 'd' : '';
-        youLine.innerHTML = `<b>YOU</b> · #${me.rank || '—'} · ${fmt(me.score ?? me.total_score, 0)} pts · 7d ${fmt(me.velocity_7d, 1)}/d${gap}${catchd}`;
+        youLine.innerHTML = `<b>YOU</b> · ${rankPart} · ${fmt(me.score ?? me.total_score, 1)} pts${localPart} · 7d ${fmt(me.velocity_7d, 1)}/d${gap}${catchd}`;
       } else youLine.hidden = true;
     } else if (youLine) youLine.hidden = true;
+
+    renderTargetCalculator(users, meId);
   }
 
   function personRow(u, metricHtml, opts) {
@@ -1358,7 +1866,7 @@ MOMENTUM_JS = r"""
   function sortedUsers() {
     const q = state.filter.trim().toLowerCase();
     const pmap = projectedById();
-    let list = (state.data.users || []).map(u => {
+    let list = effectiveUsers().map(u => {
       const p = pmap.get(u.user_id);
       return p ? Object.assign({}, u, {
         projected_rank: p.projected_rank,
@@ -1485,28 +1993,40 @@ MOMENTUM_JS = r"""
   function renderTable() {
     const body = $('race-tbody');
     const list = sortedUsers();
+    const meId = resolveMeUserId((state.data && state.data.users) || []);
     body.innerHTML = list.map(u => {
       const accelCls = u.acceleration > 1 ? 'pos' : u.acceleration < -1 ? 'neg' : 'muted-cell';
-      const hl = state.hlUser === u.user_id ? 'hl' : '';
+      const isMe = Boolean(meId && u.user_id === meId);
+      const rowCls = [state.hlUser === u.user_id ? 'hl' : '', isMe ? 'is-me' : ''].filter(Boolean).join(' ');
       const catchTxt = u.days_to_catch != null && u.days_to_catch > 0
         ? `${fmt(u.days_to_catch, 0)}d`
         : '—';
       const pRank = u.projected_rank != null ? u.projected_rank : '—';
       const pScore = u.projected_score != null ? fmt(u.projected_score, 0) : '—';
-      return `<tr class="${hl}" data-uid="${esc(u.user_id)}" tabindex="0" onclick="Race.hl('${esc(u.user_id)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();Race.hl('${esc(u.user_id)}');}">
-        <td class="mono">${u.rank}</td>
+      const uid = esc(u.user_id);
+      const pinBtn = isMe
+        ? `<span class="sb-you">YOU</span><button type="button" class="btn-pin-me is-pinned" data-pin-action="unpin" data-unpin="1" data-pin-uid="${uid}" title="Unpin yourself">Unpin</button>`
+        : `<button type="button" class="btn-pin-me" data-pin-action="pin" data-pin-uid="${uid}" title="Pin as me (YOU)">Pin as me</button>`;
+      const rankCell = (isMe && u.live_rank_jump > 0)
+        ? `${u.rank}<span class="race-jump-badge">#${u.base_rank}→#${u.rank}</span>`
+        : `${u.rank}`;
+      const scoreCell = (isMe && u.unsubmitted_added > 0)
+        ? `${fmt(u.score, 1)}<span class="race-local-plus">+${fmt(u.unsubmitted_added, 1)}</span>`
+        : fmt(u.score, 1);
+      return `<tr class="${rowCls}" data-uid="${uid}" tabindex="0">
+        <td class="mono">${rankCell}</td>
         <td class="mono proj-col proj-rank">${pRank}</td>
         <td class="mono proj-col">${fmtDelta(u.rank_delta)}</td>
         <td>
           <div class="cell-user">
             <img src="${esc(u.avatar_url)}" alt="" width="32" height="32" loading="lazy"/>
-            <div>
-              <div class="nm">${esc(u.display_name)}</div>
+            <div class="cell-user-meta">
+              <div class="cell-user-top"><span class="nm">${esc(u.display_name)}</span>${pinBtn}</div>
               <div class="id">${u.inactive_days > 3 ? u.inactive_days + 'd quiet' : (u.days_logged || 0) + ' days logged'}</div>
             </div>
           </div>
         </td>
-        <td class="mono">${fmt(u.score, 1)}</td>
+        <td class="mono">${scoreCell}</td>
         <td class="mono proj-col">${pScore}</td>
         <td class="mono">${fmt(u.velocity_7d, 1)}</td>
         <td class="mono">${fmt(u.velocity_30d, 1)}</td>
@@ -1577,7 +2097,8 @@ MOMENTUM_JS = r"""
     let cacheTxt = cache.hit
       ? `cached ${fmtAge(age)}`
       : `fresh · ${cache.activity_refreshed ?? '—'} updated`;
-    if (cache.stale) cacheTxt += ' · offline stale';
+    if (cache.refreshing) cacheTxt += ' · refreshing…';
+    else if (cache.stale) cacheTxt += ' · offline stale';
     $('cache-meta').textContent = cacheTxt;
 
     renderHighlights(d.highlights || {});
@@ -1595,31 +2116,61 @@ MOMENTUM_JS = r"""
     });
   }
 
-  async function load(force) {
+  async function load(force, opts) {
+    opts = opts || {};
+    const silent = Boolean(opts.silent);
+    if (state._refreshPollTimer) {
+      clearTimeout(state._refreshPollTimer);
+      state._refreshPollTimer = null;
+    }
+    if (!silent) {
+      state._refreshPollCount = 0;
+    }
     const err = $('race-error');
     const loading = $('race-loading');
-    err.style.display = 'none';
-    loading.style.display = 'block';
-    const main = $('race-main');
-    if (main && !state.data) main.style.display = 'none';
-    $('btn-refresh').disabled = true;
+    if (!silent) {
+      err.style.display = 'none';
+      loading.style.display = 'block';
+      const main = $('race-main');
+      if (main && !state.data) main.style.display = 'none';
+      $('btn-refresh').disabled = true;
+    }
     try {
       const url = force ? '/api/contest/momentum?force=1' : '/api/contest/momentum';
-      const r = await fetch(url);
-      if (!r.ok) {
-        const t = await r.text();
-        throw new Error(t || ('HTTP ' + r.status));
+      const [momRes, ctxRes] = await Promise.all([
+        fetch(url),
+        fetch('/api/contest/race-context').catch(() => null),
+      ]);
+      if (!momRes.ok) {
+        const t = await momRes.text();
+        throw new Error(t || ('HTTP ' + momRes.status));
       }
-      state.data = await r.json();
+      state.data = await momRes.json();
+      if (ctxRes && ctxRes.ok) {
+        try {
+          state.raceContext = await ctxRes.json();
+        } catch (e) {}
+      }
       loading.style.display = 'none';
       $('race-main').style.display = 'block';
       renderAll();
+
+      // If server served stale cache while refreshing in background, poll gently until fresh
+      const cache = (state.data && state.data.cache) || {};
+      if (cache.refreshing && state._refreshPollCount < 10) {
+        state._refreshPollCount += 1;
+        state._refreshPollTimer = setTimeout(() => load(false, { silent: true }), 3500);
+      }
     } catch (e) {
-      loading.style.display = 'none';
-      err.style.display = 'block';
-      err.textContent = 'Could not load contest data: ' + (e.message || e);
+      if (!silent) {
+        loading.style.display = 'none';
+        err.style.display = 'block';
+        err.textContent = 'Could not load contest data: ' + (e.message || e);
+      }
     } finally {
-      $('btn-refresh').disabled = false;
+      if (!silent) {
+        $('btn-refresh').disabled = false;
+      }
     }
   }
 
@@ -1632,6 +2183,55 @@ MOMENTUM_JS = r"""
         const row = document.querySelector(`tr[data-uid="${CSS.escape(uid)}"]`);
         const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         if (row) row.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+      }
+    },
+    pinMe(uid) {
+      if (!uid) return;
+      try {
+        localStorage.setItem('race.meUserId', String(uid));
+      } catch (e) {}
+      state.hlUser = String(uid);
+      state._pinnedHl = true;
+      state.targetRankUserChosen = false;
+      renderAll();
+    },
+    unpinMe() {
+      try {
+        const hasAuto = Boolean(
+          (state.raceContext && state.raceContext.me_user_id) ||
+          (window.RACE_ME && window.RACE_ME.username)
+        );
+        if (hasAuto) localStorage.setItem('race.meUserId', UNPINNED_SENTINEL);
+        else localStorage.removeItem('race.meUserId');
+      } catch (e) {}
+      state.hlUser = null;
+      state._pinnedHl = true;
+      state.targetRankUserChosen = false;
+      renderAll();
+    },
+    setIncludeUnsubmitted(on) {
+      state.includeUnsubmitted = Boolean(on);
+      try {
+        localStorage.setItem('race.includeUnsubmitted', state.includeUnsubmitted ? '1' : '0');
+      } catch (e) {}
+      renderAll();
+    },
+    setTargetRank(rank) {
+      const n = Number(rank);
+      if (Number.isFinite(n) && n >= 1) {
+        state.targetRank = Math.floor(n);
+        state.targetRankUserChosen = true;
+        if (state.data) {
+          const users = effectiveUsers();
+          renderTargetCalculator(users, resolveMeUserId(users));
+        }
+      }
+    },
+    setTargetScoreMode(mode) {
+      state.targetScoreMode = mode === 'projected' ? 'projected' : 'current';
+      if (state.data) {
+        const users = effectiveUsers();
+        renderTargetCalculator(users, resolveMeUserId(users));
       }
     },
     refresh() { load(true); },
@@ -1656,6 +2256,10 @@ MOMENTUM_JS = r"""
       state.projectModel = m || 'velocity';
       recomputeProjection();
       renderProjection();
+      if (state.data) {
+        const users = effectiveUsers();
+        renderTargetCalculator(users, resolveMeUserId(users));
+      }
       renderTable();
       drawChart();
     },
@@ -1707,6 +2311,45 @@ MOMENTUM_JS = r"""
     const btn = th.querySelector('.th-sort-btn') || th;
     btn.addEventListener('click', () => Race.sort(key));
   });
+  const raceTbody = $('race-tbody');
+  if (raceTbody) {
+    raceTbody.addEventListener('click', (ev) => {
+      const target = ev.target;
+      const pinBtn = target && typeof target.closest === 'function'
+        ? target.closest('button.btn-pin-me')
+        : null;
+      if (pinBtn) {
+        ev.stopPropagation();
+        if (pinBtn.getAttribute('data-unpin') === '1' || pinBtn.getAttribute('data-pin-action') === 'unpin') {
+          window.Race.unpinMe();
+        } else {
+          const pinUid = pinBtn.getAttribute('data-pin-uid');
+          if (pinUid) window.Race.pinMe(pinUid);
+        }
+        return;
+      }
+      const row = target && typeof target.closest === 'function'
+        ? target.closest('tr[data-uid]')
+        : null;
+      if (row) {
+        const uid = row.getAttribute('data-uid');
+        if (uid) window.Race.hl(uid);
+      }
+    });
+    raceTbody.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      const target = ev.target;
+      if (target && typeof target.closest === 'function' && target.closest('button')) return;
+      const row = target && typeof target.closest === 'function'
+        ? target.closest('tr[data-uid]')
+        : null;
+      if (row) {
+        ev.preventDefault();
+        const uid = row.getAttribute('data-uid');
+        if (uid) window.Race.hl(uid);
+      }
+    });
+  }
   const search = $('race-search');
   if (search) search.addEventListener('input', () => Race.filter(search.value));
   const mode = $('chart-mode');
