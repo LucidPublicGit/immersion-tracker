@@ -55,6 +55,8 @@ TABLE_CURSOR = "stats_export_state"
 
 # Absolute hard list of SQL we may run against GSM (write path uses only these shapes)
 _WRITE_ALLOWED_FORMAT_KEY = TADOKU_CURSOR_KEY
+# Captures completion metadata when approve_many() finishes a batch before queue_from_preview() re-checks.
+_LAST_COMPLETED_EXPORTS: dict[tuple[int, float], dict[str, Any]] = {}
 
 
 class GsmError(RuntimeError):
@@ -1413,6 +1415,16 @@ def build_preview(
         local_cursor is not None
         and (gsm_cursor is None or local_cursor > float(gsm_cursor) + 1e-9)
     )
+    per_game_ahead = bool(
+        entries
+        and cursor is not None
+        and any(float(v) > float(cursor) + 1e-9 for v in game_cursors.values())
+    )
+    detail_msg = (
+        "Other games still have unlogged characters; GSM watermark will advance once they're logged or skipped"
+        if per_game_ahead
+        else ""
+    )
     total_chars = sum(e.characters for e in entries)
     characters_removed = max(0, int(baseline_characters) - int(total_chars))
     auto_ready = [e for e in entries if e.ready_for_auto]
@@ -1448,7 +1460,7 @@ def build_preview(
             if entries
             else "Nothing new to log"
         ),
-        "detail": "",
+        "detail": detail_msg,
         "needs_cursor_init": False,
     }
 
@@ -1702,9 +1714,14 @@ def mark_game_synced(db: Session, game_key: str) -> dict[str, Any]:
                 floor = gsm_c if gsm_c is not None else global_c
                 if floor is None:
                     floor = 0.0
+                prefs = get_prefs(db)
+                strip_p = bool(prefs.get("strip_punctuation", True))
+                collapse_b = bool(prefs.get("collapse_repeated_blocks", True))
+                require_jp = bool(prefs.get("require_japanese", True))
+                max_lc = int(prefs.get("max_line_characters") or 0)
                 rows = con.execute(
                     f"""
-                    SELECT id, game_id, game_name, CAST(created_at AS REAL) AS ca
+                    SELECT id, game_id, game_name, line_text, CAST(created_at AS REAL) AS ca
                     FROM "{TABLE_LINES}"
                     WHERE CAST(created_at AS REAL) > ?
                     """,
@@ -1720,6 +1737,14 @@ def mark_game_synced(db: Session, game_key: str) -> dict[str, Any]:
                     if not _line_after_cursors(row['ca'],global_cursor=floor,
                             game_cursors=game_floors,game_key=gk,
                             original_game_key=hub_origins.get(str(row['id']))):
+                        continue
+                    if not _count_text(
+                        row["line_text"],
+                        strip_punctuation=strip_p,
+                        collapse_blocks=collapse_b,
+                        require_japanese=require_jp,
+                        max_line_characters=max_lc,
+                    ):
                         continue
                     if gk != key:
                         other_pending += 1
@@ -1840,7 +1865,8 @@ def queue_from_preview(
         )
         preview["status"] = status.to_dict()
 
-    entries = list(preview.get("entries") or [])
+    all_preview_entries = list(preview.get("entries") or [])
+    entries = list(all_preview_entries)
     key_filter = {str(k) for k in (game_keys or []) if k}
     if key_filter:
         entries = [e for e in entries if e.get("game_key") in key_filter]
@@ -1881,6 +1907,8 @@ def queue_from_preview(
     created: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
     source_refs: list[str] = []
+    exported_game_keys: list[str] = []
+    game_upper_bounds: dict[str, float] = {}
     catalog_matches = _gsm_catalog_matches(db)
 
     for ent in entries:
@@ -1893,6 +1921,12 @@ def queue_from_preview(
         catalog = catalog_matches.get(normalize_title(title))
         ref = _source_ref(game_key, float(preview["upper_bound"]))
         source_refs.append(ref)
+        if game_key not in game_upper_bounds:
+            exported_game_keys.append(game_key)
+        ent_max_ts = float(ent.get("latest_created_at") or 0.0)
+        game_ts = ent_max_ts if ent_max_ts > 0 else float(preview["upper_bound"])
+        if game_key not in game_upper_bounds or game_ts > game_upper_bounds[game_key]:
+            game_upper_bounds[game_key] = game_ts
         try:
             log = create_log(
                 db,
@@ -1945,15 +1979,27 @@ def queue_from_preview(
                 }
             )
 
-    # Track batch so we can advance GSM cursor after full push
+    # Track batch so we can advance per-game cursors (and GSM global watermark safely) after full push
     if source_refs:
+        all_preview_keys = {
+            str(e.get("game_key") or "")
+            for e in all_preview_entries
+            if int(e.get("characters") or 0) > 0 and e.get("game_key")
+        }
+        partial = bool(all_preview_keys - set(exported_game_keys))
         _save_pending_export(
             db,
             {
                 "upper_bound": float(preview["upper_bound"]),
                 "cursor_before": preview.get("cursor"),
                 "source_refs": source_refs,
+                "game_keys": exported_game_keys,
+                "game_upper_bounds": game_upper_bounds,
+                "partial": partial,
                 "deduplicate": bool(deduplicate),
+                "strip_punctuation": bool(strip_punctuation),
+                "collapse_repeated_blocks": bool(collapse_repeated_blocks),
+                "require_japanese": bool(require_japanese),
                 "created_at": utcnow().isoformat(),
             },
         )
@@ -1965,6 +2011,8 @@ def queue_from_preview(
     if submit and (created or skipped):
         from app.tadoku.queue import approve_many
 
+        batch_key = (id(db), float(preview["upper_bound"]))
+        _LAST_COMPLETED_EXPORTS.pop(batch_key, None)
         ids = [c["id"] for c in created] + [
             s["id"]
             for s in skipped
@@ -1978,6 +2026,12 @@ def queue_from_preview(
         if ids:
             submitted = approve_many(db, ids)
         cursor_result = try_complete_pending_export(db)
+        if cursor_result.get("reason") == "no_pending_export":
+            prior = _LAST_COMPLETED_EXPORTS.pop(batch_key, None)
+            if prior is not None:
+                cursor_result = prior
+        else:
+            _LAST_COMPLETED_EXPORTS.pop(batch_key, None)
         cursor_advanced = bool(cursor_result.get("advanced"))
 
     return {
@@ -1991,7 +2045,12 @@ def queue_from_preview(
             "GSM cursor advances only after all logs from this export are "
             "pushed or skipped on tadoku.app."
             if not cursor_advanced
-            else "GSM Tadoku watermark advanced after successful export."
+            else (
+                "Exported game cursor advanced; GSM global watermark held "
+                "while other games still have unlogged characters."
+                if cursor_result and cursor_result.get("global_watermark_held")
+                else "GSM Tadoku watermark advanced after successful export."
+            )
         ),
         "preview": preview,
         "created": created,
@@ -2250,22 +2309,14 @@ def process_daily_time_export(db: Session, *, force: bool = False) -> dict[str, 
     today = now.date().isoformat()
 
     if not force:
-        if now.hour != hour:
+        if now.hour < hour:
             return {
                 "ok": True,
                 "skipped": True,
-                "reason": "wrong_hour",
+                "reason": "before_hour",
                 "local_hour": now.hour,
                 "target_hour": hour,
                 "timezone": str(tz),
-                "finish": finish,
-            }
-        # Run in the first 5 minutes of the hour (job polls every minute)
-        if now.minute > 5:
-            return {
-                "ok": True,
-                "skipped": True,
-                "reason": "past_window",
                 "finish": finish,
             }
         last = (get_state(db, STATE_LAST_DAILY_LOG) or "").strip()
@@ -2316,14 +2367,208 @@ def process_daily_time_export(db: Session, *, force: bool = False) -> dict[str, 
     return result
 
 
+def _find_earliest_pending_ts(
+    db: Session,
+    *,
+    upper_bound: float,
+    deduplicate: Optional[bool] = None,
+    strip_punctuation: Optional[bool] = None,
+    collapse_repeated_blocks: Optional[bool] = None,
+    require_japanese: Optional[bool] = None,
+) -> tuple[Optional[float], set[str], Optional[float]]:
+    """
+    Inspect gsm.db read-only to find the earliest still-pending countable line
+    with ``created_at <= upper_bound`` after the current global and per-game
+    cursors.
+
+    Returns ``(earliest_ts_or_None, remaining_game_keys, current_global_cursor)``.
+    """
+    path, _ = resolve_gsm_db_path()
+    if path is None:
+        raise GsmError("GSM database not found")
+
+    prefs = get_prefs(db)
+    use_dedupe = bool(prefs.get("deduplicate")) if deduplicate is None else bool(deduplicate)
+    strip_p = (
+        bool(prefs.get("strip_punctuation", True))
+        if strip_punctuation is None
+        else bool(strip_punctuation)
+    )
+    collapse_b = (
+        bool(prefs.get("collapse_repeated_blocks", True))
+        if collapse_repeated_blocks is None
+        else bool(collapse_repeated_blocks)
+    )
+    require_jp = (
+        bool(prefs.get("require_japanese", True))
+        if require_japanese is None
+        else bool(require_japanese)
+    )
+    max_lc = int(prefs.get("max_line_characters") or 0)
+
+    with _connect_ro(path) as con:
+        gsm_cursor = _read_cursor(con)
+        local_cursor = _get_local_cursor(db)
+        current_global = _effective_cursor(gsm_cursor, local_cursor)
+        rows = con.execute(
+            f"""
+            SELECT id, game_id, game_name, line_text, created_at, timestamp
+            FROM "{TABLE_LINES}"
+            WHERE CAST(created_at AS REAL) <= ?
+            """,
+            (float(upper_bound),),
+        ).fetchall()
+        game_cursors = _get_game_cursors(db)
+        hub_skipped = _hub_skipped_ids(con)
+        hub_origins = _hub_original_keys(con)
+        duplicates = (
+            _dedupe_ids(
+                rows,
+                strip_punctuation=strip_p,
+                collapse_blocks=collapse_b,
+                require_japanese=require_jp,
+                max_line_characters=max_lc,
+            )
+            if use_dedupe
+            else set()
+        )
+        earliest_ts: Optional[float] = None
+        remaining_keys: set[str] = set()
+        for row in rows:
+            rid = str(row["id"])
+            if rid in hub_skipped:
+                continue
+            created_at = float(row["created_at"] or 0)
+            key = _game_key(row["game_id"], row["game_name"])
+            if not _line_after_cursors(
+                created_at,
+                global_cursor=current_global,
+                game_cursors=game_cursors,
+                game_key=key,
+                original_game_key=hub_origins.get(rid),
+            ):
+                continue
+            if rid in duplicates:
+                continue
+            text = _count_text(
+                row["line_text"],
+                strip_punctuation=strip_p,
+                collapse_blocks=collapse_b,
+                require_japanese=require_jp,
+                max_line_characters=max_lc,
+            )
+            if not text:
+                continue
+            remaining_keys.add(key)
+            if earliest_ts is None or created_at < earliest_ts:
+                earliest_ts = created_at
+    return earliest_ts, remaining_keys, current_global
+
+
+def _advance_global_with_local_fallback(
+    db: Session,
+    target: float,
+    *,
+    batch_upper_bound: float,
+    advanced_game_cursors: dict[str, float],
+    global_watermark_held: bool,
+    safe_global_cursor: Optional[float] = None,
+    remaining_games: Optional[list[str]] = None,
+) -> dict[str, Any]:
+    """Advance global cursor to ``target`` with local-only fallback on write failure."""
+    try:
+        result = advance_gsm_cursor(float(target), db=db)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("gsm cursor advance failed")
+        try:
+            local = _set_local_cursor(db, float(target))
+        except Exception as local_exc:  # noqa: BLE001
+            return {
+                "ok": False,
+                "advanced": bool(advanced_game_cursors),
+                "advanced_games": bool(advanced_game_cursors),
+                "game_cursors": advanced_game_cursors,
+                "global_watermark_held": global_watermark_held,
+                "reason": "cursor_write_failed",
+                "error": str(exc),
+                "local_error": str(local_exc),
+            }
+        out: dict[str, Any] = {
+            "ok": True,
+            "advanced": True,
+            "advanced_local": True,
+            "advanced_gsm": False,
+            "advanced_games": bool(advanced_game_cursors),
+            "game_cursors": advanced_game_cursors,
+            "global_watermark_held": global_watermark_held,
+            "cursor": local,
+            "local_cursor": local,
+            "reason": "local_only",
+            "gsm_write_error": str(exc),
+            "message": (
+                f"Export complete; local watermark {local}. "
+                "GSM file still locked — will retry."
+            ),
+            "batch_upper_bound": float(batch_upper_bound),
+        }
+        if safe_global_cursor is not None:
+            out["safe_global_cursor"] = safe_global_cursor
+        if remaining_games is not None:
+            out["remaining_games"] = remaining_games
+        return out
+
+    out = {
+        "ok": True,
+        "advanced": bool(result.get("advanced")) or bool(advanced_game_cursors),
+        "advanced_local": bool(result.get("advanced_local")),
+        "advanced_gsm": bool(result.get("advanced_gsm")),
+        "advanced_games": bool(advanced_game_cursors),
+        "game_cursors": advanced_game_cursors,
+        "global_watermark_held": global_watermark_held,
+        "cursor": result.get("cursor"),
+        "local_cursor": result.get("local_cursor"),
+        "message": (
+            f"Exported game cursor(s) advanced; GSM global watermark advanced safely to {result.get('cursor')} "
+            "while other games still have unlogged characters."
+            if global_watermark_held
+            else result.get("message")
+        ),
+        "gsm_write_error": result.get("gsm_write_error"),
+        "batch_upper_bound": float(batch_upper_bound),
+    }
+    if safe_global_cursor is not None:
+        out["safe_global_cursor"] = safe_global_cursor
+    if remaining_games is not None:
+        out["remaining_games"] = remaining_games
+    return out
+
+
+def _record_completed_export(
+    db: Session,
+    batch_upper_bound: float,
+    result: dict[str, Any],
+) -> dict[str, Any]:
+    if len(_LAST_COMPLETED_EXPORTS) >= 32:
+        _LAST_COMPLETED_EXPORTS.clear()
+    _LAST_COMPLETED_EXPORTS[(id(db), float(batch_upper_bound))] = result
+    return result
+
+
 def try_complete_pending_export(db: Session) -> dict[str, Any]:
     """
     If every log from the pending GSM export batch is pushed or skipped,
-    advance the export watermark to that batch's upper_bound.
+    advance each exported game's per-game cursor and safely advance the global
+    export watermark.
 
-    Always raises the immersion-local cursor so the GSM panel resets even when
-    the GSM sqlite file cannot be written (Docker/Windows lock). GSM file write
-    is best-effort and retried by ``try_sync_cursor_to_gsm``.
+    * Each exported game's cursor in ``gsm:game_cursors`` always advances to its
+      recorded max line timestamp (monotonically, never regressing).
+    * Global watermark (``gsm:local_cursor`` + host ``gsm.db`` ``tadoku_incremental``):
+      - If zero unexported games still have pending countable lines ``<= upper_bound``:
+        advance to ``upper_bound``.
+      - If unexported games still have older pending lines: advance ONLY up to
+        ``min(earliest_unexported_line_ts) - 1e-6`` when that is strictly ahead of
+        the current global watermark (never regressing it), leaving exported games
+        hidden via ``gsm:game_cursors``.
     """
     pending = _load_pending_export(db)
     if not pending:
@@ -2370,50 +2615,149 @@ def try_complete_pending_export(db: Session) -> dict[str, Any]:
             ],
         }
 
-    # Batch is fully terminal — clear pending and raise watermarks (local always).
+    # Batch is fully terminal — clear pending and advance per-game cursors first.
     _save_pending_export(db, None)
-    try:
-        result = advance_gsm_cursor(float(upper), db=db)
-    except Exception as exc:  # noqa: BLE001
-        # Last-resort: still keep local so preview resets
-        logger.exception("gsm cursor advance failed")
-        try:
-            local = _set_local_cursor(db, float(upper))
-        except Exception as local_exc:  # noqa: BLE001
-            return {
-                "ok": False,
-                "advanced": False,
-                "reason": "cursor_write_failed",
-                "error": str(exc),
-                "local_error": str(local_exc),
-            }
-        return {
-            "ok": True,
-            "advanced": True,
-            "advanced_local": True,
-            "advanced_gsm": False,
-            "cursor": local,
-            "local_cursor": local,
-            "reason": "local_only",
-            "gsm_write_error": str(exc),
-            "message": (
-                f"Export complete; local watermark {local}. "
-                "GSM file still locked — will retry."
-            ),
-            "batch_upper_bound": float(upper),
-        }
 
-    return {
-        "ok": True,
-        "advanced": bool(result.get("advanced")),
-        "advanced_local": bool(result.get("advanced_local")),
-        "advanced_gsm": bool(result.get("advanced_gsm")),
-        "cursor": result.get("cursor"),
-        "local_cursor": result.get("local_cursor"),
-        "message": result.get("message"),
-        "gsm_write_error": result.get("gsm_write_error"),
-        "batch_upper_bound": float(upper),
-    }
+    upper_f = float(upper)
+    raw_bounds = pending.get("game_upper_bounds")
+    game_upper_bounds: dict[str, float] = (
+        {str(k): float(v) for k, v in raw_bounds.items() if k and v is not None}
+        if isinstance(raw_bounds, dict)
+        else {}
+    )
+    raw_keys = pending.get("game_keys")
+    exported_keys: list[str] = (
+        [str(k) for k in raw_keys if k]
+        if isinstance(raw_keys, list)
+        else list(game_upper_bounds.keys())
+    )
+
+    advanced_game_cursors: dict[str, float] = {}
+    for gk in exported_keys:
+        ts = game_upper_bounds.get(gk)
+        target_ts = float(ts) if ts is not None and float(ts) > 0 else upper_f
+        if target_ts > 0:
+            advanced_game_cursors[gk] = _set_game_cursor(db, gk, target_ts)
+
+    # Legacy pending payload without per-game metadata: fall back to full global advance.
+    if not exported_keys and not game_upper_bounds:
+        return _record_completed_export(
+            db,
+            upper_f,
+            _advance_global_with_local_fallback(
+                db,
+                upper_f,
+                batch_upper_bound=upper_f,
+                advanced_game_cursors=advanced_game_cursors,
+                global_watermark_held=False,
+            ),
+        )
+
+    # Check gsm.db for any remaining unexported games with lines <= upper_bound.
+    try:
+        earliest_ts, remaining_keys, current_global = _find_earliest_pending_ts(
+            db,
+            upper_bound=upper_f,
+            deduplicate=pending.get("deduplicate"),
+            strip_punctuation=pending.get("strip_punctuation"),
+            collapse_repeated_blocks=pending.get("collapse_repeated_blocks"),
+            require_japanese=pending.get("require_japanese"),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "gsm pending-lines check failed during export completion: %s",
+            type(exc).__name__,
+        )
+        if pending.get("partial"):
+            return _record_completed_export(
+                db,
+                upper_f,
+                {
+                    "ok": True,
+                    "advanced": bool(advanced_game_cursors),
+                    "advanced_local": False,
+                    "advanced_gsm": False,
+                    "advanced_games": bool(advanced_game_cursors),
+                    "game_cursors": advanced_game_cursors,
+                    "global_watermark_held": True,
+                    "cursor": _get_local_cursor(db),
+                    "local_cursor": _get_local_cursor(db),
+                    "message": (
+                        "Exported game cursor(s) advanced; GSM global watermark held "
+                        "(could not verify remaining games in gsm.db)."
+                    ),
+                    "batch_upper_bound": upper_f,
+                },
+            )
+        return _record_completed_export(
+            db,
+            upper_f,
+            _advance_global_with_local_fallback(
+                db,
+                upper_f,
+                batch_upper_bound=upper_f,
+                advanced_game_cursors=advanced_game_cursors,
+                global_watermark_held=False,
+            ),
+        )
+
+    if earliest_ts is None:
+        # Zero unexported games remain with older lines — advance global watermark cleanly.
+        return _record_completed_export(
+            db,
+            upper_f,
+            _advance_global_with_local_fallback(
+                db,
+                upper_f,
+                batch_upper_bound=upper_f,
+                advanced_game_cursors=advanced_game_cursors,
+                global_watermark_held=False,
+            ),
+        )
+
+    # Unexported games still have pending lines <= upper_bound: never advance global
+    # past earliest_ts; advance only to safe_global if strictly ahead of current global.
+    safe_global = float(earliest_ts) - 1e-6
+    can_advance_global = safe_global > 0 and (
+        current_global is None or safe_global > float(current_global)
+    )
+    if can_advance_global:
+        return _record_completed_export(
+            db,
+            upper_f,
+            _advance_global_with_local_fallback(
+                db,
+                safe_global,
+                batch_upper_bound=upper_f,
+                advanced_game_cursors=advanced_game_cursors,
+                global_watermark_held=True,
+                safe_global_cursor=safe_global,
+                remaining_games=sorted(remaining_keys),
+            ),
+        )
+
+    return _record_completed_export(
+        db,
+        upper_f,
+        {
+            "ok": True,
+            "advanced": bool(advanced_game_cursors),
+            "advanced_local": False,
+            "advanced_gsm": False,
+            "advanced_games": bool(advanced_game_cursors),
+            "game_cursors": advanced_game_cursors,
+            "global_watermark_held": True,
+            "safe_global_cursor": safe_global if safe_global > 0 else None,
+            "remaining_games": sorted(remaining_keys),
+            "cursor": current_global,
+            "local_cursor": _get_local_cursor(db),
+            "message": (
+                "Exported game cursor(s) advanced; GSM global watermark held "
+                "while other games still have unlogged characters."
+            ),
+            "batch_upper_bound": upper_f,
+        },
+    )
 
 
 def try_sync_cursor_to_gsm(db: Session) -> dict[str, Any]:
