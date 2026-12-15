@@ -64,6 +64,10 @@ function pendingCompletion(e){
   const end=m?Number(m[2]):0;
   const total=totalM?Number(totalM[1]):(doneNote?end:0);
   const src=(e.source||'').toLowerCase();
+  // Mobile/TV watch-history rows often lack percentDurationWatched: never treat as finished.
+  if(/(?:^|[;\s])progress=unknown\b/i.test(notes)){
+    return { finished: false, label: 'Unfinished', detail: 'mobile · progress unknown' };
+  }
   if(src==='mokuro' || src==='fushi' || total>0 || m){
     const finished=doneNote || (total>0 && (end>=total || already+current>=total));
     const reached=Math.max(end, already+current);
@@ -905,6 +909,7 @@ function isApproveAllFinishedEligible(e){
   const st=String(e.tadoku_status||'').toLowerCase();
   if(st!=='pending' && st!=='ready') return false;
   if(e.watch_ratio!=null && Number(e.watch_ratio)<0.85) return false;
+  if(/(?:^|[;\s])progress=unknown\b/i.test(String(e.notes||''))) return false;
   const comp=pendingCompletion(e);
   if(!comp || !comp.finished) return false;
   return true;

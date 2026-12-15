@@ -217,6 +217,53 @@ function formatAutoScanMeta(state, enabled, hours) {
   );
 }
 
+function formatAutoForwardMeta(state, enabled) {
+  const prefix = enabled ? "Auto-forward on" : "Auto-forward off";
+  if (!state || typeof state !== "object" || (!state.lastRunAt && !state.lastForwardAt)) {
+    return enabled
+      ? prefix + " — nothing forwarded yet."
+      : prefix + ". Enable to send eligible phone/TV watches to the /queue Inbox automatically.";
+  }
+  const fmt = (iso) => (typeof formatWhen === "function" ? formatWhen(iso) : String(iso));
+  const parts = [prefix];
+  if (state.lastForwardAt) parts.push("last forward " + fmt(state.lastForwardAt));
+  if (state.lastRunAt) {
+    parts.push(
+      "last run " + fmt(state.lastRunAt) + " (" + (Number(state.lastRunForwarded) || 0) + " sent)"
+    );
+  }
+  parts.push((Number(state.forwardedCount) || 0) + " forwarded total");
+  let text = parts.join(" · ");
+  if (state.lastError) text += " — last error: " + String(state.lastError);
+  return text;
+}
+
+function makeCheckRow(id, labelText) {
+  const label = document.createElement("label");
+  label.className = "row-check";
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.id = id;
+  label.appendChild(input);
+  label.appendChild(document.createTextNode(" " + labelText));
+  return { label, input };
+}
+
+async function refreshAutoForwardMeta() {
+  const meta = document.getElementById("historyAutoForwardMeta");
+  if (!meta) return;
+  try {
+    const st = await storageGet({
+      historyAutoForwardEnabled: false,
+      ytHistoryAutoForwardState: null,
+    });
+    meta.textContent = formatAutoForwardMeta(
+      st.ytHistoryAutoForwardState,
+      st.historyAutoForwardEnabled === true
+    );
+  } catch (_) {}
+}
+
 function renderAutoScanSection() {
   if (document.getElementById("secHistoryAutoScan")) return;
   const anchor = document.getElementById("secConnection");
@@ -234,7 +281,7 @@ function renderAutoScanSection() {
   sumLeft.appendChild(document.createTextNode("Mobile / TV history catch-up "));
   const sumHint = document.createElement("span");
   sumHint.className = "sum-hint";
-  sumHint.textContent = "scheduled scan + badge";
+  sumHint.textContent = "scheduled scan, badge & /queue auto-forward";
   sumLeft.appendChild(sumHint);
   summary.appendChild(sumLeft);
   details.appendChild(summary);
@@ -278,6 +325,42 @@ function renderAutoScanSection() {
   meta.id = "historyAutoScanMeta";
   meta.textContent = "Disabled.";
   body.appendChild(meta);
+
+  // --- Auto-forward to /queue Inbox ---
+  const fwdHeading = document.createElement("p");
+  fwdHeading.className = "hint";
+  const fwdStrong = document.createElement("strong");
+  fwdStrong.textContent = "Auto-forward to /queue Inbox";
+  fwdHeading.appendChild(fwdStrong);
+  body.appendChild(fwdHeading);
+
+  const fwdToggle = makeCheckRow(
+    "historyAutoForwardEnabled",
+    "Automatically send eligible Japanese history watches to the /queue Inbox"
+  );
+  body.appendChild(fwdToggle.label);
+  const fwdUnknown = makeCheckRow(
+    "historyAutoForwardUnknownProgress",
+    "Include mobile/TV watches with unknown progress (trusted/learned channels or high-confidence Japanese; marked Unfinished for review)"
+  );
+  body.appendChild(fwdUnknown.label);
+  const fwdTrusted = makeCheckRow(
+    "historyAutoForwardTrustedAuto",
+    "Finished watches from server-trusted channels skip review (Tadoku auto)"
+  );
+  body.appendChild(fwdTrusted.label);
+
+  const fwdHint = document.createElement("p");
+  fwdHint.className = "hint";
+  fwdHint.textContent =
+    "Runs on the scan interval above (and once at browser start if a scan was missed). Never forwards Shorts, live streams, blocked channels, non-Japanese or too-short videos. If the tracker server is unreachable, nothing is sent.";
+  body.appendChild(fwdHint);
+
+  const fwdMeta = document.createElement("p");
+  fwdMeta.className = "hint";
+  fwdMeta.id = "historyAutoForwardMeta";
+  fwdMeta.textContent = formatAutoForwardMeta(null, false);
+  body.appendChild(fwdMeta);
 
   const buttons = document.createElement("div");
   buttons.className = "buttons tight";
@@ -323,11 +406,45 @@ function renderAutoScanSection() {
   toggleInput.addEventListener("change", saveAutoScan);
   hoursInput.addEventListener("change", saveAutoScan);
 
+  const saveAutoForward = async () => {
+    const enabled = !!fwdToggle.input.checked;
+    try {
+      await storageSet({
+        historyAutoForwardEnabled: enabled,
+        historyAutoForwardUnknownProgress: !!fwdUnknown.input.checked,
+        historyAutoForwardTrustedAuto: !!fwdTrusted.input.checked,
+      });
+      const rawHours = parseInt(hoursInput.value, 10);
+      const hours = Number.isFinite(rawHours) ? Math.max(1, Math.min(72, rawHours)) : 6;
+      await runtimeSend({
+        type: "HISTORY_AUTOSCAN_SYNC",
+        cfg: {
+          historyAutoScanEnabled: !!toggleInput.checked,
+          historyAutoScanHours: hours,
+          historyAutoForwardEnabled: enabled,
+        },
+      });
+      await refreshAutoForwardMeta();
+      setStatus(
+        enabled
+          ? "Auto-forward to /queue enabled (every " + hours + "h)."
+          : "Auto-forward to /queue disabled.",
+        "ok"
+      );
+    } catch (e) {
+      setStatus("Could not update auto-forward settings: " + e, "err");
+    }
+  };
+  fwdToggle.input.addEventListener("change", saveAutoForward);
+  fwdUnknown.input.addEventListener("change", saveAutoForward);
+  fwdTrusted.input.addEventListener("change", saveAutoForward);
+
   runBtn.addEventListener("click", async () => {
     runBtn.disabled = true;
     setStatus("Running background watch history catch-up scan…");
     try {
       const res = await runtimeSend({ type: "HISTORY_AUTOSCAN_RUN" });
+      await refreshAutoForwardMeta();
       const st = await storageGet({
         historyAutoScanEnabled: false,
         historyAutoScanHours: 6,
@@ -340,13 +457,19 @@ function renderAutoScanSection() {
         hours
       );
       if (res && res.ok) {
+        const fwd = res.forward;
         setStatus(
           "Catch-up scan complete: " +
             (res.readyCount || 0) +
             " ready · " +
             (res.unfinishedCount || 0) +
-            " unfinished.",
-          "ok"
+            " unfinished." +
+            (fwd
+              ? fwd.aborted
+                ? " Auto-forward skipped: " + (fwd.error || "server unreachable")
+                : " Forwarded " + (fwd.forwarded || 0) + " to /queue."
+              : ""),
+          fwd && fwd.aborted ? "err" : "ok"
         );
       } else {
         setStatus(
@@ -373,6 +496,10 @@ async function loadAutoScanSettings() {
       historyAutoScanEnabled: false,
       historyAutoScanHours: 6,
       ytHistoryAutoScanState: null,
+      historyAutoForwardEnabled: false,
+      historyAutoForwardUnknownProgress: true,
+      historyAutoForwardTrustedAuto: false,
+      ytHistoryAutoForwardState: null,
     });
     const enabled = stored.historyAutoScanEnabled === true;
     const hours = Math.max(1, Math.min(72, Number(stored.historyAutoScanHours) || 6));
@@ -380,6 +507,19 @@ async function loadAutoScanSettings() {
     hoursInput.value = String(hours);
     if (meta) {
       meta.textContent = formatAutoScanMeta(stored.ytHistoryAutoScanState, enabled, hours);
+    }
+    const fwdEnabled = document.getElementById("historyAutoForwardEnabled");
+    const fwdUnknown = document.getElementById("historyAutoForwardUnknownProgress");
+    const fwdTrusted = document.getElementById("historyAutoForwardTrustedAuto");
+    if (fwdEnabled) fwdEnabled.checked = stored.historyAutoForwardEnabled === true;
+    if (fwdUnknown) fwdUnknown.checked = stored.historyAutoForwardUnknownProgress !== false;
+    if (fwdTrusted) fwdTrusted.checked = stored.historyAutoForwardTrustedAuto === true;
+    const fwdMeta = document.getElementById("historyAutoForwardMeta");
+    if (fwdMeta) {
+      fwdMeta.textContent = formatAutoForwardMeta(
+        stored.ytHistoryAutoForwardState,
+        stored.historyAutoForwardEnabled === true
+      );
     }
   } catch (_) {}
 }

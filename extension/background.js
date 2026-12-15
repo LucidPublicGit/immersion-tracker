@@ -46,6 +46,10 @@ try {
   const RETRY_ALARM = "it-retry-queue";
   const HISTORY_AUTOSCAN_ALARM = "it-history-autoscan";
   const HISTORY_AUTOSCAN_STATE_KEY = "ytHistoryAutoScanState";
+  const HISTORY_FORWARDED_KEY = "ytHistoryForwardedIds";
+  const MAX_HISTORY_FORWARDED = 5000;
+  const HISTORY_AUTOFORWARD_STATE_KEY = "ytHistoryAutoForwardState";
+  const SERVER_RULES_KEY = "serverYoutubeRules";
   const HISTORY_SCAN_CACHE_KEY = "historyScanCache";
   const HISTORY_SCAN_CACHE_REVISION = 3;
   const FLUSH_COOLDOWN_MS = 2_000;
@@ -66,6 +70,8 @@ try {
   /** @type {Map<string, number>} videoId -> last progress write ms */
   const progressThrottle = new Map();
   let flushTimer = null;
+  let historyScanInFlight = null;
+  let startupCatchUpScheduled = false;
   let flushInFlight = false;
   let lastFlushAt = 0;
 
@@ -364,13 +370,24 @@ try {
   }
 
   async function syncHistoryAutoScanAlarm(cfgOverride = null, forceRecreate = false) {
-    const cfg =
-      cfgOverride ||
-      (await storageGet({
-        historyAutoScanEnabled: false,
-        historyAutoScanHours: 6,
-      }));
-    const enabled = cfg.historyAutoScanEnabled === true;
+    const cfg = cfgOverride
+      ? Object.assign({}, cfgOverride)
+      : await storageGet({
+          historyAutoScanEnabled: false,
+          historyAutoScanHours: 6,
+          historyAutoForwardEnabled: false,
+        });
+    if (cfg.historyAutoForwardEnabled === undefined) {
+      try {
+        const s = await storageGet({ historyAutoForwardEnabled: false });
+        cfg.historyAutoForwardEnabled = s.historyAutoForwardEnabled === true;
+      } catch (_) {
+        cfg.historyAutoForwardEnabled = false;
+      }
+    }
+    // Auto-forward needs the periodic scan alarm even when the PC badge scan is off
+    const enabled =
+      cfg.historyAutoScanEnabled === true || cfg.historyAutoForwardEnabled === true;
     const hours = Math.max(1, Math.min(72, Number(cfg.historyAutoScanHours) || 6));
     const targetPeriod = Math.round(hours * 60);
     if (!api.alarms || typeof api.alarms.create !== "function") {
@@ -436,6 +453,7 @@ try {
       syncHistoryAutoScanAlarm(null, false).catch(() => {});
       restoreAutoScanBadge().catch(() => {});
       scheduleFlush(1000);
+      scheduleStartupCatchUp(20_000);
     });
   }
   setTimeout(applyBrandIcons, 500);
@@ -2616,23 +2634,44 @@ try {
     return null;
   }
 
+  /**
+   * Ask the server which video IDs already have a log. Never throws.
+   * `ok: false` (+ `error`) when any chunk failed (offline / HTTP error); IDs from failed
+   * chunks are still reported as `unknown` so the manual review UI keeps working, but
+   * automatic forwarding MUST abort when `ok` is false.
+   */
   async function checkServerKnownIds(serverUrl, videoIds) {
-    const base = validatedServerUrl(serverUrl);
-    if (!videoIds.length) return { known: {}, unknown: [] };
+    const ids = Array.isArray(videoIds) ? videoIds : [];
+    if (!ids.length) return { ok: true, known: {}, unknown: [] };
+    let base;
+    try {
+      base = validatedServerUrl(serverUrl);
+    } catch (e) {
+      return {
+        ok: false,
+        error: String(e && e.message ? e.message : e),
+        known: {},
+        unknown: ids.slice(),
+      };
+    }
     // Chunk to stay under API max 500
     const known = {};
     const unknown = [];
+    let ok = true;
+    let error = "";
     const chunkSize = 400;
-    for (let i = 0; i < videoIds.length; i += chunkSize) {
-      const chunk = videoIds.slice(i, i + chunkSize);
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const chunk = ids.slice(i, i + chunkSize);
       try {
         const r = await trackerFetch(base + "/api/youtube/check-ids", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ video_ids: chunk }),
         });
-        if (!r.ok) {
+        if (!r || !r.ok) {
           // Fallback: treat as unknown so user can still try logging
+          ok = false;
+          error = error || "http_" + (r ? r.status : "error");
           for (const id of chunk) unknown.push(id);
           continue;
         }
@@ -2645,11 +2684,13 @@ try {
         for (const id of chunk) {
           if (!(id in known) && unknown.indexOf(id) < 0) unknown.push(id);
         }
-      } catch (_) {
+      } catch (e) {
+        ok = false;
+        error = error || String(e && e.message ? e.message : e) || "network_error";
         for (const id of chunk) unknown.push(id);
       }
     }
-    return { known, unknown };
+    return ok ? { ok: true, known, unknown } : { ok: false, error, known, unknown };
   }
 
   function decodeMaybe(s) {
@@ -2905,6 +2946,7 @@ try {
       channelBlocklist: "",
       threshold: 0.9,
       minWatchedSeconds: 300,
+      [SERVER_RULES_KEY]: null,
     });
     const base = validatedServerUrl(stored.serverUrl);
     let body;
@@ -2957,15 +2999,128 @@ try {
       }
     }
 
-    if (Object.keys(patch).length) {
-      await storageSet(patch);
+    // Unblock / un-allowlist semantics: entries that were populated from a previous
+    // server snapshot but have since been removed on the server are pruned locally,
+    // so removing a channel in /settings takes effect even when local lists are non-empty.
+    const prevRules = stored[SERVER_RULES_KEY];
+    const newRules = normalizeServerYoutubeRules(body);
+    if (prevRules && typeof prevRules === "object") {
+      const pruneBlock = pruneRemovedServerEntries(
+        patch.channelBlocklist != null ? patch.channelBlocklist : stored.channelBlocklist,
+        prevRules.channel_blocklist,
+        newRules.channel_blocklist
+      );
+      if (pruneBlock.changed) patch.channelBlocklist = pruneBlock.text;
+      const pruneAllow = pruneRemovedServerEntries(
+        patch.channelAllowlist != null ? patch.channelAllowlist : stored.channelAllowlist,
+        prevRules.channel_allowlist,
+        newRules.channel_allowlist
+      );
+      if (pruneAllow.changed) patch.channelAllowlist = pruneAllow.text;
     }
+
+    const applied = Object.keys(patch);
+    // Dedicated server-rule snapshot (refreshed on EVERY successful pull, merged at eval time)
+    await storageSet(Object.assign({}, patch, { [SERVER_RULES_KEY]: newRules }));
     return {
       ok: true,
       patched: patch,
       server: body,
-      applied: Object.keys(patch),
+      applied,
+      serverRules: newRules,
     };
+  }
+
+  function cleanRuleList(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const item of list) {
+      const raw =
+        item && typeof item === "object" ? item.channel_id || item.channelId || "" : item;
+      const v = String(raw || "").trim();
+      if (!v) continue;
+      const key = v.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(v);
+    }
+    return out;
+  }
+
+  /** Normalize /api/youtube/extension-config into the serverYoutubeRules snapshot. */
+  function normalizeServerYoutubeRules(body) {
+    const b = body && typeof body === "object" ? body : {};
+    return {
+      channel_blocklist: cleanRuleList(b.channel_blocklist),
+      channel_allowlist: cleanRuleList(b.channel_allowlist),
+      trusted_channels: cleanRuleList(b.trusted_channels),
+      learned_jp_channels: cleanRuleList(b.learned_jp_channels),
+      viewer_allowlist: cleanRuleList(b.viewer_allowlist),
+      require_japanese: b.require_japanese === true,
+      skip_music: b.skip_music === true,
+      history_manual_auto_ready: b.history_manual_auto_ready !== false,
+      pulledAt: nowIso(),
+    };
+  }
+
+  function pruneRemovedServerEntries(localText, prevList, nextList) {
+    const text = String(localText || "");
+    const nextSet = new Set(cleanRuleList(nextList).map((x) => normAccountToken(x)));
+    const removed = new Set(
+      cleanRuleList(prevList)
+        .map((x) => normAccountToken(x))
+        .filter((t) => t && !nextSet.has(t))
+    );
+    if (!removed.size || !text.trim()) return { changed: false, text };
+    const kept = parseLinesToTokens(text).filter((tok) => !removed.has(normAccountToken(tok)));
+    const nextText = kept.join("\n");
+    return { changed: nextText !== parseLinesToTokens(text).join("\n"), text: nextText };
+  }
+
+  /**
+   * Merge the server rule snapshot with device-local settings at evaluation time.
+   * Server blocklist always blocks; trusted + learned JP channels feed the classifier.
+   */
+  function mergeServerRulesIntoCfg(cfg, serverRules) {
+    const out = Object.assign({}, cfg || {});
+    const localTrusted = Array.isArray(out.trustedChannels)
+      ? cleanRuleList(out.trustedChannels)
+      : parseLinesToTokens(out.trustedChannels);
+    const rules = serverRules && typeof serverRules === "object" ? serverRules : null;
+    if (!rules) {
+      out.trustedChannels = localTrusted;
+      out.serverTrustedChannels = [];
+      out.serverLearnedChannels = [];
+      out.serverBlocklist = [];
+      return out;
+    }
+    const serverBlock = cleanRuleList(rules.channel_blocklist);
+    const serverAllow = cleanRuleList(rules.channel_allowlist);
+    const serverTrusted = cleanRuleList(rules.trusted_channels);
+    const serverLearned = cleanRuleList(rules.learned_jp_channels);
+    const blockedTokens = new Set(serverBlock.map((x) => normAccountToken(x)));
+    const notBlocked = (x) => !blockedTokens.has(normAccountToken(x));
+
+    out.channelBlocklist = cleanRuleList(
+      parseLinesToTokens(out.channelBlocklist).concat(serverBlock)
+    ).join("\n");
+    if (serverAllow.length) {
+      out.channelAllowlist = cleanRuleList(
+        parseLinesToTokens(out.channelAllowlist).concat(serverAllow)
+      )
+        .filter(notBlocked)
+        .join("\n");
+    }
+    out.trustedChannels = cleanRuleList(localTrusted.concat(serverTrusted, serverLearned)).filter(
+      notBlocked
+    );
+    out.serverTrustedChannels = serverTrusted.filter(notBlocked);
+    out.serverLearnedChannels = serverLearned.filter(notBlocked);
+    out.serverBlocklist = serverBlock;
+    if (rules.skip_music === true) out.skipMusic = true;
+    if (rules.require_japanese === true) out.serverRequireJapanese = true;
+    return out;
   }
 
   function identityAllowed(cfg, viewer) {
@@ -3333,11 +3488,12 @@ try {
       await pullServerYoutubeConfig({ force: false });
     } catch (_) {}
 
-    const cfg = await storageGet({
+    const cfgLocal = await storageGet({
       serverUrl: "http://127.0.0.1:8000",
       webhookSecret: "",
       enabled: true,
       allowedViewers: "",
+      historyAuthUser: "",
       channelMode: "all",
       channelAllowlist: "",
       channelBlocklist: "",
@@ -3351,7 +3507,11 @@ try {
       minWatchedSeconds: 300,
       threshold: 0.9,
       trustedChannels: [],
+      [SERVER_RULES_KEY]: null,
     });
+    // Server rules are merged at evaluation time (never baked into local lists), so
+    // blocking OR unblocking a channel on the server takes effect on the next scan.
+    const cfg = mergeServerRulesIntoCfg(cfgLocal, cfgLocal[SERVER_RULES_KEY]);
 
     // Immersion settings: full-watch history logs use media length as watched time.
     // Ready list requires duration ≥ min watched floor (default 5 min) so amount
@@ -3593,6 +3753,7 @@ try {
       timed.map((v) => v.videoId)
     );
     const serverKnown = serverCheck.known || {};
+    const serverCheckOk = serverCheck.ok !== false;
 
     // Mark any server-known as logged locally for future scans (batch)
     {
@@ -3878,6 +4039,324 @@ try {
       viewer,
       authUser: target.authUser,
       cutoffIso: new Date(cutoff).toISOString(),
+      serverCheckOk,
+      serverCheckError: serverCheckOk ? "" : String(serverCheck.error || "check_ids_failed"),
+      serverKnownIds: Object.keys(serverKnown),
+      trustedChannelIds: trustedChannels.slice(),
+      filterCfg: {
+        channelMode: cfg.channelMode || "all",
+        channelAllowlist: String(cfg.channelAllowlist || ""),
+        channelBlocklist: String(cfg.channelBlocklist || ""),
+        videoBlocklist: String(cfg.videoBlocklist || ""),
+      },
+    };
+  }
+
+  // --- auto-forward watch history to the /queue Inbox ---
+
+  const MAX_AUTOFORWARD_PER_RUN = 60;
+
+  async function loadForwardedIds() {
+    const data = await storageGet({ [HISTORY_FORWARDED_KEY]: [] });
+    const raw = data[HISTORY_FORWARDED_KEY];
+    if (Array.isArray(raw)) return raw.map((x) => String(x || "")).filter(Boolean);
+    if (raw && typeof raw === "object") return Object.keys(raw);
+    return [];
+  }
+
+  /** Ring buffer (oldest dropped first) of video IDs already auto-forwarded. */
+  function pushRingBuffer(list, ids, cap) {
+    const out = Array.isArray(list) ? list.slice() : [];
+    const present = new Set(out);
+    for (const raw of ids || []) {
+      const id = String(raw || "").trim();
+      if (!id || present.has(id)) continue;
+      present.add(id);
+      out.push(id);
+    }
+    const max = Math.max(1, Number(cap) || MAX_HISTORY_FORWARDED);
+    return out.length > max ? out.slice(out.length - max) : out;
+  }
+
+  async function rememberForwardedIds(ids) {
+    if (!ids || !ids.length) return;
+    const prev = await loadForwardedIds();
+    await storageSet({
+      [HISTORY_FORWARDED_KEY]: pushRingBuffer(prev, ids, MAX_HISTORY_FORWARDED),
+    });
+  }
+
+  function channelInList(channelId, channelTitle, list) {
+    if (!Array.isArray(list) || !list.length) return false;
+    const present = accountTokenSet(
+      channelId,
+      channelTitle && String(channelTitle).startsWith("@") ? channelTitle : ""
+    );
+    if (!present.size) return false;
+    for (const item of list) {
+      const t = normAccountToken(item);
+      if (!t) continue;
+      if (present.has(t) || (t.startsWith("@") && present.has(t.slice(1)))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Pure selection of history rows eligible for automatic forwarding.
+   * - ready high-confidence JP (duration >= min watched, progress >= threshold)
+   * - progress_unknown (duration >= min watched) from trusted/learned channels or
+   *   classifier-high JP, when includeUnknownProgress
+   * Never: non-JP, blocked channel, Shorts, live-now, too short, or already handled IDs.
+   */
+  function selectAutoForwardRows(res, o) {
+    const opts = o || {};
+    const out = [];
+    const skipped = {
+      handled: 0,
+      shorts: 0,
+      live: 0,
+      blocked: 0,
+      noChannel: 0,
+      tooShort: 0,
+      language: 0,
+      progress: 0,
+      unknownDisabled: 0,
+    };
+    if (!res || !res.ok) return { rows: out, skipped };
+    const handled = opts.handledIds instanceof Set ? opts.handledIds : new Set(opts.handledIds || []);
+    const minWatched = Math.max(0, Number(opts.minWatchedSeconds) || 0);
+    const thrRaw = Number(opts.threshold);
+    const threshold = Number.isFinite(thrRaw) && thrRaw > 0 && thrRaw <= 1 ? thrRaw : 0.9;
+    const trusted = Array.isArray(opts.trustedChannels) ? opts.trustedChannels : [];
+    const filterCfg = opts.filterCfg || {};
+
+    const rows = []
+      .concat(Array.isArray(res.candidates) ? res.candidates.map((r) => [r, false]) : [])
+      .concat(
+        Array.isArray(res.unfinished)
+          ? res.unfinished
+              .filter((r) => r && r.unfinishedReason === "progress_unknown")
+              .map((r) => [r, true])
+          : []
+      );
+    const seen = new Set();
+    for (const [row, progressUnknown] of rows) {
+      if (!row || !row.videoId) continue;
+      const vid = String(row.videoId);
+      if (seen.has(vid)) continue;
+      seen.add(vid);
+      if (handled.has(vid) || row.alreadyLogged) {
+        skipped.handled++;
+        continue;
+      }
+      if (row.isShort) {
+        skipped.shorts++;
+        continue;
+      }
+      if (row.isLiveNow === true || (row.isLiveNow == null && row.isLive === true)) {
+        skipped.live++;
+        continue;
+      }
+      if (videoBlockReason(filterCfg, vid) || channelFilterReason(filterCfg, row.channelId, row.channelTitle)) {
+        skipped.blocked++;
+        continue;
+      }
+      // Without a channel ID neither the extension nor the server can enforce the
+      // channel blocklist, so unattended forwarding requires one (manual review still works).
+      if (!String(row.channelId || "").trim()) {
+        skipped.noChannel++;
+        continue;
+      }
+      const duration = Number(row.durationSeconds) || 0;
+      if (!(duration > 0) || duration < minWatched) {
+        skipped.tooShort++;
+        continue;
+      }
+      const lang = normalizeLangCode(row.language) || "";
+      const conf = String(row.languageConfidence || "").toLowerCase();
+      if (conf === "non_ja" || (lang && lang !== "ja")) {
+        skipped.language++;
+        continue;
+      }
+      const isTrusted = channelInList(row.channelId, row.channelTitle, trusted);
+      const highJa = lang === "ja" && conf === "high";
+      if (progressUnknown) {
+        if (!opts.includeUnknownProgress) {
+          skipped.unknownDisabled++;
+          continue;
+        }
+        if (!isTrusted && !highJa) {
+          skipped.language++;
+          continue;
+        }
+      } else {
+        if (!highJa && !(isTrusted && lang === "ja")) {
+          skipped.language++;
+          continue;
+        }
+        const pct = Number(row.percentWatched);
+        if (!Number.isFinite(pct) || pct / 100 < threshold || (duration * pct) / 100 < minWatched) {
+          skipped.progress++;
+          continue;
+        }
+      }
+      out.push({ row, progressUnknown, trusted: isTrusted });
+    }
+    return { rows: out, skipped };
+  }
+
+  function buildAutoForwardPayload(sel, viewer, opts) {
+    const row = sel.row;
+    const duration = Number(row.durationSeconds) || 0;
+    const payload = {
+      video_id: row.videoId,
+      title: String(row.title || row.videoId).trim() || row.videoId,
+      channel_id: row.channelId || "",
+      channel_title: row.channelTitle || "",
+      duration_seconds: duration,
+      url: row.url || "https://www.youtube.com/watch?v=" + row.videoId,
+      finished_at: (row.watchedAt && String(row.watchedAt)) || nowIso(),
+      viewer_channel_id: (viewer && viewer.viewerChannelId) || "",
+      viewer_handle: (viewer && viewer.viewerHandle) || "",
+      import_source: "history_autoscan",
+      user_reviewed: false,
+    };
+    if (sel.progressUnknown) {
+      payload.watched_seconds = 0;
+      payload.progress_unknown = true;
+    } else {
+      const ratio = Math.max(0, Math.min(1, Number(row.percentWatched) / 100));
+      payload.ratio = ratio;
+      payload.watched_seconds = Math.round(
+        Math.max(Number(row.watchedSeconds) || 0, duration * ratio)
+      );
+      if (opts && opts.trustedAuto && sel.trusted) payload.trusted_auto = true;
+    }
+    const lang = normalizeLangCode(row.language);
+    if (lang) payload.detected_language = lang;
+    if (row.languageConfidence) payload.language_confidence = String(row.languageConfidence);
+    if (row.languageReason) payload.language_reason = String(row.languageReason);
+    if (row.category) payload.category = String(row.category);
+    payload.is_short = false;
+    return payload;
+  }
+
+  async function saveAutoForwardState(patch) {
+    const stored = await storageGet({ [HISTORY_AUTOFORWARD_STATE_KEY]: null });
+    const prev = stored[HISTORY_AUTOFORWARD_STATE_KEY];
+    const base =
+      prev && typeof prev === "object"
+        ? prev
+        : { lastForwardAt: null, forwardedCount: 0, lastError: "" };
+    const next = Object.assign({}, base, patch);
+    await storageSet({ [HISTORY_AUTOFORWARD_STATE_KEY]: next });
+    return next;
+  }
+
+  /**
+   * POST eligible scan rows straight to /api/webhooks/youtube (lands in /queue).
+   * Offline abort guard: if check-ids failed, forward nothing (and never touch ytLocalLog).
+   */
+  async function autoForwardHistory(res, opts) {
+    const runAt = nowIso();
+    if (!res || !res.ok) {
+      const st = await saveAutoForwardState({
+        lastRunAt: runAt,
+        lastRunForwarded: 0,
+        lastError: "scan_failed: " + String((res && res.error) || "unknown"),
+      });
+      return { ok: false, aborted: true, error: st.lastError, forwarded: 0, forwardedIds: [] };
+    }
+    if (res.serverCheckOk === false) {
+      const st = await saveAutoForwardState({
+        lastRunAt: runAt,
+        lastRunForwarded: 0,
+        lastError: "server_unreachable: " + String(res.serverCheckError || "check_ids_failed"),
+      });
+      return { ok: false, aborted: true, error: st.lastError, forwarded: 0, forwardedIds: [] };
+    }
+
+    const cfg = await storageGet({
+      serverUrl: "http://127.0.0.1:8000",
+      webhookSecret: "",
+      enabled: true,
+      minWatchedSeconds: 300,
+      threshold: 0.9,
+    });
+    if (cfg.enabled === false) {
+      return { ok: false, aborted: true, error: "extension_disabled", forwarded: 0, forwardedIds: [] };
+    }
+    const loggedMap = await loadLoggedIds();
+    const rejectedMap = await loadHistoryRejected();
+    const forwardedPrev = await loadForwardedIds();
+    const handled = new Set(forwardedPrev);
+    for (const k of Object.keys(loggedMap)) handled.add(k);
+    for (const k of Object.keys(rejectedMap)) handled.add(k);
+    for (const k of res.serverKnownIds || []) handled.add(k);
+
+    const settings = res.settings || {};
+    const minWatched = Number(settings.minWatchedSeconds);
+    const selection = selectAutoForwardRows(res, {
+      handledIds: handled,
+      minWatchedSeconds: Number.isFinite(minWatched) && minWatched > 0 ? minWatched : Number(cfg.minWatchedSeconds) || 300,
+      threshold: Number(settings.threshold) || Number(cfg.threshold) || 0.9,
+      trustedChannels: res.trustedChannelIds || [],
+      filterCfg: res.filterCfg || {},
+      includeUnknownProgress: !!(opts && opts.includeUnknownProgress),
+    });
+
+    const forwardedIds = [];
+    let accepted = 0;
+    let lastError = "";
+    const results = [];
+    for (const sel of selection.rows.slice(0, MAX_AUTOFORWARD_PER_RUN)) {
+      const payload = buildAutoForwardPayload(sel, res.viewer, opts);
+      let out;
+      try {
+        out = await postToServer(payload, cfg);
+      } catch (e) {
+        lastError = "network: " + String(e && e.message ? e.message : e);
+        break;
+      }
+      const body = (out && out.body) || {};
+      const reason = String(body.reason || "");
+      if (out.ok && body.accepted) {
+        accepted++;
+        forwardedIds.push(payload.video_id);
+        await markVideoLogged(payload.video_id);
+        results.push({ videoId: payload.video_id, accepted: true, progressUnknown: !!payload.progress_unknown });
+      } else if (out.ok && (reason === "duplicate" || isPermanentReject(reason))) {
+        // Server decided permanently: never re-forward this ID
+        forwardedIds.push(payload.video_id);
+        if (reason === "duplicate") await markVideoLogged(payload.video_id);
+        results.push({ videoId: payload.video_id, accepted: false, reason });
+      } else {
+        lastError = "http_" + (out && out.status) + (reason ? ": " + reason : "");
+        results.push({ videoId: payload.video_id, accepted: false, reason: reason || lastError });
+        if (out && (out.status === 401 || out.status === 403 || out.status >= 500)) break;
+      }
+    }
+    await rememberForwardedIds(forwardedIds);
+
+    const stored = await storageGet({ [HISTORY_AUTOFORWARD_STATE_KEY]: null });
+    const prevState = stored[HISTORY_AUTOFORWARD_STATE_KEY] || {};
+    const patch = {
+      lastRunAt: runAt,
+      lastRunForwarded: accepted,
+      forwardedCount: (Number(prevState.forwardedCount) || 0) + accepted,
+      lastError,
+    };
+    if (accepted > 0) patch.lastForwardAt = runAt;
+    await saveAutoForwardState(patch);
+    return {
+      ok: !lastError,
+      aborted: false,
+      forwarded: accepted,
+      forwardedIds,
+      eligible: selection.rows.length,
+      skipped: selection.skipped,
+      results,
+      error: lastError,
     };
   }
 
@@ -3888,6 +4367,8 @@ try {
   async function batchLogHistory(items, opts) {
     const list = Array.isArray(items) ? items : [];
     if (!list.length) return { ok: false, error: "no_items" };
+    // Manual HISTORY_BATCH_LOG = the user approved each row (single-review handoff).
+    const userReviewed = !(opts && opts.userReviewed === false);
 
     const cfg = await storageGet({
       serverUrl: "http://127.0.0.1:8000",
@@ -4030,6 +4511,7 @@ try {
       if (item.languageReason) payload.language_reason = String(item.languageReason);
       if (item.category) payload.category = String(item.category);
       if (item.isShort) payload.is_short = true;
+      if (userReviewed) payload.user_reviewed = true;
 
       try {
         const enqueueCfg = allowRewatch
@@ -4077,6 +4559,14 @@ try {
   }
 
   async function runScheduledHistoryScan(opts) {
+    if (historyScanInFlight) return historyScanInFlight;
+    historyScanInFlight = runScheduledHistoryScanInner(opts).finally(() => {
+      historyScanInFlight = null;
+    });
+    return historyScanInFlight;
+  }
+
+  async function runScheduledHistoryScanInner(opts) {
     const manual = !!(opts && opts.manual);
     const cfg = await storageGet({
       enabled: true,
@@ -4084,11 +4574,15 @@ try {
       historyAutoScanHours: 6,
       historyLookbackDays: 7,
       historyApplyFilters: true,
+      historyAutoForwardEnabled: false,
+      historyAutoForwardUnknownProgress: true,
+      historyAutoForwardTrustedAuto: false,
     });
     if (cfg.enabled === false) {
       return { ok: false, skipped: "extension_disabled" };
     }
-    if (!manual && cfg.historyAutoScanEnabled !== true) {
+    const autoForward = cfg.historyAutoForwardEnabled === true;
+    if (!manual && cfg.historyAutoScanEnabled !== true && !autoForward) {
       return { ok: false, skipped: "autoscan_disabled" };
     }
 
@@ -4100,6 +4594,21 @@ try {
 
     const res = await scanWatchHistory({ lookbackDays, applyFilters });
     const lastScanAt = nowIso();
+
+    // Auto-forward to the /queue Inbox (direct webhook POSTs; never touches ytLocalLog)
+    let forward = null;
+    if (autoForward) {
+      forward = await autoForwardHistory(res, {
+        includeUnknownProgress: cfg.historyAutoForwardUnknownProgress !== false,
+        trustedAuto: cfg.historyAutoForwardTrustedAuto === true,
+      });
+      if (res && res.ok && forward && forward.forwardedIds && forward.forwardedIds.length) {
+        const gone = new Set(forward.forwardedIds);
+        res.candidates = (res.candidates || []).filter((r) => r && !gone.has(r.videoId));
+        res.unfinished = (res.unfinished || []).filter((r) => r && !gone.has(r.videoId));
+      }
+    }
+
     const readyCount =
       res && res.ok && Array.isArray(res.candidates) ? res.candidates.length : 0;
     const unfinishedCount =
@@ -4191,7 +4700,46 @@ try {
       unfinishedCount,
       lastScanAt,
       error: state.error,
+      forward,
     };
+  }
+
+  /**
+   * Startup catch-up: when auto-scan / auto-forward is enabled and the last scan is
+   * older than the configured interval (browser was closed / PC asleep), scan once.
+   */
+  async function maybeStartupCatchUp() {
+    const s = await storageGet({
+      enabled: true,
+      historyAutoScanEnabled: false,
+      historyAutoForwardEnabled: false,
+      historyAutoScanHours: 6,
+      [HISTORY_AUTOSCAN_STATE_KEY]: null,
+    });
+    if (s.enabled === false) return { ran: false, reason: "extension_disabled" };
+    if (s.historyAutoScanEnabled !== true && s.historyAutoForwardEnabled !== true) {
+      return { ran: false, reason: "disabled" };
+    }
+    const hours = Math.max(1, Math.min(72, Number(s.historyAutoScanHours) || 6));
+    const state = s[HISTORY_AUTOSCAN_STATE_KEY];
+    const last = state && state.lastScanAt ? Date.parse(state.lastScanAt) : NaN;
+    if (Number.isFinite(last) && Date.now() - last < hours * 3600000) {
+      return { ran: false, reason: "recent" };
+    }
+    const result = await runScheduledHistoryScan({ manual: false, reason: "startup_catchup" });
+    return { ran: true, result };
+  }
+
+  function scheduleStartupCatchUp(delayMs) {
+    if (startupCatchUpScheduled) return;
+    startupCatchUpScheduled = true;
+    try {
+      setTimeout(() => {
+        maybeStartupCatchUp().catch((e) =>
+          console.warn("[immersion-tracker] startup history catch-up failed", e)
+        );
+      }, delayMs);
+    } catch (_) {}
   }
 
   // --- messaging ---
@@ -4278,15 +4826,28 @@ try {
           const stored = await storageGet({
             historyAutoScanEnabled: false,
             historyAutoScanHours: 6,
+            historyAutoForwardEnabled: false,
+            historyAutoForwardUnknownProgress: true,
+            historyAutoForwardTrustedAuto: false,
             [HISTORY_AUTOSCAN_STATE_KEY]: null,
+            [HISTORY_AUTOFORWARD_STATE_KEY]: null,
           });
           return {
             ok: true,
             enabled: stored.historyAutoScanEnabled === true,
             hours: Math.max(1, Math.min(72, Number(stored.historyAutoScanHours) || 6)),
             state: stored[HISTORY_AUTOSCAN_STATE_KEY] || null,
+            autoForward: {
+              enabled: stored.historyAutoForwardEnabled === true,
+              unknownProgress: stored.historyAutoForwardUnknownProgress !== false,
+              trustedAuto: stored.historyAutoForwardTrustedAuto === true,
+              state: stored[HISTORY_AUTOFORWARD_STATE_KEY] || null,
+            },
           };
         }
+
+        case "HISTORY_AUTOFORWARD_CATCHUP":
+          return maybeStartupCatchUp();
 
         case "HISTORY_BADGE_UPDATE": {
           const count = Math.max(0, Math.floor(Number(msg.count) || 0));
@@ -4419,7 +4980,9 @@ try {
       if (areaName && areaName !== "local") return;
       if (
         changes &&
-        (changes.historyAutoScanEnabled || changes.historyAutoScanHours)
+        (changes.historyAutoScanEnabled ||
+          changes.historyAutoScanHours ||
+          changes.historyAutoForwardEnabled)
       ) {
         syncHistoryAutoScanAlarm().catch(() => {});
       }
@@ -4427,6 +4990,22 @@ try {
   }
 
   restoreAutoScanBadge().catch(() => {});
+
+  // Catch up on a missed scheduled scan (browser closed / PC asleep) once per boot
+  scheduleStartupCatchUp(20_000);
+
+  // Pure helpers exposed for node:test (no side effects, no secrets)
+  try {
+    globalThis.ImmersionAutoForward = {
+      selectAutoForwardRows,
+      buildAutoForwardPayload,
+      mergeServerRulesIntoCfg,
+      normalizeServerYoutubeRules,
+      pruneRemovedServerEntries,
+      pushRingBuffer,
+      MAX_HISTORY_FORWARDED,
+    };
+  } catch (_) {}
 
   // Kick once after load
   scheduleFlush(1500);

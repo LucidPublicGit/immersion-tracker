@@ -37,6 +37,13 @@ class YouTubeWatchEvent(BaseModel):
     language_reason: Optional[str] = None
     category: Optional[str] = None
     is_short: Optional[bool] = None
+    # Mobile/TV history rows frequently omit percentDurationWatched. Only honored with
+    # import_source="history_autoscan": skips completion threshold, lands as pending.
+    progress_unknown: bool = False
+    # Manual approval in the extension's history review (single-review handoff)
+    user_reviewed: bool = False
+    # Extension opt-in: completed autoscan watches from trusted_channels → tadoku auto
+    trusted_auto: bool = False
 
     @field_validator("video_id")
     @classmethod
@@ -81,6 +88,12 @@ class YouTubeWatchEvent(BaseModel):
 
     def is_history_import(self) -> bool:
         return (self.import_source or "") == "history"
+
+    def is_history_autoscan(self) -> bool:
+        return (self.import_source or "") == "history_autoscan"
+
+    def is_progress_unknown(self) -> bool:
+        return bool(self.progress_unknown) and self.is_history_autoscan()
 
 
 class YouTubeIngestResult(BaseModel):
@@ -127,28 +140,153 @@ def _account_tokens(*parts: str) -> set[str]:
     return out
 
 
-def channel_allowed(channel_id: str) -> tuple[bool, str]:
+_RULE_BOOL_KEYS = ("require_japanese", "skip_music", "history_manual_auto_ready")
+_VALID_MODES = frozenset({"auto", "pending", "never"})
+
+
+def _str_list(values) -> list[str]:
+    return [str(x).strip() for x in (values or []) if str(x or "").strip()]
+
+
+def _dedupe_ci(items: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in items:
+        key = item.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(item)
+    return out
+
+
+def _yaml_rules(cfg) -> dict:
+    """YAML-only YouTube rules (fallback when DB runtime rules are unavailable)."""
+    return {
+        "channel_blocklist": _str_list(getattr(cfg, "channel_blocklist", None)),
+        "channel_allowlist": _str_list(getattr(cfg, "channel_allowlist", None)),
+        "viewer_allowlist": _str_list(getattr(cfg, "viewer_allowlist", None)),
+        "trusted_channels": [],
+        "learned_jp_channels": [],
+        "require_japanese": bool(getattr(cfg, "require_japanese", False)),
+        "skip_music": bool(getattr(cfg, "skip_music", False)),
+        "history_manual_auto_ready": bool(getattr(cfg, "history_manual_auto_ready", True)),
+        # Only set when a DB runtime override exists; YAML default already flows
+        # through resolve_tadoku_mode(source="youtube").
+        "tadoku_default_override": "",
+    }
+
+
+def get_effective_youtube_rules(db: Optional[Session], cfg=None) -> dict:
+    """
+    Runtime YouTube filter rules: ``get_merged_youtube_rules(db)`` (DB + YAML) layered
+    over this module's YAML config. YAML entries removed via DB tombstones stay removed;
+    DB booleans/tadoku_default override YAML only when explicitly stored. Falls back to
+    YAML-only rules on any error (e.g. DB unavailable / router not installed).
+    """
+    cfg = cfg if cfg is not None else get_settings().yaml_config.youtube
+    base = _yaml_rules(cfg)
+    if db is None:
+        return base
+    try:
+        import json
+
+        from app.api.youtube_rules import YOUTUBE_RULES_STATE_KEY, get_merged_youtube_rules
+        from app.sheets.state import get_state
+
+        merged = get_merged_youtube_rules(db)
+        raw_state: dict = {}
+        raw = get_state(db, YOUTUBE_RULES_STATE_KEY)
+        if raw:
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    raw_state = parsed
+            except (TypeError, ValueError):
+                raw_state = {}
+    except Exception:  # noqa: BLE001
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return base
+
+    def _tombstones(key: str) -> set[str]:
+        vals = raw_state.get(key)
+        if not isinstance(vals, list):
+            return set()
+        return {str(x or "").strip().lower() for x in vals if str(x or "").strip()}
+
+    def _layer(list_key: str, tomb_key: str) -> list[str]:
+        removed = _tombstones(tomb_key)
+        yaml_kept = [x for x in base[list_key] if x.lower() not in removed]
+        return _dedupe_ci(yaml_kept + _str_list(merged.get(list_key)))
+
+    blocklist = _layer("channel_blocklist", "removed_yaml_blocklist")
+    blocked_lower = {x.lower() for x in blocklist}
+    allowlist = [
+        x
+        for x in _layer("channel_allowlist", "removed_yaml_allowlist")
+        if x.lower() not in blocked_lower
+    ]
+    viewers = _layer("viewer_allowlist", "removed_yaml_viewer_allowlist")
+
+    trusted: list[str] = []
+    for item in merged.get("trusted_channels") or []:
+        cid = str(item.get("channel_id") if isinstance(item, dict) else item or "").strip()
+        if cid and cid.lower() not in blocked_lower:
+            trusted.append(cid)
+    learned = [
+        x for x in _str_list(merged.get("learned_jp_channels")) if x.lower() not in blocked_lower
+    ]
+
+    out = dict(base)
+    out.update(
+        {
+            "channel_blocklist": blocklist,
+            "channel_allowlist": allowlist,
+            "viewer_allowlist": viewers,
+            "trusted_channels": _dedupe_ci(trusted),
+            "learned_jp_channels": _dedupe_ci(learned),
+        }
+    )
+    for key in _RULE_BOOL_KEYS:
+        if raw_state.get(key) is not None:
+            out[key] = bool(merged.get(key, base[key]))
+    td = str(raw_state.get("tadoku_default") or "").strip().lower()
+    if td in _VALID_MODES:
+        out["tadoku_default_override"] = td
+    return out
+
+
+def channel_allowed(channel_id: str, rules: Optional[dict] = None) -> tuple[bool, str]:
     """Filter by *uploader* channel (who made the video)."""
-    cfg = get_settings().yaml_config.youtube
+    if rules is None:
+        rules = _yaml_rules(get_settings().yaml_config.youtube)
     cid = (channel_id or "").strip()
     present = _account_tokens(cid)
-    if cfg.channel_blocklist:
-        blocked = _account_tokens(*[str(x) for x in cfg.channel_blocklist if str(x).strip()])
+    block_cfg = rules.get("channel_blocklist") or []
+    allow_cfg = rules.get("channel_allowlist") or []
+    if block_cfg:
+        blocked = _account_tokens(*[str(x) for x in block_cfg if str(x).strip()])
         if present.intersection(blocked):
             return False, "channel_blocked"
-    if cfg.channel_allowlist:
+    if allow_cfg:
         if not present:
             return False, "channel_unknown_with_allowlist"
-        allowed = _account_tokens(*[str(x) for x in cfg.channel_allowlist if str(x).strip()])
+        allowed = _account_tokens(*[str(x) for x in allow_cfg if str(x).strip()])
         if not present.intersection(allowed):
             return False, "channel_not_allowlisted"
     return True, "ok"
 
 
-def viewer_allowed(viewer_channel_id: str, viewer_handle: str) -> tuple[bool, str]:
+def viewer_allowed(
+    viewer_channel_id: str, viewer_handle: str, rules: Optional[dict] = None
+) -> tuple[bool, str]:
     """Filter by signed-in *viewer* account. Empty allowlist = allow all."""
-    cfg = get_settings().yaml_config.youtube
-    allow = [_norm_account_token(x) for x in (cfg.viewer_allowlist or []) if str(x).strip()]
+    if rules is None:
+        rules = _yaml_rules(get_settings().yaml_config.youtube)
+    allow = [_norm_account_token(x) for x in (rules.get("viewer_allowlist") or []) if str(x).strip()]
     if not allow:
         return True, "ok"
 
@@ -252,8 +390,13 @@ def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngest
         )
 
     ratio = event.computed_ratio()
+    progress_unknown = event.is_progress_unknown() and not is_partial_history
 
-    if not is_partial_history and ratio < cfg.completion_threshold:
+    if (
+        not is_partial_history
+        and not progress_unknown
+        and ratio < cfg.completion_threshold
+    ):
         return YouTubeIngestResult(
             accepted=False,
             reason=f"below_threshold:{ratio:.3f}<{cfg.completion_threshold}",
@@ -265,11 +408,22 @@ def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngest
         float(event.watched_seconds or 0),
         float(event.duration_seconds or 0) * ratio,
     )
+    if progress_unknown:
+        # Mobile/TV history: progress is unknown, so the video must at least be long
+        # enough to satisfy the floor on its own; the user triages it in /queue.
+        if min_watched > 0 and float(event.duration_seconds or 0) < min_watched:
+            return YouTubeIngestResult(
+                accepted=False,
+                reason=(
+                    f"below_min_watched:{float(event.duration_seconds or 0):.1f}"
+                    f"<{min_watched:.0f}"
+                ),
+            )
     # Log-from-history: user explicitly approved each video after a history scan.
     # Keep completion_threshold (unless user provided explicit partial_minutes)
     # + channel/viewer filters; skip min-watch floor so shorter watches can still
     # be logged after review.
-    if (
+    elif (
         min_watched > 0
         and effective_watched < min_watched
         and not event.is_history_import()
@@ -279,22 +433,24 @@ def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngest
             reason=f"below_min_watched:{effective_watched:.1f}<{min_watched:.0f}",
         )
 
-    ok, why = channel_allowed(event.channel_id)
+    rules = get_effective_youtube_rules(db, cfg)
+
+    ok, why = channel_allowed(event.channel_id, rules)
     if not ok:
         return YouTubeIngestResult(accepted=False, reason=why)
 
-    ok_v, why_v = viewer_allowed(event.viewer_channel_id, event.viewer_handle)
+    ok_v, why_v = viewer_allowed(event.viewer_channel_id, event.viewer_handle, rules)
     if not ok_v:
         return YouTubeIngestResult(accepted=False, reason=why_v)
 
-    if getattr(cfg, "require_japanese", False):
+    if rules.get("require_japanese"):
         if event.detected_language and event.detected_language != "ja":
             return YouTubeIngestResult(
                 accepted=False,
                 reason=f"non_japanese_language:{event.detected_language}",
             )
 
-    if getattr(cfg, "skip_music", False):
+    if rules.get("skip_music"):
         if event.category and event.category.lower() == "music":
             return YouTubeIngestResult(
                 accepted=False,
@@ -347,6 +503,13 @@ def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngest
     )
     if event.is_history_import():
         notes += "; import=history"
+    elif event.is_history_autoscan():
+        notes += "; import=history_autoscan"
+    if event.user_reviewed and event.is_history_import():
+        notes += "; reviewed=1"
+    if progress_unknown:
+        notes = notes.replace(f"ratio={ratio:.3f}", "ratio=unknown", 1)
+        notes += "; progress=unknown; mobile_history"
     if is_partial_history:
         notes += f"; partial_min={amount_minutes}"
     if event.allow_rewatch:
@@ -369,6 +532,10 @@ def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngest
     if event.is_short:
         notes += "; short=1"
 
+    mode_override, force_mode = _resolve_youtube_mode(
+        db, event, rules, series_key, progress_unknown
+    )
+
     try:
         entry = create_log(
             db,
@@ -381,7 +548,9 @@ def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngest
             source_ref=source_ref,
             notes=notes,
             timestamp=event.finished_at,
-            watch_ratio=ratio,
+            watch_ratio=None if progress_unknown else ratio,
+            tadoku_mode_override=mode_override,
+            force_mode=force_mode,
         )
     except DuplicateLogError as dup:
         return YouTubeIngestResult(
@@ -397,6 +566,67 @@ def ingest_youtube_watch(db: Session, event: YouTubeWatchEvent) -> YouTubeIngest
         log_id=entry.id,
         log=_log_dict(entry),
     )
+
+
+def _catalog_override(db: Session, series_key: str) -> str:
+    if not series_key:
+        return ""
+    try:
+        from sqlalchemy import func
+
+        from app.db.models import CatalogItem
+
+        item = (
+            db.query(CatalogItem)
+            .filter(func.lower(CatalogItem.series_key) == series_key.lower())
+            .first()
+        )
+    except Exception:  # noqa: BLE001
+        return ""
+    if item is None or not item.tadoku_override:
+        return ""
+    return str(item.tadoku_override).strip().lower()
+
+
+def _channel_in(channel_id: str, ids: list[str]) -> bool:
+    present = _account_tokens(channel_id or "")
+    if not present or not ids:
+        return False
+    return bool(present.intersection(_account_tokens(*[str(x) for x in ids if str(x).strip()])))
+
+
+def _resolve_youtube_mode(
+    db: Session,
+    event: YouTubeWatchEvent,
+    rules: dict,
+    series_key: str,
+    progress_unknown: bool,
+) -> tuple[Optional[str], bool]:
+    """
+    Return (tadoku_mode_override, force_mode) for create_log.
+
+    - progress_unknown autoscan rows always land as pending (catalog "never" still wins).
+    - user-reviewed manual history imports become auto when history_manual_auto_ready.
+    - completed autoscan rows from trusted_channels become auto when trusted_auto.
+    - otherwise a DB runtime tadoku_default override (non-forced; catalog wins).
+    """
+    promote_auto = False
+    if progress_unknown:
+        if _catalog_override(db, series_key) == "never":
+            return None, False
+        return "pending", True
+    if event.user_reviewed and event.is_history_import():
+        promote_auto = bool(rules.get("history_manual_auto_ready"))
+    elif event.trusted_auto and event.is_history_autoscan():
+        promote_auto = _channel_in(event.channel_id, rules.get("trusted_channels") or [])
+    if promote_auto:
+        if _catalog_override(db, series_key) == "never":
+            return None, False
+        return "auto", True
+    td = str(rules.get("tadoku_default_override") or "").strip().lower()
+    if td in _VALID_MODES:
+        return td, False
+    return None, False
 
 
 def _log_dict(entry: LogEntry) -> dict:
