@@ -21,7 +21,7 @@
     "${TS_CERT_DOMAIN}:8443": {
       "Handlers": {
         "/": {
-          "Proxy": "http://challengetracker:8090"
+          "Proxy": "http://lucid-jp-compass:8795"
         }
       }
     },
