@@ -524,10 +524,41 @@ async function loadAutoScanSettings() {
   } catch (_) {}
 }
 
+let toastToggleWired = false;
+
+async function loadToastSetting() {
+  const input = document.getElementById("showStatusToast");
+  if (!input) return;
+  try {
+    const stored = await storageGet({ showStatusToast: true });
+    input.checked = !stored || stored.showStatusToast !== false;
+  } catch (_) {
+    input.checked = true;
+  }
+  if (!toastToggleWired) {
+    toastToggleWired = true;
+    input.addEventListener("change", async () => {
+      const enabled = !!input.checked;
+      try {
+        await storageSet({ showStatusToast: enabled });
+        setStatus(
+          enabled
+            ? "On-page YouTube status toast enabled (auto-fades after 4s)."
+            : "On-page YouTube status toast hidden.",
+          "ok"
+        );
+      } catch (e) {
+        setStatus("Could not save toast setting: " + e, "err");
+      }
+    });
+  }
+}
+
 async function load() {
   const merged = await loadSettingsIntoCache();
   applyConfigToForm(merged);
   await loadAutoScanSettings();
+  await loadToastSetting();
   updateDashboardLinks();
   const base = baseUrlFromForm();
   setServerChip("warn", "…");
@@ -655,10 +686,28 @@ document.getElementById("save").addEventListener("click", async () => {
 });
 
 document.getElementById("test").addEventListener("click", async () => {
+  // Request host permission synchronously before any await so Firefox retains the click gesture.
+  let permissionPromise;
+  try {
+    permissionPromise = grantConfiguredServer();
+  } catch (e) {
+    setServerChip("err", "invalid");
+    setStatus("Invalid server URL: " + (e && e.message ? e.message : e), "err");
+    return;
+  }
   setStatus("Testing…");
   const base = baseUrlFromForm();
   setServerChip("warn", "…");
   try {
+    const granted = await permissionPromise;
+    if (!granted) {
+      setServerChip("err", "denied");
+      setStatus(
+        "Host permission denied. Allow the prompt to reach this tracker server.",
+        "err"
+      );
+      return;
+    }
     const health = await trackerFetch(base + "/api/health", { method: "GET" });
     if (health.ok) {
       setServerChip("ok", "online");

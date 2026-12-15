@@ -558,7 +558,8 @@ test("content.js discards mismatched VIDEO_META, prefers canonical UC channelId 
                 preferJapanese: true,
                 blockLive: true,
                 threshold: 0.9,
-                minWatchedSeconds: 300,
+                // Zero-tick fixture tests VOD/channelId metadata only (anti-scrub tested in extension-live-ux.test.cjs)
+                minWatchedSeconds: 0,
               })
             ),
         },

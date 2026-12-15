@@ -35,6 +35,9 @@
     minDurationSeconds: 60,
     /** Min content seconds actually advanced while playing (default 5 min). */
     minWatchedSeconds: 300,
+    showStatusToast: true,
+    trustedChannels: [],
+    serverYoutubeRules: null,
   };
 
   const STATE = {
@@ -132,6 +135,77 @@
 
   function parseAccountList(raw) {
     return parseList(raw).map((s) => normAccount(s)).filter(Boolean);
+  }
+
+  function cleanRuleList(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const item of list) {
+      const raw =
+        item && typeof item === "object"
+          ? item.channel_id || item.channelId || item.id || ""
+          : item;
+      const v = String(raw || "").trim();
+      if (!v) continue;
+      const key = v.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(v);
+    }
+    return out;
+  }
+
+  /**
+   * Merge serverYoutubeRules snapshot (populated by background.js) with local
+   * settings at evaluation time so server block/trust/filter updates — including
+   * unblocks when removed from serverYoutubeRules — apply immediately.
+   */
+  function mergeServerRulesIntoCfg(cfg) {
+    const out = Object.assign({}, cfg || {});
+    const localTrusted = Array.isArray(out.trustedChannels)
+      ? cleanRuleList(out.trustedChannels)
+      : parseList(out.trustedChannels);
+    const rules =
+      out.serverYoutubeRules && typeof out.serverYoutubeRules === "object"
+        ? out.serverYoutubeRules
+        : null;
+    if (!rules) {
+      out.trustedChannels = localTrusted;
+      return out;
+    }
+    const serverBlock = cleanRuleList(rules.channel_blocklist);
+    const serverAllow = cleanRuleList(rules.channel_allowlist);
+    const serverTrusted = cleanRuleList(rules.trusted_channels);
+    const serverLearned = cleanRuleList(rules.learned_jp_channels);
+    const blockedTokens = new Set(serverBlock.map((x) => normAccount(x)).filter(Boolean));
+    const notBlocked = (x) => !blockedTokens.has(normAccount(x));
+
+    out.channelBlocklist = cleanRuleList(
+      parseList(out.channelBlocklist).concat(serverBlock)
+    ).join("\n");
+    if (serverAllow.length) {
+      out.channelAllowlist = cleanRuleList(
+        parseList(out.channelAllowlist).concat(serverAllow)
+      )
+        .filter(notBlocked)
+        .join("\n");
+    }
+    out.trustedChannels = cleanRuleList(
+      localTrusted.concat(serverTrusted, serverLearned)
+    ).filter(notBlocked);
+    if (rules.skip_music === true) out.skipMusic = true;
+    if (rules.require_japanese === true) out.preferJapanese = true;
+    return out;
+  }
+
+  function loadEffectiveConfig() {
+    return storageGet(DEFAULTS).then((raw) => {
+      toastPrefLoaded = true;
+      toastEnabled = !raw || raw.showStatusToast !== false;
+      if (!toastEnabled) dismissLoggedBadge();
+      return mergeServerRulesIntoCfg(raw);
+    });
   }
 
   function tokensFor(...parts) {
@@ -247,6 +321,7 @@
           description: STATE.description,
         },
         {
+          trustedChannels: (cfg && cfg.trustedChannels) || [],
           allowlistedChannels: parseAccountList(cfg && cfg.channelAllowlist),
         }
       );
@@ -532,13 +607,42 @@
     updateLoggedBadge();
   }
 
-  /** On-page pill so you can see logged / pending without opening the popup. */
+  const TOAST_NORMAL_MS = 4000;
+  const TOAST_ERROR_MS = 8000;
+  const TOAST_FADE_MS = 250;
+  let toastEnabled = true;
+  let toastPrefLoaded = false;
+  let toastFadeTimer = null;
+  let toastHideTimer = null;
+
+  function clearToastTimers() {
+    if (toastFadeTimer != null) {
+      clearTimeout(toastFadeTimer);
+      toastFadeTimer = null;
+    }
+    if (toastHideTimer != null) {
+      clearTimeout(toastHideTimer);
+      toastHideTimer = null;
+    }
+  }
+
+  function dismissLoggedBadge() {
+    clearToastTimers();
+    const existing = document.getElementById("immersion-tracker-badge");
+    if (existing) {
+      existing.style.opacity = "0";
+      existing.hidden = true;
+    }
+  }
+
+  /** On-page auto-fading toast so you can see logged / pending without opening the popup. */
   function ensureLoggedBadge() {
     let el = document.getElementById("immersion-tracker-badge");
     if (el) return el;
     el = document.createElement("div");
     el.id = "immersion-tracker-badge";
     el.setAttribute("role", "status");
+    el.title = "Click to dismiss";
     el.hidden = true;
     Object.assign(el.style, {
       position: "fixed",
@@ -552,26 +656,33 @@
       fontWeight: "700",
       letterSpacing: "0.02em",
       boxShadow: "0 2px 10px rgba(0,0,0,0.35)",
-      pointerEvents: "none",
+      pointerEvents: "auto",
+      cursor: "pointer",
+      opacity: "0",
+      transition: "opacity " + TOAST_FADE_MS + "ms ease",
       maxWidth: "min(220px, 70vw)",
       whiteSpace: "nowrap",
       overflow: "hidden",
       textOverflow: "ellipsis",
     });
+    if (typeof el.addEventListener === "function") {
+      el.addEventListener("click", dismissLoggedBadge);
+    }
     (document.documentElement || document.body).appendChild(el);
     return el;
   }
 
   function updateLoggedBadge() {
-    const el = ensureLoggedBadge();
-    if (!STATE.videoId) {
-      el.hidden = true;
+    clearToastTimers();
+    if (!toastPrefLoaded || !toastEnabled || !STATE.videoId) {
+      dismissLoggedBadge();
       return;
     }
     const st = STATE.localStatus || "";
     let label = "";
     let bg = "#1f2937";
     let fg = "#f9fafb";
+    let isError = false;
     if (st === "accepted" || st === "duplicate") {
       label = st === "duplicate" ? "Already logged" : "Logged";
       bg = "#166534";
@@ -584,18 +695,32 @@
       label = st === "rejected" ? "Rejected" : "Log error";
       bg = "#991b1b";
       fg = "#fef2f2";
+      isError = st === "error";
     } else if (STATE.reported) {
       label = "Logged";
       bg = "#166534";
       fg = "#ecfdf5";
     } else {
-      el.hidden = true;
+      dismissLoggedBadge();
       return;
     }
+    const el = ensureLoggedBadge();
     el.textContent = "IT · " + label;
     el.style.background = bg;
     el.style.color = fg;
+    el.style.opacity = "1";
     el.hidden = false;
+
+    const lingerMs = isError ? TOAST_ERROR_MS : TOAST_NORMAL_MS;
+    const fadeDelay = Math.max(0, lingerMs - TOAST_FADE_MS);
+    toastFadeTimer = setTimeout(() => {
+      toastFadeTimer = null;
+      el.style.opacity = "0";
+      toastHideTimer = setTimeout(() => {
+        toastHideTimer = null;
+        el.hidden = true;
+      }, TOAST_FADE_MS);
+    }, fadeDelay);
   }
 
   /**
@@ -623,9 +748,14 @@
     STATE.lastSampleWallMs = nowMs;
   }
 
-  function effectiveWatchedSeconds(duration, ratio) {
-    const peak = duration > 0 ? duration * Math.min(1, Math.max(0, ratio || 0)) : 0;
-    return Math.max(STATE.watchedContentSeconds || 0, peak);
+  /**
+   * True content watch seconds accrued while actually playing (anti-scrub floor).
+   * Forward seeks are rejected by sampleWatchTime(), so seeking to 95% cannot
+   * satisfy minWatchedSeconds without real playback.
+   */
+  function effectiveWatchedSeconds(duration) {
+    const raw = Math.max(0, Number(STATE.watchedContentSeconds) || 0);
+    return duration > 0 ? Math.min(duration, raw) : raw;
   }
 
   function restoreLocalForVideo(id) {
@@ -788,7 +918,7 @@
     // Always keep progress durable (survives extension reload)
     persistProgress(false);
 
-    storageGet(DEFAULTS).then((cfg) => {
+    loadEffectiveConfig().then((cfg) => {
       if (cfg.enabled === false) return;
       const thr = typeof cfg.threshold === "number" ? cfg.threshold : 0.9;
       const minWatched =
@@ -1095,7 +1225,7 @@
     const videoId = STATE.videoId || getVideoId();
     if (!videoId) return Promise.resolve({ ok: false, error: "no_video" });
 
-    return storageGet(DEFAULTS).then((cfg) => {
+    return loadEffectiveConfig().then((cfg) => {
       if (cfg.enabled === false && !(opts && opts.ignoreEnabled)) {
         return { ok: false, error: "extension_disabled" };
       }
@@ -1164,6 +1294,7 @@
       const alreadyLogged =
         STATE.localStatus === "accepted" || STATE.localStatus === "duplicate";
       const allowRewatch = Boolean((opts && opts.allowRewatch) || alreadyLogged);
+      if (!STATE.videoId) STATE.videoId = videoId;
       STATE.reported = true;
       STATE.localStatus = "pending";
       updateLoggedBadge();
@@ -1223,7 +1354,7 @@
     if (msg.type !== "GET_VIEWER" && msg.type !== "GET_PAGE_STATUS") {
       return false;
     }
-    storageGet(DEFAULTS).then((cfg) => {
+    loadEffectiveConfig().then((cfg) => {
       const viewer = getViewer();
       const watch = getWatchSnapshot(cfg);
       sendResponse({
@@ -1271,6 +1402,33 @@
     },
     true
   );
+
+  storageGet({ showStatusToast: true }).then((res) => {
+    toastPrefLoaded = true;
+    toastEnabled = !res || res.showStatusToast !== false;
+    if (!toastEnabled) {
+      dismissLoggedBadge();
+    } else if (STATE.videoId && (STATE.localStatus || STATE.reported)) {
+      updateLoggedBadge();
+    }
+  });
+
+  if (
+    api.storage &&
+    api.storage.onChanged &&
+    typeof api.storage.onChanged.addListener === "function"
+  ) {
+    api.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName && areaName !== "local") return;
+      if (changes && Object.prototype.hasOwnProperty.call(changes, "showStatusToast")) {
+        toastPrefLoaded = true;
+        toastEnabled = changes.showStatusToast.newValue !== false;
+        if (!toastEnabled) {
+          dismissLoggedBadge();
+        }
+      }
+    });
+  }
 
   console.info("[immersion-tracker] YouTube content script loaded (Firefox/Chromium)");
 })();
