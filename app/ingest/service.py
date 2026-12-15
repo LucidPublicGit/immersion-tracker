@@ -116,14 +116,23 @@ def create_log(
             title = catalog.display_title
 
     # explicit unit > catalog default_unit > content_type default
+    if unit is not None:
+        unit = unit.strip()
     if not unit and catalog and catalog.default_unit:
         unit = catalog.default_unit
     unit = unit or type_default_unit
     unit_key = (unit or "").strip().lower().replace(" ", "_")
     src = (source or "").strip().lower()
-    # Mokuro is comic pages (0.2). Other manga stays pages; tadoku.app maps comic_pages → page + manga tag.
+    # Mokuro/Fushi always use comic_pages (0.2). Manual logs preserve the
+    # user's or catalog's chosen unit (e.g. comic_pages, characters, pages);
+    # other automated manga sources still normalize to pages.
     if src in {"mokuro", "fushi"}:
         unit = "comic_pages"
+    elif src == "manual":
+        if unit_key == "comic_page":
+            unit = "comic_pages"
+        elif not unit_key and (content_type or "").strip().lower() == "manga":
+            unit = "pages"
     else:
         if unit_key in ("comic_pages", "comic_page"):
             unit = "pages"

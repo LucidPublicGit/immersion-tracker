@@ -2739,7 +2739,7 @@ a.dash-cta-btn:hover {
   overflow: hidden;
 }
 .fab-log-dialog {
-  max-width: 28rem;
+  max-width: 31rem;
   width: calc(100vw - 1.5rem);
   max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
 }
@@ -2872,6 +2872,222 @@ a.dash-cta-btn:hover {
 .fab-log-dialog .fab-log-actions button {
   flex: 1 1 auto;
   min-height: 2.55rem;
+}
+.fab-log-dialog .fab-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.fab-log-dialog .ql-kbd-hint {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0.08rem 0.35rem;
+}
+.fab-log-dialog .ql-presets-bar {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.5rem 0.6rem;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+}
+.fab-log-dialog .ql-presets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.fab-log-dialog .ql-presets-label {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.fab-log-dialog .ql-preset-save-btn {
+  padding: 0.2rem 0.55rem;
+  min-height: 0;
+  font-size: 0.74rem;
+}
+.fab-log-dialog .ql-preset-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.fab-log-dialog .ql-preset-save-row[hidden] {
+  display: none;
+}
+.fab-log-dialog .ql-preset-save-row input,
+.fab-log-dialog .ql-preset-save-row select {
+  min-height: 2rem;
+  padding: 0.28rem 0.5rem;
+  font-size: var(--text-sm);
+}
+.fab-log-dialog .ql-preset-save-row input {
+  flex: 1 1 9rem;
+}
+.fab-log-dialog .ql-preset-save-row select {
+  flex: 0 0 auto;
+  width: auto;
+}
+.fab-log-dialog .ql-preset-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.fab-log-dialog .ql-preset-empty {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.fab-log-dialog .ql-preset-chip {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel);
+  overflow: hidden;
+  max-width: 100%;
+}
+.fab-log-dialog .ql-preset-apply {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.22rem 0.55rem;
+  min-height: 0;
+  border-radius: 0;
+  max-width: 13rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fab-log-dialog .ql-preset-apply:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.fab-log-dialog .ql-preset-run {
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: rgba(45, 212, 191, 0.12);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0.2rem 0.48rem;
+  min-height: 0;
+  border-radius: 0;
+}
+.fab-log-dialog .ql-preset-run:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.fab-log-dialog .ql-preset-del {
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1;
+  padding: 0.2rem 0.45rem;
+  min-height: 0;
+  border-radius: 0;
+}
+.fab-log-dialog .ql-preset-del:hover {
+  background: var(--red-bg);
+  color: var(--red);
+}
+.fab-log-dialog .fab-ts-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.35rem;
+}
+.fab-log-dialog .fab-ts-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.fab-log-dialog .fab-ts-now {
+  flex: 0 0 auto;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.76rem;
+  min-height: 0;
+}
+.sw-widget {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--panel);
+  margin-top: 0.45rem;
+}
+.sw-widget.sw-running {
+  border-color: rgba(45, 212, 191, 0.45);
+  background: rgba(45, 212, 191, 0.07);
+}
+.sw-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+.sw-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.sw-time {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.sw-widget.sw-running .sw-time {
+  color: var(--accent);
+}
+.sw-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.3rem;
+}
+.sw-controls .sw-btn {
+  padding: 0.28rem 0.45rem;
+  min-height: 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.sw-controls .sw-log-btn {
+  grid-column: 1 / -1;
+}
+.sw-mini-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.2rem 0.5rem;
+  min-height: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(45, 212, 191, 0.4);
+  background: rgba(45, 212, 191, 0.12);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.sw-mini-pill[hidden] {
+  display: none;
+}
+@media (min-width: 960px) {
+  .sw-mini-pill { display: none; }
 }
 .global-toast {
   position: fixed;
@@ -3510,6 +3726,7 @@ def nav_html(
       </span>
     </a>
     <div class="topbar-head-actions">
+      <button type="button" class="sw-mini-pill" id="sw-mini-pill" title="Session stopwatch" hidden>⏱ <span id="sw-mini-time">00:00</span></button>
       <span class="health-chip ok" id="shell-health" role="status" aria-live="polite" title="Server health" hidden>
         <span class="status-dot" id="shell-health-dot"></span>
         <span id="shell-health-text"></span>
@@ -3559,17 +3776,45 @@ def nav_html(
       </a>
       {sheets_btn}
     </div>
-    <button type="button" class="rail-ql-btn" id="rail-ql-btn" title="Quick log">+ Quick Log</button>
+    <div class="sw-widget" id="sw-widget" aria-label="Session stopwatch">
+      <div class="sw-head">
+        <span class="sw-label">Stopwatch</span>
+        <span class="sw-time" id="sw-display" aria-live="off">00:00</span>
+      </div>
+      <div class="sw-controls">
+        <button type="button" class="secondary sw-btn" id="sw-toggle">Start</button>
+        <button type="button" class="secondary sw-btn" id="sw-reset" title="Reset stopwatch">Reset</button>
+        <button type="button" class="primary sw-btn sw-log-btn" id="sw-log" title="Stop and open Quick Log with elapsed minutes" disabled>Log elapsed</button>
+      </div>
+    </div>
+    <button type="button" class="rail-ql-btn" id="rail-ql-btn" title="Quick log (Shift+L)">+ Quick Log</button>
   </nav>
 </header>
-<button type="button" class="fab-log" id="fab-log" title="Quick log" aria-label="Quick log">+</button>
+<button type="button" class="fab-log" id="fab-log" title="Quick log (Shift+L)" aria-label="Quick log">+</button>
 <dialog class="fab-log-dialog" id="fab-log-dialog" aria-labelledby="fab-ql-heading">
   <div class="fab-log-head">
-    <span id="fab-ql-heading">Quick log</span>
+    <span class="fab-head-title"><span id="fab-ql-heading">Quick log</span><span class="ql-kbd-hint" aria-hidden="true">Shift+L</span></span>
     <button type="button" class="secondary" id="fab-ql-close" aria-label="Close">×</button>
   </div>
   <form class="fab-log-body" id="fab-ql-form" autocomplete="off">
     <input type="hidden" id="fab-ql-series" value=""/>
+    <div class="ql-presets-bar" id="fab-ql-presets">
+      <div class="ql-presets-head">
+        <span class="ql-presets-label">Presets</span>
+        <button type="button" class="secondary ql-preset-save-btn" id="fab-ql-save-preset">Save as preset</button>
+      </div>
+      <div class="ql-preset-save-row" id="fab-ql-preset-save-row" hidden>
+        <input id="fab-ql-preset-name" type="text" maxlength="120" placeholder="Preset name (e.g. iTalki 60m)" aria-label="Preset name"/>
+        <select id="fab-ql-preset-mode" aria-label="Preset submit mode" title="Mode for 1-click preset log">
+          <option value="pending">Queue</option>
+          <option value="auto">Submit</option>
+          <option value="never">Local</option>
+        </select>
+        <button type="button" class="primary ql-preset-save-btn" id="fab-ql-preset-confirm">Save</button>
+        <button type="button" class="secondary ql-preset-save-btn" id="fab-ql-preset-cancel">Cancel</button>
+      </div>
+      <div class="ql-preset-list" id="fab-ql-preset-list" aria-label="Saved Quick Log presets"></div>
+    </div>
     <div class="fab-row">
       <label>Type
         <select id="fab-ql-type">
@@ -3590,6 +3835,28 @@ def nav_html(
         <input id="fab-ql-amount" type="number" step="any" min="0" placeholder="24" required/>
       </label>
     </div>
+    <div class="fab-row">
+      <label>Unit
+        <select id="fab-ql-unit">
+          <option value="minutes">Minutes</option>
+          <option value="minutes_high_density">Minutes (high density)</option>
+          <option value="characters">Characters</option>
+          <option value="pages">Pages</option>
+          <option value="comic_pages">Comic pages</option>
+          <option value="two_column_pages">Two-column pages</option>
+          <option value="sentences">Sentences</option>
+        </select>
+      </label>
+      <label>Activity
+        <select id="fab-ql-activity">
+          <option value="listening">Listening</option>
+          <option value="reading">Reading</option>
+          <option value="speaking">Speaking</option>
+          <option value="writing">Writing</option>
+          <option value="study">Study</option>
+        </select>
+      </label>
+    </div>
     <div class="fab-title-wrap">
       <label for="fab-ql-title">Title</label>
       <input id="fab-ql-title" type="text" autocomplete="off" placeholder="Search catalog or enter work title…" required
@@ -3597,6 +3864,25 @@ def nav_html(
       <div id="fab-ql-suggest" class="ql-suggest" hidden role="listbox" aria-label="Catalog suggestions"></div>
     </div>
     {ai_btn_html}
+    <div class="fab-row">
+      <label>Date / Time <span class="faint" style="display:inline;font-weight:500">(blank = now)</span>
+        <div class="fab-ts-row">
+          <input id="fab-ql-timestamp" type="datetime-local" aria-label="Date and time (local)"/>
+          <button type="button" class="secondary fab-ts-now" id="fab-ql-ts-now" title="Clear to use current time">Now</button>
+        </div>
+      </label>
+      <label>Language
+        <select id="fab-ql-language">
+          <option value="ja" selected>Japanese (ja)</option>
+          <option value="en">English (en)</option>
+          <option value="ko">Korean (ko)</option>
+          <option value="zh">Chinese (zh)</option>
+          <option value="es">Spanish (es)</option>
+          <option value="fr">French (fr)</option>
+          <option value="de">German (de)</option>
+        </select>
+      </label>
+    </div>
     <div class="fab-row">
       <div id="fab-ql-pos-wrap">
         <label id="fab-ql-pos-label" for="fab-ql-episode">Season / Episode</label>
@@ -3614,6 +3900,7 @@ def nav_html(
     <div class="fab-log-actions">
       <button type="submit" class="primary" id="fab-ql-submit">Log &amp; submit</button>
       <button type="button" class="secondary" id="fab-ql-queue">Queue only</button>
+      <button type="button" class="secondary" id="fab-ql-local" title="Save locally without queuing for Tadoku">Save locally (skip Tadoku)</button>
     </div>
   </form>
 </dialog>
@@ -3822,7 +4109,130 @@ def nav_html(
     if (dismiss) dismiss.addEventListener('click', () => toast.classList.add('hidden'));
   }}
 
-  /* Unified Quick Log dialog (rail button + mobile FAB) */
+  /* Persistent Session Stopwatch (localStorage: it.stopwatch) */
+  const SW_KEY = 'it.stopwatch';
+  const swWidget = document.getElementById('sw-widget');
+  const swDisplay = document.getElementById('sw-display');
+  const swToggle = document.getElementById('sw-toggle');
+  const swReset = document.getElementById('sw-reset');
+  const swLogBtn = document.getElementById('sw-log');
+  const swMiniPill = document.getElementById('sw-mini-pill');
+  const swMiniTime = document.getElementById('sw-mini-time');
+  let _swTimer = null;
+
+  function swLoad() {{
+    try {{
+      const raw = localStorage.getItem(SW_KEY);
+      if (raw) {{
+        const p = JSON.parse(raw);
+        if (p && typeof p === 'object') {{
+          return {{
+            running: Boolean(p.running),
+            startedAtMs: typeof p.startedAtMs === 'number' && Number.isFinite(p.startedAtMs) ? p.startedAtMs : null,
+            accumulatedMs: typeof p.accumulatedMs === 'number' && Number.isFinite(p.accumulatedMs) && p.accumulatedMs >= 0 ? p.accumulatedMs : 0,
+          }};
+        }}
+      }}
+    }} catch (e) {{}}
+    return {{ running: false, startedAtMs: null, accumulatedMs: 0 }};
+  }}
+  function swSave(st) {{
+    try {{ localStorage.setItem(SW_KEY, JSON.stringify(st)); }} catch (e) {{}}
+  }}
+  function swElapsedMs(st) {{
+    const base = st.accumulatedMs || 0;
+    if (st.running && st.startedAtMs != null) {{
+      return base + Math.max(0, Date.now() - st.startedAtMs);
+    }}
+    return base;
+  }}
+  function swFormat(ms) {{
+    const totalSec = Math.floor(Math.max(0, ms) / 1000);
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const mm = String(mins).padStart(2, '0');
+    const ss = String(secs).padStart(2, '0');
+    return hrs > 0 ? `${{hrs}}:${{mm}}:${{ss}}` : `${{mm}}:${{ss}}`;
+  }}
+  function swSyncTick(running) {{
+    if (running && !_swTimer) {{
+      _swTimer = setInterval(swRender, 500);
+    }} else if (!running && _swTimer) {{
+      clearInterval(_swTimer);
+      _swTimer = null;
+    }}
+  }}
+  function swRender() {{
+    const st = swLoad();
+    const ms = swElapsedMs(st);
+    const formatted = swFormat(ms);
+    if (swDisplay) swDisplay.textContent = formatted;
+    if (swMiniTime) swMiniTime.textContent = formatted;
+    if (swWidget) swWidget.classList.toggle('sw-running', st.running);
+    if (swToggle) swToggle.textContent = st.running ? 'Pause' : (ms > 0 ? 'Resume' : 'Start');
+    if (swLogBtn) swLogBtn.disabled = !(st.running || ms > 0);
+    if (swMiniPill) swMiniPill.hidden = !(st.running || ms > 0);
+    swSyncTick(st.running);
+  }}
+  function swStart() {{
+    const st = swLoad();
+    if (st.running) return;
+    swSave({{ running: true, startedAtMs: Date.now(), accumulatedMs: st.accumulatedMs || 0 }});
+    swRender();
+  }}
+  function swPause() {{
+    const st = swLoad();
+    if (!st.running) return;
+    swSave({{ running: false, startedAtMs: null, accumulatedMs: swElapsedMs(st) }});
+    swRender();
+  }}
+  function swDoReset() {{
+    swSave({{ running: false, startedAtMs: null, accumulatedMs: 0 }});
+    swRender();
+  }}
+  function swLogElapsed() {{
+    const st = swLoad();
+    const ms = swElapsedMs(st);
+    if (st.running) {{
+      swSave({{ running: false, startedAtMs: null, accumulatedMs: ms }});
+      swRender();
+    }}
+    const mins = Math.max(1, Math.round(ms / 60000));
+    if (typeof window.openQuickLog === 'function') {{
+      window.openQuickLog({{ amount: mins, unit: 'minutes', fromStopwatch: true }});
+    }}
+  }}
+  window.immersionStopwatch = {{
+    load: swLoad,
+    start: swStart,
+    pause: swPause,
+    reset: swDoReset,
+    logElapsed: swLogElapsed,
+    elapsedMs: () => swElapsedMs(swLoad()),
+  }};
+  if (swToggle) swToggle.addEventListener('click', () => {{
+    const st = swLoad();
+    if (st.running) swPause();
+    else swStart();
+  }});
+  if (swReset) swReset.addEventListener('click', swDoReset);
+  if (swLogBtn) swLogBtn.addEventListener('click', swLogElapsed);
+  if (swMiniPill) swMiniPill.addEventListener('click', () => {{
+    if (toolsToggle && toolsDrawer && window.innerWidth < 960) {{
+      const open = !toolsDrawer.classList.contains('is-open');
+      toolsDrawer.classList.toggle('is-open', open);
+      toolsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }} else {{
+      swLogElapsed();
+    }}
+  }});
+  window.addEventListener('storage', (ev) => {{
+    if (ev.key === SW_KEY) swRender();
+  }});
+  swRender();
+
+  /* Unified Quick Log dialog (rail button + mobile FAB + Shift+L) */
   const fab = document.getElementById('fab-log');
   const railBtn = document.getElementById('rail-ql-btn');
   const dlg = document.getElementById('fab-log-dialog');
@@ -3830,6 +4240,11 @@ def nav_html(
   if (dlg && form) {{
     const titleEl = document.getElementById('fab-ql-title');
     const typeEl = document.getElementById('fab-ql-type');
+    const unitEl = document.getElementById('fab-ql-unit');
+    const activityEl = document.getElementById('fab-ql-activity');
+    const langEl = document.getElementById('fab-ql-language');
+    const tsEl = document.getElementById('fab-ql-timestamp');
+    const tsNowBtn = document.getElementById('fab-ql-ts-now');
     const seriesEl = document.getElementById('fab-ql-series');
     const amountEl = document.getElementById('fab-ql-amount');
     const amountLabel = document.getElementById('fab-ql-amount-label');
@@ -3842,32 +4257,47 @@ def nav_html(
     const aiFindBtn = document.getElementById('fab-ql-ai-find');
     const aiCancelBtn = document.getElementById('fab-ql-ai-cancel');
     const aiMsgEl = document.getElementById('fab-ql-ai-msg');
+    const presetListEl = document.getElementById('fab-ql-preset-list');
+    const savePresetBtn = document.getElementById('fab-ql-save-preset');
+    const presetSaveRow = document.getElementById('fab-ql-preset-save-row');
+    const presetNameEl = document.getElementById('fab-ql-preset-name');
+    const presetModeEl = document.getElementById('fab-ql-preset-mode');
+    const presetConfirmBtn = document.getElementById('fab-ql-preset-confirm');
+    const presetCancelBtn = document.getElementById('fab-ql-preset-cancel');
     const TYPE_META = {{
-      anime: {{ unit: 'minutes', pos: 'se', ph: '24', defAmt: 24 }},
-      show: {{ unit: 'minutes', pos: 'se', ph: '45', defAmt: 24 }},
-      movie: {{ unit: 'minutes', pos: 'none', ph: '110', defAmt: 90 }},
-      youtube: {{ unit: 'minutes', pos: 'none', ph: '15' }},
-      podcast: {{ unit: 'minutes', pos: 'none', ph: '30' }},
-      game: {{ unit: 'minutes', pos: 'none', ph: '60' }},
-      study: {{ unit: 'minutes', pos: 'none', ph: '20' }},
-      audiobook: {{ unit: 'minutes_high_density', pos: 'none', ph: '45' }},
-      book: {{ unit: 'characters', pos: 'vol', ph: '10000' }},
-      manga: {{ unit: 'pages', pos: 'vol', ph: '30' }},
-      visual_novel: {{ unit: 'characters', pos: 'none', ph: '10000' }},
+      anime: {{ unit: 'minutes', activity: 'listening', pos: 'se', ph: '24', defAmt: 24 }},
+      show: {{ unit: 'minutes', activity: 'listening', pos: 'se', ph: '45', defAmt: 24 }},
+      movie: {{ unit: 'minutes', activity: 'listening', pos: 'none', ph: '110', defAmt: 90 }},
+      youtube: {{ unit: 'minutes', activity: 'listening', pos: 'none', ph: '15' }},
+      podcast: {{ unit: 'minutes', activity: 'listening', pos: 'none', ph: '30' }},
+      game: {{ unit: 'minutes', activity: 'reading', pos: 'none', ph: '60' }},
+      study: {{ unit: 'minutes', activity: 'study', pos: 'none', ph: '20' }},
+      audiobook: {{ unit: 'minutes_high_density', activity: 'listening', pos: 'none', ph: '45' }},
+      book: {{ unit: 'characters', activity: 'reading', pos: 'vol', ph: '10000' }},
+      manga: {{ unit: 'pages', activity: 'reading', pos: 'vol', ph: '30' }},
+      visual_novel: {{ unit: 'characters', activity: 'reading', pos: 'none', ph: '10000' }},
     }};
-    const UNIT_LABEL = {{
-      minutes: 'minutes', minutes_high_density: 'minutes (dense)',
-      pages: 'pages', characters: 'characters',
+    const UNIT_META = {{
+      minutes: {{ label: 'minutes', ph: '24' }},
+      minutes_high_density: {{ label: 'minutes (dense)', ph: '45' }},
+      characters: {{ label: 'characters', ph: '10000' }},
+      pages: {{ label: 'pages', ph: '30' }},
+      comic_pages: {{ label: 'comic pages', ph: '40' }},
+      two_column_pages: {{ label: '2-col pages', ph: '15' }},
+      sentences: {{ label: 'sentences', ph: '100' }},
     }};
+    const VALID_ACTIVITIES = new Set(['reading', 'listening', 'speaking', 'writing', 'study']);
     const hintEl = document.getElementById('fab-ql-hint');
     let _catCache = null;
     let _progByKey = {{}};
     let _catPromise = null;
+    let _presetsCache = null;
     let _suggestHits = [];
     let _activeIdx = -1;
     let _selectedKey = '';
     let _aiCtrl = null;
     let _aiSeq = 0;
+    let _openedFromStopwatch = false;
 
     function esc(s) {{
       return String(s ?? '').replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));
@@ -3875,11 +4305,44 @@ def nav_html(
     function norm(s) {{
       return String(s || '').toLowerCase().normalize('NFKC').replace(/[\\s\\-_]+/g, ' ').trim();
     }}
-    function syncTypeFields() {{
+    function localDatetimeToUtcIso(val) {{
+      const s = String(val || '').trim();
+      if (!s) return null;
+      const m = /^(\\d{{4}})-(\\d{{2}})-(\\d{{2}})T(\\d{{2}}):(\\d{{2}})(?::(\\d{{2}}))?/.exec(s);
+      if (m) {{
+        const dt = new Date(
+          Number(m[1]),
+          Number(m[2]) - 1,
+          Number(m[3]),
+          Number(m[4]),
+          Number(m[5]),
+          m[6] ? Number(m[6]) : 0,
+          0
+        );
+        if (!Number.isNaN(dt.getTime())) return dt.toISOString();
+      }}
+      const fallback = new Date(s);
+      return Number.isNaN(fallback.getTime()) ? null : fallback.toISOString();
+    }}
+    function syncAmountLabel() {{
       const ct = (typeEl && typeEl.value) || 'anime';
       const meta = TYPE_META[ct] || TYPE_META.anime;
-      if (amountLabel) amountLabel.textContent = 'Amount (' + (UNIT_LABEL[meta.unit] || meta.unit) + ')';
-      if (amountEl) amountEl.placeholder = meta.ph || '24';
+      const u = (unitEl && unitEl.value) || meta.unit || 'minutes';
+      const um = UNIT_META[u] || {{ label: u, ph: meta.ph || '24' }};
+      if (amountLabel) amountLabel.textContent = 'Amount (' + um.label + ')';
+      if (amountEl) amountEl.placeholder = (u === meta.unit && meta.ph) ? meta.ph : (um.ph || '24');
+    }}
+    function syncTypeFields(opts) {{
+      opts = opts || {{}};
+      const ct = (typeEl && typeEl.value) || 'anime';
+      const meta = TYPE_META[ct] || TYPE_META.anime;
+      if (unitEl && !opts.keepUnit && UNIT_META[meta.unit]) {{
+        unitEl.value = meta.unit;
+      }}
+      if (activityEl && !opts.keepActivity && VALID_ACTIVITIES.has(meta.activity)) {{
+        activityEl.value = meta.activity;
+      }}
+      syncAmountLabel();
       if (posWrap) {{
         if (meta.pos === 'none') {{
           posWrap.hidden = true;
@@ -3898,6 +4361,186 @@ def nav_html(
         }}
       }}
     }}
+    function setLanguageValue(code) {{
+      if (!langEl || !code) return;
+      const v = String(code).trim().toLowerCase();
+      if (!v) return;
+      const hasOpt = [...langEl.options].some(o => o.value === v);
+      if (!hasOpt) {{
+        const opt = document.createElement('option');
+        opt.value = v;
+        opt.textContent = v;
+        langEl.appendChild(opt);
+      }}
+      langEl.value = v;
+    }}
+    const PRESET_MODE_LABEL = {{ auto: 'Log & submit', pending: 'Queue', never: 'Local only' }};
+    function renderPresets(list) {{
+      if (!presetListEl) return;
+      const items = Array.isArray(list) ? list : [];
+      if (!items.length) {{
+        presetListEl.innerHTML = '<span class="ql-preset-empty">No presets yet — fill the form and click Save as preset.</span>';
+        return;
+      }}
+      presetListEl.innerHTML = items.map((p, idx) => {{
+        const mode = (p.tadoku_mode === 'auto' || p.tadoku_mode === 'never') ? p.tadoku_mode : 'pending';
+        const modeLabel = PRESET_MODE_LABEL[mode] || 'Queue';
+        return `
+        <span class="ql-preset-chip" data-preset-id="${{esc(p.id)}}" data-mode="${{esc(mode)}}">
+          <button type="button" class="ql-preset-apply" data-idx="${{idx}}" title="${{esc((p.title || '') + ' · ' + (p.amount || '') + ' ' + (p.unit || '') + ' (click to fill)')}}">${{esc(p.name || p.title || 'Preset')}}</button>
+          <button type="button" class="ql-preset-run" data-idx="${{idx}}" aria-label="Log preset ${{esc(p.name || '')}} now (${{esc(modeLabel)}})" title="1-click log (${{esc(modeLabel)}})">▶</button>
+          <button type="button" class="ql-preset-del" data-id="${{esc(p.id)}}" aria-label="Delete preset ${{esc(p.name || '')}}" title="Delete preset">×</button>
+        </span>`;
+      }}).join('');
+      presetListEl.querySelectorAll('.ql-preset-apply').forEach(btn => {{
+        btn.addEventListener('click', () => {{
+          const p = items[Number(btn.dataset.idx)];
+          if (p) applyPreset(p);
+        }});
+      }});
+      presetListEl.querySelectorAll('.ql-preset-run').forEach(btn => {{
+        btn.addEventListener('click', async (ev) => {{
+          ev.stopPropagation();
+          const p = items[Number(btn.dataset.idx)];
+          if (!p) return;
+          applyPreset(p);
+          await fabSubmit(p.tadoku_mode || 'pending');
+        }});
+      }});
+      presetListEl.querySelectorAll('.ql-preset-del').forEach(btn => {{
+        btn.addEventListener('click', async (ev) => {{
+          ev.stopPropagation();
+          const pid = btn.dataset.id;
+          if (!pid) return;
+          btn.disabled = true;
+          try {{
+            const r = await fetch('/api/quick-log/presets/' + encodeURIComponent(pid), {{ method: 'DELETE' }});
+            if (r.ok) {{
+              _presetsCache = (_presetsCache || []).filter(x => x.id !== pid);
+              renderPresets(_presetsCache);
+            }} else {{
+              setQlError('Could not delete preset');
+            }}
+          }} catch (e) {{
+            setQlError('Could not delete preset (network)');
+          }} finally {{
+            btn.disabled = false;
+          }}
+        }});
+      }});
+    }}
+    function applyPreset(p) {{
+      setQlError('');
+      const ct = (p.content_type && TYPE_META[p.content_type]) ? p.content_type : 'anime';
+      if (typeEl && TYPE_META[ct]) typeEl.value = ct;
+      syncTypeFields({{ keepUnit: true, keepActivity: true }});
+      if (unitEl && p.unit && UNIT_META[p.unit]) unitEl.value = p.unit;
+      else if (unitEl) unitEl.value = (TYPE_META[ct] || TYPE_META.anime).unit;
+      if (activityEl && p.activity && VALID_ACTIVITIES.has(p.activity)) activityEl.value = p.activity;
+      else if (activityEl) activityEl.value = (TYPE_META[ct] || TYPE_META.anime).activity;
+      syncAmountLabel();
+      if (titleEl) titleEl.value = p.title || '';
+      _selectedKey = p.series_key || '';
+      if (seriesEl) seriesEl.value = _selectedKey;
+      if (amountEl && p.amount != null) amountEl.value = String(p.amount);
+      if (p.language) setLanguageValue(p.language);
+      if (notesEl) notesEl.value = p.notes || '';
+      const pMode = (p.tadoku_mode === 'auto' || p.tadoku_mode === 'never') ? p.tadoku_mode : 'pending';
+      if (presetModeEl) presetModeEl.value = pMode;
+      if (hintEl) {{
+        const parts = ['Preset: ' + (p.name || p.title || '')];
+        if (p.activity) parts.push(p.activity);
+        if (p.amount != null && p.unit) parts.push(`${{p.amount}} ${{p.unit}}`);
+        parts.push(PRESET_MODE_LABEL[pMode] || pMode);
+        hintEl.textContent = parts.join(' · ');
+      }}
+    }}
+    async function loadPresets(force) {{
+      if (_presetsCache && !force) {{
+        renderPresets(_presetsCache);
+        return _presetsCache;
+      }}
+      try {{
+        const r = await fetch('/api/quick-log/presets', {{ cache: 'no-store' }});
+        if (r.ok) {{
+          const data = await r.json();
+          _presetsCache = Array.isArray(data) ? data : [];
+          renderPresets(_presetsCache);
+          return _presetsCache;
+        }}
+      }} catch (e) {{}}
+      _presetsCache = _presetsCache || [];
+      renderPresets(_presetsCache);
+      return _presetsCache;
+    }}
+    function closePresetSaveRow() {{
+      if (presetSaveRow) presetSaveRow.hidden = true;
+      if (presetNameEl) presetNameEl.value = '';
+    }}
+    async function saveCurrentAsPreset() {{
+      setQlError('');
+      const name = (presetNameEl && presetNameEl.value || '').trim();
+      const title = (titleEl && titleEl.value || '').trim();
+      const amount = Number(amountEl && amountEl.value);
+      if (!name) {{ setQlError('Preset name required'); presetNameEl?.focus(); return; }}
+      if (!title) {{ setQlError('Title required before saving preset'); titleEl?.focus(); return; }}
+      if (!(amount > 0)) {{ setQlError('Amount must be > 0 before saving preset'); amountEl?.focus(); return; }}
+      const ct = (typeEl && typeEl.value) || 'anime';
+      const meta = TYPE_META[ct] || TYPE_META.anime;
+      const modeVal = (presetModeEl && presetModeEl.value) || 'pending';
+      const payload = {{
+        name,
+        title,
+        content_type: ct,
+        amount,
+        unit: (unitEl && unitEl.value) || meta.unit || 'minutes',
+        activity: (activityEl && activityEl.value) || meta.activity || 'listening',
+        language: (langEl && langEl.value) || 'ja',
+        tadoku_mode: (modeVal === 'auto' || modeVal === 'never') ? modeVal : 'pending',
+      }};
+      const notes = (notesEl && notesEl.value || '').trim();
+      if (notes) payload.notes = notes;
+      const sk = (seriesEl && seriesEl.value || '').trim();
+      if (sk) payload.series_key = sk;
+      if (presetConfirmBtn) presetConfirmBtn.disabled = true;
+      try {{
+        const r = await fetch('/api/quick-log/presets', {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify(payload),
+        }});
+        let j = null; try {{ j = await r.json(); }} catch (e) {{}}
+        if (!r.ok) {{
+          setQlError((j && j.detail) ? String(j.detail) : 'Could not save preset');
+          return;
+        }}
+        closePresetSaveRow();
+        await loadPresets(true);
+        if (hintEl) hintEl.textContent = 'Saved preset: ' + name;
+      }} catch (e) {{
+        setQlError('Could not save preset (network)');
+      }} finally {{
+        if (presetConfirmBtn) presetConfirmBtn.disabled = false;
+      }}
+    }}
+    if (savePresetBtn) savePresetBtn.addEventListener('click', () => {{
+      if (!presetSaveRow) return;
+      const show = presetSaveRow.hidden;
+      presetSaveRow.hidden = !show;
+      if (show && presetNameEl) {{
+        if (!presetNameEl.value.trim() && titleEl && titleEl.value.trim()) {{
+          presetNameEl.value = titleEl.value.trim();
+        }}
+        presetNameEl.focus();
+        presetNameEl.select();
+      }}
+    }});
+    if (presetCancelBtn) presetCancelBtn.addEventListener('click', closePresetSaveRow);
+    if (presetConfirmBtn) presetConfirmBtn.addEventListener('click', saveCurrentAsPreset);
+    if (presetNameEl) presetNameEl.addEventListener('keydown', (ev) => {{
+      if (ev.key === 'Enter') {{ ev.preventDefault(); saveCurrentAsPreset(); }}
+      else if (ev.key === 'Escape') {{ ev.stopPropagation(); closePresetSaveRow(); }}
+    }});
     async function ensureCatalog() {{
       if (_catCache) return _catCache;
       if (_catPromise) return _catPromise;
@@ -3964,7 +4607,7 @@ def nav_html(
       suggestEl.innerHTML = _suggestHits.map((h, i) => `
         <button type="button" class="ql-opt" role="option" id="fab-ql-opt-${{i}}" aria-selected="false" data-idx="${{i}}">
           <span class="ql-opt-title">${{esc(h.display_title || h.series_key)}}${{h._ai ? ' · AI' : ''}}</span>
-          <span class="ql-opt-sub">${{esc(h.content_type || '')}} · ${{esc(h.series_key || '')}}</span>
+          <span class="ql-opt-sub">${{esc(h.content_type || '')}}${{h.default_unit ? (' · ' + esc(h.default_unit)) : ''}} · ${{esc(h.series_key || '')}}</span>
         </button>`).join('');
       suggestEl.hidden = false;
       if (titleEl) titleEl.setAttribute('aria-expanded', 'true');
@@ -3999,6 +4642,11 @@ def nav_html(
         typeEl.value = ct;
         syncTypeFields();
       }}
+      const catUnit = (h.default_unit && UNIT_META[h.default_unit]) ? h.default_unit : '';
+      if (unitEl && catUnit) {{
+        unitEl.value = catUnit;
+        syncAmountLabel();
+      }}
       closeSuggest();
       const meta = TYPE_META[ct] || TYPE_META.anime;
       const p = _selectedKey ? _progByKey[_selectedKey] : null;
@@ -4018,10 +4666,22 @@ def nav_html(
         }} catch (e) {{}}
       }}
       if (_selectedKey !== (h.series_key || '')) return;
+      if (!catUnit && lastLog && lastLog.unit && UNIT_META[lastLog.unit] && unitEl) {{
+        unitEl.value = lastLog.unit;
+        syncAmountLabel();
+      }}
+      if (lastLog && lastLog.activity && VALID_ACTIVITIES.has(lastLog.activity) && activityEl) {{
+        activityEl.value = lastLog.activity;
+      }}
+      if (lastLog && lastLog.language) {{
+        setLanguageValue(lastLog.language);
+      }}
       const amt = (lastLog && Number(lastLog.amount) > 0) ? lastLog.amount : meta.defAmt;
-      if (amountEl && amt != null) amountEl.value = String(amt);
+      if (amountEl && amt != null && !amountEl.value) amountEl.value = String(amt);
+      else if (amountEl && amt != null && !_openedFromStopwatch) amountEl.value = String(amt);
       if (hintEl) {{
         const parts = [ct];
+        if (catUnit) parts.push('unit: ' + catUnit);
         if (next.label) parts.push('next ' + next.label);
         if (lastLog && lastLog.amount != null) parts.push(`last ${{lastLog.amount}} ${{lastLog.unit || ''}}`.trim());
         hintEl.textContent = parts.join(' · ');
@@ -4115,24 +4775,56 @@ def nav_html(
       }}
     }}
     form.addEventListener('input', () => setQlError(''));
-    window.openQuickLog = function() {{
+    if (tsNowBtn) tsNowBtn.addEventListener('click', () => {{
+      if (tsEl) tsEl.value = '';
+    }});
+    window.openQuickLog = function(prefill) {{
+      prefill = (prefill && typeof prefill === 'object' && !(prefill instanceof Event)) ? prefill : {{}};
       _qlReturnFocus = document.activeElement;
+      _openedFromStopwatch = Boolean(prefill.fromStopwatch);
       setQlError('');
-      syncTypeFields();
+      closePresetSaveRow();
+      if (prefill.content_type && typeEl && TYPE_META[prefill.content_type]) {{
+        typeEl.value = prefill.content_type;
+      }}
+      syncTypeFields({{ keepUnit: Boolean(prefill.unit), keepActivity: Boolean(prefill.activity) }});
+      if (prefill.unit && unitEl && UNIT_META[prefill.unit]) {{
+        unitEl.value = prefill.unit;
+      }}
+      if (prefill.activity && activityEl && VALID_ACTIVITIES.has(prefill.activity)) {{
+        activityEl.value = prefill.activity;
+      }}
+      syncAmountLabel();
+      if (prefill.amount != null && amountEl) {{
+        amountEl.value = String(prefill.amount);
+      }}
+      if (prefill.title != null && titleEl) {{
+        titleEl.value = String(prefill.title);
+      }}
+      if (prefill.language) {{
+        setLanguageValue(prefill.language);
+      }}
+      if (prefill.fromStopwatch && hintEl) {{
+        hintEl.textContent = `Pre-filled ${{prefill.amount}} min from stopwatch`;
+      }}
       closeSuggest();
+      loadPresets(false);
       if (typeof dlg.showModal === 'function') dlg.showModal();
       else dlg.setAttribute('open', '');
       if (titleEl) setTimeout(() => titleEl.focus(), 40);
     }};
-    if (fab) fab.addEventListener('click', window.openQuickLog);
-    if (railBtn) railBtn.addEventListener('click', window.openQuickLog);
-    if (typeEl) typeEl.addEventListener('change', syncTypeFields);
+    if (fab) fab.addEventListener('click', () => window.openQuickLog());
+    if (railBtn) railBtn.addEventListener('click', () => window.openQuickLog());
+    if (typeEl) typeEl.addEventListener('change', () => syncTypeFields());
+    if (unitEl) unitEl.addEventListener('change', syncAmountLabel);
     const closeBtn = document.getElementById('fab-ql-close');
     if (closeBtn) closeBtn.addEventListener('click', () => dlg.close());
     dlg.addEventListener('close', () => {{
       cancelAi();
       closeSuggest();
+      closePresetSaveRow();
       setQlError('');
+      _openedFromStopwatch = false;
       if (_qlReturnFocus && typeof _qlReturnFocus.focus === 'function' && _qlReturnFocus.isConnected) {{
         _qlReturnFocus.focus();
       }}
@@ -4140,7 +4832,22 @@ def nav_html(
     }});
     dlg.addEventListener('click', (ev) => {{ if (ev.target === dlg) dlg.close(); }});
 
-    async function fabSubmit(andApprove) {{
+    /* Global keyboard shortcut: Shift+L opens Quick Log outside form inputs */
+    document.addEventListener('keydown', (ev) => {{
+      if (!ev.shiftKey || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.key !== 'L' && ev.key !== 'l' && ev.code !== 'KeyL') return;
+      const t = ev.target;
+      const tag = t && t.tagName ? t.tagName.toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (t && (t.isContentEditable || (typeof t.closest === 'function' && t.closest('[contenteditable]')))) return;
+      if (dlg.open) return;
+      ev.preventDefault();
+      window.openQuickLog();
+    }});
+
+    async function fabSubmit(mode) {{
+      const tadokuMode = (mode === 'auto' || mode === 'never') ? mode : 'pending';
+      const andApprove = tadokuMode === 'auto';
       setQlError('');
       const title = (titleEl && titleEl.value || '').trim();
       const amount = Number(amountEl && amountEl.value);
@@ -4148,14 +4855,25 @@ def nav_html(
       if (!(amount > 0)) {{ setQlError('Amount must be > 0'); amountEl?.focus(); return; }}
       const ct = (typeEl && typeEl.value) || 'anime';
       const meta = TYPE_META[ct] || TYPE_META.anime;
+      const chosenUnit = (unitEl && unitEl.value) || meta.unit || 'minutes';
+      const chosenActivity = (activityEl && activityEl.value) || meta.activity || 'listening';
+      const chosenLang = (langEl && langEl.value) || 'ja';
       const body = {{
         content_type: ct,
         title,
         amount,
-        unit: meta.unit || 'minutes',
+        unit: chosenUnit,
+        activity: chosenActivity,
+        language: chosenLang,
         source: 'manual',
-        tadoku_mode: andApprove ? 'auto' : 'pending',
+        tadoku_mode: tadokuMode,
       }};
+      const rawTs = (tsEl && tsEl.value || '').trim();
+      if (rawTs) {{
+        const utcIso = localDatetimeToUtcIso(rawTs);
+        if (!utcIso) {{ setQlError('Invalid date/time'); tsEl?.focus(); return; }}
+        body.timestamp = utcIso;
+      }}
       const sk = (seriesEl && seriesEl.value || '').trim();
       if (sk) body.series_key = sk;
       const notes = (notesEl && notesEl.value || '').trim();
@@ -4171,8 +4889,10 @@ def nav_html(
       }}
       const subBtn = document.getElementById('fab-ql-submit');
       const qBtn = document.getElementById('fab-ql-queue');
+      const locBtn = document.getElementById('fab-ql-local');
       if (subBtn) subBtn.disabled = true;
       if (qBtn) qBtn.disabled = true;
+      if (locBtn) locBtn.disabled = true;
       try {{
         const r = await fetch('/api/logs', {{
           method: 'POST',
@@ -4184,7 +4904,11 @@ def nav_html(
           setQlError((j && j.detail) ? String(j.detail) : 'Log failed');
           return;
         }}
-        let toastLabel = (andApprove ? 'Submitted #' : 'Queued #') + j.id + ' · ' + title;
+        let toastLabel = (
+          tadokuMode === 'auto' ? 'Submitted #'
+          : tadokuMode === 'never' ? 'Saved locally #'
+          : 'Queued #'
+        ) + j.id + ' · ' + title;
         if (andApprove && j.id) {{
           const ar = await fetch('/api/logs/' + j.id + '/approve', {{ method: 'POST' }});
           if (!ar.ok) {{
@@ -4192,12 +4916,17 @@ def nav_html(
             toastLabel = 'Logged #' + j.id + ', but submit failed: ' + ((aj && aj.detail) ? String(aj.detail) : ('HTTP ' + ar.status));
           }}
         }}
+        if (_openedFromStopwatch) {{
+          swDoReset();
+          _openedFromStopwatch = false;
+        }}
         if (titleEl) titleEl.value = '';
         if (amountEl) amountEl.value = '';
         if (seasonEl) seasonEl.value = '';
         if (epEl) epEl.value = '';
         if (notesEl) notesEl.value = '';
         if (seriesEl) seriesEl.value = '';
+        if (tsEl) tsEl.value = '';
         if (hintEl) hintEl.textContent = '';
         _selectedKey = '';
         dlg.close();
@@ -4205,17 +4934,22 @@ def nav_html(
         if (typeof loadQueue === 'function') loadQueue();
         if (typeof loadRecentLogs === 'function') loadRecentLogs();
         if (typeof refreshMetrics === 'function') refreshMetrics();
+        if (typeof refreshDashboardSummary === 'function') refreshDashboardSummary();
+        if (typeof refreshImmersionVisuals === 'function') refreshImmersionVisuals(true);
         if (typeof loadLogs === 'function') loadLogs();
       }} catch (e) {{
         setQlError('Log failed (network)');
       }} finally {{
         if (subBtn) subBtn.disabled = false;
         if (qBtn) qBtn.disabled = false;
+        if (locBtn) locBtn.disabled = false;
       }}
     }}
-    form.addEventListener('submit', (ev) => {{ ev.preventDefault(); fabSubmit(true); }});
+    form.addEventListener('submit', (ev) => {{ ev.preventDefault(); fabSubmit('auto'); }});
     const qOnly = document.getElementById('fab-ql-queue');
-    if (qOnly) qOnly.addEventListener('click', () => fabSubmit(false));
+    if (qOnly) qOnly.addEventListener('click', () => fabSubmit('pending'));
+    const locOnly = document.getElementById('fab-ql-local');
+    if (locOnly) locOnly.addEventListener('click', () => fabSubmit('never'));
   }}
 }})();
 </script>
