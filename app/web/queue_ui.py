@@ -289,6 +289,13 @@ function ensureTadokuDrawerStyles(){
     .inline-edit-field textarea{resize:vertical;min-height:2.4rem;font-family:inherit}
     .inline-edit-actions{display:flex;flex-wrap:wrap;align-items:center;gap:0.45rem}
     .q-edit-err{color:var(--red,#fb7185);font-size:0.78rem;font-weight:600}
+    .yt-ch-cell{display:flex;flex-direction:column;gap:0.25rem;align-items:flex-start}
+    .yt-ch-name{font-size:0.82rem;font-weight:500;color:var(--ink,#eef2f7);overflow-wrap:anywhere}
+    .yt-ch-actions{display:inline-flex;flex-wrap:wrap;gap:0.25rem}
+    .yt-ch-btn{padding:0.12rem 0.42rem;min-height:0;font-size:0.7rem;line-height:1.35;border-radius:5px;border:1px solid var(--line-strong,#313f59);background:var(--panel-2,#1b2333);color:var(--muted,#a0b2cb);cursor:pointer;white-space:nowrap}
+    .yt-ch-btn:hover:not(:disabled){color:var(--ink,#eef2f7);border-color:var(--accent,#60a5fa)}
+    .yt-ch-btn.yt-block-btn:hover:not(:disabled){color:var(--red,#fb7185);border-color:rgba(251,113,133,0.55);background:var(--red-bg,rgba(244,63,94,0.12))}
+    .yt-ch-btn.yt-trust-btn.is-trusted{color:var(--green,#34d399);border-color:rgba(52,211,153,0.45);background:var(--green-bg,rgba(16,185,129,0.12))}
     @media (max-width:700px){
       .inline-edit-field.span-2{grid-column:span 1}
       .queue-table tr.inline-edit-row td{display:block;padding:0.55rem}
@@ -1437,7 +1444,7 @@ function renderQueueView(){
       const tr=document.createElement('tr');
       const tt=e.title_identity?e.tadoku_title:(e.title||e.tadoku_title||'');
       const mid=yt
-        ? escapeHtml((e.series_key||'').replace(/^yt:/,'')||'—')
+        ? ytChannelCellHtml(e)
         : escapeHtml(epLabel(e));
       const modeSel=modeSelectHtml(e.id, e.tadoku_mode);
       const failDetail=tadokuFailFromNotes(e.notes);
@@ -1474,9 +1481,114 @@ function renderQueueView(){
             <button type="button" class="skip" onclick="act(${e.id},'skip')">Skip</button>
           </div>
         </td>`;
+      if(yt){
+        tr.querySelectorAll('.yt-ch-btn').forEach(btn=>{
+          btn.addEventListener('click', ev=>{
+            ev.preventDefault();
+            ev.stopPropagation();
+            ytChannelRuleAction(btn);
+          });
+        });
+      }
       tb.appendChild(tr);
     }
     root.appendChild(div);
+  }
+}
+const _ytTrustedSessionChannels=new Set();
+function ytChannelId(e){
+  const sk=String((e&&e.series_key)||'').trim();
+  if(!sk || !/^yt:/i.test(sk)) return '';
+  const rest=sk.slice(3).trim();
+  if(!rest || /^video:/i.test(rest)) return '';
+  return rest;
+}
+function ytParsedChannelTitle(e){
+  const raw=String((e&&e.title)||'');
+  const sep=' — ';
+  const idx=raw.lastIndexOf(sep);
+  if(idx<0) return '';
+  return raw.slice(idx+sep.length).trim();
+}
+function ytChannelName(e){
+  const parsed=ytParsedChannelTitle(e);
+  if(parsed) return parsed;
+  const fallback=String((e&&e.series_key)||'').replace(/^yt:/i,'').trim();
+  return fallback || '—';
+}
+function ytChannelCellHtml(e){
+  const cid=ytChannelId(e);
+  const parsedTitle=ytParsedChannelTitle(e);
+  const displayName=ytChannelName(e);
+  const tip=cid && displayName!==cid ? `${displayName} (${cid})` : displayName;
+  if(!cid){
+    return `<div class="yt-ch-cell"><span class="yt-ch-name" title="${escapeHtml(tip)}">${escapeHtml(displayName)}</span></div>`;
+  }
+  const isTrusted=_ytTrustedSessionChannels.has(cid.toLowerCase());
+  const trustLbl=isTrusted?'Trusted ✓':'Trust ch';
+  const trustCls=isTrusted?'yt-ch-btn yt-trust-btn is-trusted':'yt-ch-btn yt-trust-btn';
+  return `<div class="yt-ch-cell">
+    <span class="yt-ch-name" title="${escapeHtml(tip)}">${escapeHtml(displayName)}</span>
+    <div class="yt-ch-actions">
+      <button type="button" class="${trustCls}" data-yt-action="trust" data-channel-id="${escapeHtml(cid)}" data-channel-title="${escapeHtml(parsedTitle)}" title="Trust channel for Japanese immersion">${trustLbl}</button>
+      <button type="button" class="yt-ch-btn yt-block-btn" data-yt-action="block" data-channel-id="${escapeHtml(cid)}" data-channel-title="${escapeHtml(parsedTitle)}" title="Block channel and skip all pending videos from this channel">Block ch</button>
+    </div>
+  </div>`;
+}
+async function ytChannelRuleAction(btn){
+  if(!btn) return;
+  const action=btn.dataset.ytAction||'';
+  const channelId=(btn.dataset.channelId||'').trim();
+  const channelTitle=(btn.dataset.channelTitle||'').trim();
+  if(!action || !channelId) return;
+  const label=channelTitle||channelId;
+  const box=btn.closest('.yt-ch-actions');
+  const rowBtns=box?Array.from(box.querySelectorAll('button')):[btn];
+  rowBtns.forEach(b=>{b.disabled=true;});
+  const origText=btn.textContent;
+  btn.textContent=action==='block'?'Blocking…':'Trusting…';
+  setMsg(`${action==='block'?'Blocking':'Trusting'} ${label}…`);
+  try{
+    const r=await fetch('/api/settings/youtube-channel-rule',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        channel_id: channelId,
+        channel_title: channelTitle,
+        action,
+        skip_pending: action==='block',
+      }),
+    });
+    let j=null;
+    try{ j=await r.json(); }catch(err){}
+    if(!r.ok){
+      const detail=(j&&j.detail)?String(j.detail):`HTTP ${r.status}`;
+      setMsg(`Channel rule failed: ${detail}`);
+      btn.textContent=origText;
+      rowBtns.forEach(b=>{b.disabled=false;});
+      return;
+    }
+    if(action==='block'){
+      const n=Number((j&&j.skipped_count)||0);
+      setMsg(`Blocked ${label} (${channelId}) · skipped ${n} pending video${n===1?'':'s'}`);
+      _lastQueueDigest='';
+      await loadQueue();
+      if(typeof refreshMetrics==='function') refreshMetrics();
+    }else{
+      _ytTrustedSessionChannels.add(channelId.toLowerCase());
+      document.querySelectorAll('.yt-trust-btn').forEach(tb=>{
+        if((tb.dataset.channelId||'').toLowerCase()===channelId.toLowerCase()){
+          tb.textContent='Trusted ✓';
+          tb.classList.add('is-trusted');
+        }
+      });
+      setMsg(`Trusted ${label} (${channelId})`);
+      rowBtns.forEach(b=>{b.disabled=false;});
+    }
+  }catch(err){
+    setMsg('Channel rule failed (network)');
+    btn.textContent=origText;
+    rowBtns.forEach(b=>{b.disabled=false;});
   }
 }
 async function loadQueue(opts){

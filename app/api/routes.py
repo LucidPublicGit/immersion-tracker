@@ -714,22 +714,28 @@ def youtube_check_ids(
 
 
 @router.get("/youtube/extension-config")
-def youtube_extension_config():
+def youtube_extension_config(db: Session = Depends(get_db)):
     """
-    Non-secret YouTube filter defaults for the browser extension.
-    Used to auto-populate viewer/channel allowlists so history scan works
-    without requiring a youtube.com tab for Detect.
+    Non-secret YouTube filter defaults (merged DB runtime rules + YAML) for the browser extension.
+    Used to auto-populate viewer/channel lists, trusted & learned JP channels, and language filters.
     """
+    from app.api.youtube_rules import get_merged_youtube_rules
     from app.core.config import get_settings
 
     yt = get_settings().yaml_config.youtube
+    merged = get_merged_youtube_rules(db)
     return {
-        "viewer_allowlist": list(yt.viewer_allowlist or []),
-        "channel_allowlist": list(yt.channel_allowlist or []),
-        "channel_blocklist": list(yt.channel_blocklist or []),
+        "viewer_allowlist": list(merged["viewer_allowlist"]),
+        "channel_allowlist": list(merged["channel_allowlist"]),
+        "channel_blocklist": list(merged["channel_blocklist"]),
+        "trusted_channels": list(merged["trusted_channels"]),
+        "learned_jp_channels": list(merged["learned_jp_channels"]),
         "completion_threshold": float(yt.completion_threshold),
         "min_watched_seconds": float(yt.min_watched_seconds),
-        "tadoku_default": yt.tadoku_default,
+        "tadoku_default": merged["tadoku_default"],
+        "require_japanese": bool(merged["require_japanese"]),
+        "skip_music": bool(merged["skip_music"]),
+        "history_manual_auto_ready": bool(merged["history_manual_auto_ready"]),
     }
 
 

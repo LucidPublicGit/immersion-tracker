@@ -160,6 +160,44 @@ SETTINGS_CSS = """
 .ai-settings .settings-link-card:hover { border-color: var(--accent); background: var(--paper-2); text-decoration: none; }
 .ai-settings .settings-link-card strong { font-size: var(--text-sm); }
 .ai-settings .settings-link-card span { font-size: var(--text-xs); color: var(--muted); font-family: var(--mono); }
+.ai-settings .yt-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.35rem 0 0.55rem;
+}
+.ai-settings .yt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-2);
+  font-size: var(--text-xs);
+  color: var(--ink);
+  max-width: 100%;
+}
+.ai-settings .yt-chip.is-blocked { border-color: rgba(251, 113, 133, 0.4); background: var(--red-bg); }
+.ai-settings .yt-chip.is-trusted { border-color: rgba(52, 211, 153, 0.35); background: var(--green-bg); }
+.ai-settings .yt-chip-label { font-weight: 600; overflow-wrap: anywhere; }
+.ai-settings .yt-chip-id { font-family: var(--mono); color: var(--muted); font-size: 0.72rem; }
+.ai-settings .yt-chip-act {
+  padding: 0.1rem 0.42rem;
+  min-height: 0;
+  font-size: 0.72rem;
+  border-radius: 999px;
+  line-height: 1.3;
+}
+.ai-settings .yt-inline-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  margin-top: 0.35rem;
+}
+.ai-settings .yt-inline-add input { flex: 1 1 10rem; min-width: 8rem; }
+.ai-settings .yt-empty { font-size: var(--text-xs); color: var(--muted); margin: 0.2rem 0 0.4rem; }
 @media (max-width: 768px), (pointer: coarse) {
   .ai-settings input:not([type="checkbox"]),
   .ai-settings select { font-size: 16px; min-height: var(--hit); }
@@ -275,6 +313,83 @@ SETTINGS_BODY = """
         <span id="alerts-settings-message" class="hint" style="margin:0" role="status" aria-live="polite"></span>
       </div>
     </form>
+  </section>
+
+  <section class="settings-card" aria-labelledby="youtube-rules-heading">
+    <div class="card-head">
+      <h2 id="youtube-rules-heading">YouTube Filters &amp; Channel Rules</h2>
+      <div class="settings-row" style="margin:0">
+        <button type="button" class="secondary" id="yt-rules-refresh">Refresh</button>
+      </div>
+    </div>
+    <p class="hint" style="margin-top:0">Runtime channel trust/block lists and Japanese filter settings synced to the browser extension (<code>/api/youtube/extension-config</code>) without restarting Docker.</p>
+
+    <form id="yt-rules-form">
+      <label class="switch"><input type="checkbox" name="require_japanese"> Require Japanese language detection</label>
+      <p class="hint">Reject YouTube videos whose detected spoken audio or ASR language is explicitly non-Japanese.</p>
+      <label class="switch"><input type="checkbox" name="skip_music"> Skip Music category videos</label>
+      <p class="hint">Skips videos categorized strictly as YouTube Music (preserves Japanese streams/zatsudan).</p>
+      <label class="switch"><input type="checkbox" name="history_manual_auto_ready" checked> Auto-ready manually approved history imports</label>
+      <p class="hint">Skips the second review click in Inbox when you approve videos from the extension History tab.</p>
+
+      <div class="field-grid">
+        <label>Default Tadoku mode for YouTube
+          <select name="tadoku_default" id="yt-tadoku-default">
+            <option value="">Use YAML default</option>
+            <option value="pending">pending (review in Inbox)</option>
+            <option value="auto">auto (submit automatically)</option>
+            <option value="never">never (local only)</option>
+          </select>
+        </label>
+        <label>Viewer account allowlist (comma-separated UC… or @handle)
+          <input type="text" name="viewer_allowlist" placeholder="Leave empty to allow any signed-in YouTube account">
+        </label>
+      </div>
+
+      <div class="settings-row">
+        <button type="submit" class="primary" id="yt-rules-save-btn">Save YouTube rules</button>
+        <span id="yt-rules-message" class="hint" style="margin:0" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+
+    <fieldset>
+      <legend>Trusted JP Channels</legend>
+      <p class="hint" style="margin-top:0">Trusted channels are recognized as Japanese immersion across live tracking and history imports.</p>
+      <div class="yt-chip-list" id="yt-trusted-list" aria-live="polite"></div>
+      <div class="yt-inline-add">
+        <input type="text" id="yt-add-trusted-id" placeholder="Channel ID (UC… or @handle)" maxlength="128">
+        <input type="text" id="yt-add-trusted-title" placeholder="Optional human name" maxlength="256">
+        <button type="button" class="secondary" id="yt-add-trusted-btn">Trust channel</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Blocked Channels</legend>
+      <p class="hint" style="margin-top:0">Blocked channels are ignored by the extension and skipped in Inbox.</p>
+      <div class="yt-chip-list" id="yt-blocked-list" aria-live="polite"></div>
+      <div class="yt-inline-add">
+        <input type="text" id="yt-add-blocked-id" placeholder="Channel ID (UC… or @handle)" maxlength="128">
+        <input type="text" id="yt-add-blocked-title" placeholder="Optional human name" maxlength="256">
+        <button type="button" class="secondary" id="yt-add-blocked-btn">Block channel</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Allowlisted Channels</legend>
+      <p class="hint" style="margin-top:0">Leave empty to allow all non-blocked channels. When non-empty, only listed channels can log.</p>
+      <div class="yt-chip-list" id="yt-allow-list" aria-live="polite"></div>
+      <div class="yt-inline-add">
+        <input type="text" id="yt-add-allow-id" placeholder="Channel ID (UC… or @handle)" maxlength="128">
+        <input type="text" id="yt-add-allow-title" placeholder="Optional human name" maxlength="256">
+        <button type="button" class="secondary" id="yt-add-allow-btn">Allow channel</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Learned JP Channels (read-only)</legend>
+      <p class="hint" style="margin-top:0">Automatically derived from canonical <code>UC…</code> channels with at least 2 pushed Japanese YouTube logs (excluding blocked channels).</p>
+      <div class="yt-chip-list" id="yt-learned-list" aria-live="polite"></div>
+    </fieldset>
   </section>
 
   <section class="settings-card" aria-labelledby="local-ai-heading">
@@ -599,6 +714,237 @@ if(alertsTestBtn){
 
 refreshOpsHealth();
 loadRuntimeSettings();
+
+/* ── YouTube Filters & Channel Rules ── */
+const ytRulesForm=document.getElementById('yt-rules-form');
+function ytLabelLookup(labels, cid){
+  if(!labels||!cid)return '';
+  const low=String(cid).toLowerCase();
+  for(const [k,v] of Object.entries(labels)){
+    if(String(k).toLowerCase()===low && v)return String(v);
+  }
+  return '';
+}
+function ytSetMsg(text){
+  const el=document.getElementById('yt-rules-message');
+  if(el)el.textContent=text||'';
+}
+async function ytMutateChannel(payload, btn){
+  if(btn)btn.disabled=true;
+  ytSetMsg('Updating channel rule…');
+  try{
+    const r=await fetch('/api/settings/youtube-channel-rule',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload),
+    });
+    const j=await r.json();
+    if(!r.ok)throw new Error(typeof j.detail==='string'?j.detail:`HTTP ${r.status}`);
+    if(j.rules)renderYoutubeRules(j.rules);
+    const label=j.channel_title||j.channel_id||payload.channel_id;
+    const extra=payload.action==='block'&&j.skipped_count?` · skipped ${j.skipped_count} pending`:'';
+    const verb={block:'Blocked',trust:'Trusted',allow:'Allowlisted',clear:'Removed'}[payload.action]||'Updated';
+    ytSetMsg(`${verb} ${label}${extra}.`);
+  }catch(err){
+    ytSetMsg(err.message||'Could not update channel rule');
+  }finally{
+    if(btn)btn.disabled=false;
+  }
+}
+function makeYtChip({channelId, title, chipClass, actionLabel, onAction, extraText}){
+  const chip=document.createElement('span');
+  chip.className='yt-chip'+(chipClass?` ${chipClass}`:'');
+  if(title && title!==channelId){
+    const lbl=document.createElement('span');
+    lbl.className='yt-chip-label';
+    lbl.textContent=title;
+    chip.appendChild(lbl);
+  }
+  const idEl=document.createElement('span');
+  idEl.className='yt-chip-id';
+  idEl.textContent=channelId;
+  chip.appendChild(idEl);
+  if(extraText){
+    const meta=document.createElement('span');
+    meta.className='yt-chip-id';
+    meta.textContent=`· ${extraText}`;
+    chip.appendChild(meta);
+  }
+  if(actionLabel && onAction){
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='secondary yt-chip-act';
+    btn.textContent=actionLabel;
+    btn.onclick=()=>onAction(btn);
+    chip.appendChild(btn);
+  }
+  return chip;
+}
+function renderYoutubeRules(data){
+  if(!data)return;
+  if(ytRulesForm){
+    if(ytRulesForm.elements.require_japanese)ytRulesForm.elements.require_japanese.checked=Boolean(data.require_japanese);
+    if(ytRulesForm.elements.skip_music)ytRulesForm.elements.skip_music.checked=Boolean(data.skip_music);
+    if(ytRulesForm.elements.history_manual_auto_ready)ytRulesForm.elements.history_manual_auto_ready.checked=data.history_manual_auto_ready!==false;
+    const sel=ytRulesForm.elements.tadoku_default;
+    if(sel){
+      const yamlDef=(data.yaml_defaults&&data.yaml_defaults.tadoku_default)||'pending';
+      const firstOpt=sel.querySelector('option[value=""]');
+      if(firstOpt)firstOpt.textContent=`Use YAML default (${yamlDef})`;
+      sel.value=typeof data.tadoku_default_override==='string'?data.tadoku_default_override:'';
+    }
+    if(ytRulesForm.elements.viewer_allowlist){
+      ytRulesForm.elements.viewer_allowlist.value=Array.isArray(data.viewer_allowlist)?data.viewer_allowlist.join(', '):'';
+    }
+  }
+  const labels=data.channel_labels||{};
+  const trusted=Array.isArray(data.trusted_channels)?data.trusted_channels:[];
+  const trustedSet=new Set(trusted.map(t=>String(t.channel_id||'').toLowerCase()));
+  const blocked=Array.isArray(data.channel_blocklist)?data.channel_blocklist:[];
+  const allowed=Array.isArray(data.channel_allowlist)?data.channel_allowlist:[];
+  const learnedDetails=Array.isArray(data.learned_jp_channel_details)
+    ? data.learned_jp_channel_details
+    : (Array.isArray(data.learned_jp_channels)?data.learned_jp_channels.map(cid=>({channel_id:cid,title:ytLabelLookup(labels,cid),pushed_count:0})):[]);
+
+  const trustedRoot=document.getElementById('yt-trusted-list');
+  if(trustedRoot){
+    trustedRoot.replaceChildren();
+    if(!trusted.length){
+      const p=document.createElement('span');p.className='yt-empty';p.textContent='No trusted channels yet.';trustedRoot.appendChild(p);
+    }else{
+      for(const tc of trusted){
+        const cid=String(tc.channel_id||'');
+        const title=String(tc.title||'')||ytLabelLookup(labels,cid);
+        trustedRoot.appendChild(makeYtChip({
+          channelId: cid,
+          title,
+          chipClass: 'is-trusted',
+          actionLabel: 'Remove',
+          onAction: btn=>ytMutateChannel({channel_id:cid,action:'clear'},btn),
+        }));
+      }
+    }
+  }
+
+  const blockedRoot=document.getElementById('yt-blocked-list');
+  if(blockedRoot){
+    blockedRoot.replaceChildren();
+    if(!blocked.length){
+      const p=document.createElement('span');p.className='yt-empty';p.textContent='No blocked channels.';blockedRoot.appendChild(p);
+    }else{
+      for(const cid of blocked){
+        const title=ytLabelLookup(labels,cid);
+        blockedRoot.appendChild(makeYtChip({
+          channelId: cid,
+          title,
+          chipClass: 'is-blocked',
+          actionLabel: 'Unblock',
+          onAction: btn=>ytMutateChannel({channel_id:cid,action:'clear'},btn),
+        }));
+      }
+    }
+  }
+
+  const allowRoot=document.getElementById('yt-allow-list');
+  if(allowRoot){
+    allowRoot.replaceChildren();
+    if(!allowed.length){
+      const p=document.createElement('span');p.className='yt-empty';p.textContent='Empty (all non-blocked channels allowed).';allowRoot.appendChild(p);
+    }else{
+      for(const cid of allowed){
+        const title=ytLabelLookup(labels,cid);
+        allowRoot.appendChild(makeYtChip({
+          channelId: cid,
+          title,
+          actionLabel: 'Remove',
+          onAction: btn=>ytMutateChannel({channel_id:cid,action:'clear'},btn),
+        }));
+      }
+    }
+  }
+
+  const learnedRoot=document.getElementById('yt-learned-list');
+  if(learnedRoot){
+    learnedRoot.replaceChildren();
+    if(!learnedDetails.length){
+      const p=document.createElement('span');p.className='yt-empty';p.textContent='No learned JP channels yet (push 2+ Japanese YouTube logs from a channel).';learnedRoot.appendChild(p);
+    }else{
+      for(const item of learnedDetails){
+        const cid=String(item.channel_id||'');
+        const title=String(item.title||'')||ytLabelLookup(labels,cid);
+        const alreadyTrusted=trustedSet.has(cid.toLowerCase());
+        const countLabel=item.pushed_count?`${item.pushed_count} pushed`:'';
+        learnedRoot.appendChild(makeYtChip({
+          channelId: cid,
+          title,
+          chipClass: alreadyTrusted?'is-trusted':'',
+          extraText: alreadyTrusted?(countLabel?`${countLabel} · Trusted`:'Trusted'):countLabel,
+          actionLabel: alreadyTrusted?null:'Promote to Trusted',
+          onAction: alreadyTrusted?null:(btn=>ytMutateChannel({channel_id:cid,channel_title:title,action:'trust'},btn)),
+        }));
+      }
+    }
+  }
+}
+async function loadYoutubeRules(){
+  try{
+    const r=await fetch('/api/settings/youtube-rules');
+    if(!r.ok)throw new Error(`HTTP ${r.status}`);
+    const data=await r.json();
+    renderYoutubeRules(data);
+  }catch(err){
+    ytSetMsg(`Could not load YouTube rules: ${err.message}`);
+  }
+}
+if(ytRulesForm){
+  ytRulesForm.onsubmit=async ev=>{
+    ev.preventDefault();
+    const btn=document.getElementById('yt-rules-save-btn');
+    if(btn)btn.disabled=true;
+    ytSetMsg('Saving YouTube rules…');
+    const rawViewers=(ytRulesForm.elements.viewer_allowlist.value||'').split(/[\n,]+/).map(s=>s.trim()).filter(Boolean);
+    const body={
+      require_japanese:Boolean(ytRulesForm.elements.require_japanese.checked),
+      skip_music:Boolean(ytRulesForm.elements.skip_music.checked),
+      history_manual_auto_ready:Boolean(ytRulesForm.elements.history_manual_auto_ready.checked),
+      tadoku_default:ytRulesForm.elements.tadoku_default.value||'',
+      viewer_allowlist:rawViewers,
+    };
+    try{
+      const r=await fetch('/api/settings/youtube-rules',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const j=await r.json();
+      if(!r.ok)throw new Error(typeof j.detail==='string'?j.detail:`HTTP ${r.status}`);
+      renderYoutubeRules(j);
+      ytSetMsg('YouTube rules saved.');
+    }catch(err){
+      ytSetMsg(err.message||'Could not save YouTube rules');
+    }finally{
+      if(btn)btn.disabled=false;
+    }
+  };
+}
+const ytRefreshBtn=document.getElementById('yt-rules-refresh');
+if(ytRefreshBtn)ytRefreshBtn.onclick=()=>loadYoutubeRules();
+for(const [btnId,idInputId,titleInputId,action,skipPending] of [
+  ['yt-add-trusted-btn','yt-add-trusted-id','yt-add-trusted-title','trust',false],
+  ['yt-add-blocked-btn','yt-add-blocked-id','yt-add-blocked-title','block',true],
+  ['yt-add-allow-btn','yt-add-allow-id','yt-add-allow-title','allow',false],
+]){
+  const btn=document.getElementById(btnId);
+  if(btn){
+    btn.onclick=async ()=>{
+      const idEl=document.getElementById(idInputId);
+      const titleEl=document.getElementById(titleInputId);
+      const cid=(idEl&&idEl.value||'').trim();
+      const title=(titleEl&&titleEl.value||'').trim();
+      if(!cid){ytSetMsg('Enter a channel ID (UC… or @handle).');if(idEl)idEl.focus();return;}
+      await ytMutateChannel({channel_id:cid,channel_title:title,action,skip_pending:skipPending},btn);
+      if(idEl)idEl.value='';
+      if(titleEl)titleEl.value='';
+    };
+  }
+}
+loadYoutubeRules();
 
 /* ── Local AI & Title Matching (existing behavior preserved) ── */
 const aiForm=document.getElementById('ai-settings-form');
