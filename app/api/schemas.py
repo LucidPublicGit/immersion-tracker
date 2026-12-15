@@ -189,6 +189,8 @@ class TimelineDay(BaseModel):
 
 class TimelineOut(BaseModel):
     year: int
+    timezone: str = "UTC"
+    available_years: list[int] = Field(default_factory=list)
     days: list[TimelineDay]
     totals: dict[str, float]
 
@@ -415,6 +417,137 @@ class LogMergeBody(BaseModel):
 
     keep_id: int
     drop_id: int
+
+
+class GoalsUpdate(BaseModel):
+    """Editable daily/monthly immersion targets (non-negative floats) + optional timezone."""
+
+    daily_minutes: Optional[float] = Field(default=None, ge=0)
+    daily_characters: Optional[float] = Field(default=None, ge=0)
+    daily_score: Optional[float] = Field(default=None, ge=0)
+    monthly_score: Optional[float] = Field(default=None, ge=0)
+    monthly_minutes: Optional[float] = Field(default=None, ge=0)
+    monthly_characters: Optional[float] = Field(default=None, ge=0)
+    timezone: Optional[str] = None
+
+
+class GoalsOut(BaseModel):
+    """Persisted user immersion targets plus active app timezone."""
+
+    daily_minutes: Optional[float] = None
+    daily_characters: Optional[float] = None
+    daily_score: Optional[float] = None
+    monthly_score: Optional[float] = None
+    monthly_minutes: Optional[float] = None
+    monthly_characters: Optional[float] = None
+    timezone: str = "UTC"
+
+
+class RollupBucketOut(BaseModel):
+    minutes: float = 0.0
+    characters: float = 0.0
+    pages: float = 0.0
+    comic_pages: float = 0.0
+    score: float = 0.0
+    logs: int = 0
+
+
+class ActiveContestSummaryOut(RollupBucketOut):
+    contest_id: Optional[str] = None
+    contest_name: str = ""
+    start_date: str
+    end_date: str
+    days_elapsed: int = 0
+    days_total: int = 0
+    days_remaining: int = 0
+    ended: bool = False
+
+
+class StreakSummaryOut(BaseModel):
+    current_days: int = 0
+    longest_days: int = 0
+    active_today: bool = False
+    last_active_date: Optional[str] = None
+
+
+class DailyGoalProgressOut(BaseModel):
+    target: float
+    actual: float
+    pct: float
+    remaining: float
+    met: bool
+
+
+class MonthGoalProgressOut(BaseModel):
+    target: float
+    actual: float
+    pct: float
+    remaining: float
+    met: bool
+    daily_avg: float
+    projected: float
+    projected_pct: float
+    on_pace: bool
+    days_elapsed: int
+    days_in_month: int
+
+
+class GoalsProgressSummaryOut(BaseModel):
+    targets: GoalsOut
+    today_progress: dict[str, DailyGoalProgressOut] = Field(default_factory=dict)
+    month_progress: dict[str, MonthGoalProgressOut] = Field(default_factory=dict)
+
+
+class MixSliceOut(BaseModel):
+    key: str
+    minutes: float = 0.0
+    characters: float = 0.0
+    pages: float = 0.0
+    comic_pages: float = 0.0
+    score: float = 0.0
+    logs: int = 0
+    share_pct: float = 0.0
+
+
+class MixWindowOut(BaseModel):
+    by_content_type: list[MixSliceOut] = Field(default_factory=list)
+    by_source: list[MixSliceOut] = Field(default_factory=list)
+    total_score: float = 0.0
+    total_logs: int = 0
+
+
+class ActiveWorkOut(BaseModel):
+    display_title: str
+    content_type: str
+    series_key: Optional[str] = None
+    hours: float = 0.0
+    minutes: float = 0.0
+    characters: float = 0.0
+    pages: float = 0.0
+    comic_pages: float = 0.0
+    score: float = 0.0
+    logs: int = 0
+    recent_30d_logs: int = 0
+    last_logged_date: str
+    chars_per_hour: Optional[float] = None
+    estimated_remaining_hours: Optional[float] = None
+    position_chars: Optional[int] = None
+    book_total_chars: Optional[int] = None
+    percent_complete: Optional[float] = None
+
+
+class DashboardSummaryOut(BaseModel):
+    timezone: str
+    today_date: str
+    today: RollupBucketOut
+    last_7d: RollupBucketOut
+    last_30d: RollupBucketOut
+    this_month: RollupBucketOut
+    active_contest: Optional[ActiveContestSummaryOut] = None
+    streaks: StreakSummaryOut
+    goals: GoalsProgressSummaryOut
+    mix: dict[str, MixWindowOut] = Field(default_factory=dict)
+    active_works: list[ActiveWorkOut] = Field(default_factory=list)
 
 
 

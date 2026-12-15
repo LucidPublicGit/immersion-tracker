@@ -498,16 +498,494 @@ def _gsm_fold_html(*, default_open: bool = False) -> str:
 
 
 def home_page() -> str:
-    """Dashboard only: pulse → Inbox CTA, immersion stock, charts."""
+    """Dashboard: pulse → Inbox CTA, rollups/streaks/goals, mix, active works, charts."""
     urls = _tool_urls()
     contest_name = escape(urls["contest_name"]) if urls["contest_name"] else "Tadoku contest"
 
-    body = f"""
+    home_css = """
+/* ── Dashboard: rollups, streaks, goals, immersion mix, active works ── */
+.dash-section {
+  margin-top: 1.05rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 0.9rem 1rem;
+}
+.dash-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
+  margin-bottom: 0.7rem;
+}
+.dash-section-head h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+.dash-head-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.dash-tz-pill {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.14rem 0.55rem;
+}
+.dash-rollups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 0.65rem;
+}
+.rollup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.72rem 0.82rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--panel-2);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease;
+}
+a.rollup-card:hover {
+  border-color: var(--accent);
+  text-decoration: none;
+}
+.rollup-card .rk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.rollup-card .rv {
+  font-family: var(--mono);
+  font-size: 1.32rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.rollup-card .rs {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.rollup-card.streak-card .rv { color: var(--accent); }
+.rollup-card.contest-card { border-color: rgba(56, 189, 248, 0.35); }
+.rollup-card.contest-card .rv { color: var(--blue); }
+.streak-pill {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.streak-pill.ok { background: var(--green-bg); color: var(--green); }
+.streak-pill.warn { background: var(--amber-bg); color: var(--amber); }
+.streak-pill.idle { background: rgba(148, 163, 184, 0.14); color: var(--muted); }
+
+/* Goals strip */
+.dash-goals-wrap {
+  margin-top: 0.85rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--line);
+}
+.dash-goals-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
+}
+.dash-goals-title {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.dash-goals-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 0.6rem;
+}
+.goal-bar-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--paper-2);
+  padding: 0.6rem 0.72rem;
+}
+.goal-bar-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  margin-bottom: 0.35rem;
+}
+.goal-bar-label { font-weight: 700; color: var(--ink); }
+.goal-bar-num { font-family: var(--mono); font-size: 0.74rem; color: var(--muted); }
+.goal-track {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.goal-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+.goal-fill.met { background: var(--green); }
+.goal-fill.behind { background: var(--amber); }
+.goal-bar-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+  margin-top: 0.32rem;
+  font-size: 0.71rem;
+  color: var(--faint);
+  font-family: var(--mono);
+}
+.goal-pace-tag {
+  font-weight: 700;
+  padding: 0.05rem 0.36rem;
+  border-radius: 4px;
+}
+.goal-pace-tag.ok { background: var(--green-bg); color: var(--green); }
+.goal-pace-tag.warn { background: var(--amber-bg); color: var(--amber); }
+.dash-empty-note {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  padding: 0.35rem 0;
+}
+
+/* Two-column row: Immersion Mix + Currently Immersing */
+.dash-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+  margin-top: 1.05rem;
+}
+@media (max-width: 900px) {
+  .dash-two-col { grid-template-columns: 1fr; }
+}
+.dash-two-col .dash-section { margin-top: 0; }
+
+/* Immersion Mix */
+.mix-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.mix-chip-group {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-inner);
+  overflow: hidden;
+  background: var(--paper-2);
+}
+.mix-chip {
+  appearance: none;
+  border: none;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.28rem 0.56rem;
+  cursor: pointer;
+  margin: 0;
+  border-radius: 0;
+}
+.mix-chip:last-child { border-right: none; }
+.mix-chip:hover { color: var(--ink); background: var(--panel-2); }
+.mix-chip.active {
+  background: rgba(45, 212, 191, 0.16);
+  color: var(--accent);
+}
+.mix-bar-stack {
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  margin: 0.35rem 0 0.75rem;
+}
+.mix-bar-seg {
+  height: 100%;
+  min-width: 3px;
+  transition: width 0.2s ease;
+}
+.mix-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+}
+.mix-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.82rem;
+  padding: 0.34rem 0.48rem;
+  border-radius: 6px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+}
+.mix-row-label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--ink);
+}
+.mix-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+.mix-row-vol {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.mix-row-pct {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  min-width: 3.1rem;
+  text-align: right;
+}
+
+/* Currently Immersing (Active Works) */
+.active-works-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+}
+.active-work-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.24rem;
+  padding: 0.52rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--paper-2);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease;
+}
+.active-work-row:hover {
+  border-color: var(--accent);
+  text-decoration: none;
+}
+.active-work-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.active-work-title {
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.active-work-type {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 0.67rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 0.08rem 0.4rem;
+  border-radius: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+}
+.active-work-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.65rem;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.active-work-hoshi {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--mono);
+  font-size: 0.71rem;
+  color: var(--accent);
+}
+.active-work-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  overflow: hidden;
+  margin-top: 0.12rem;
+}
+.active-work-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+/* Timeline year switcher */
+.timeline-year-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.55rem 0.8rem 0.25rem;
+}
+.timeline-year-btns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.year-chip {
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-inner);
+  background: var(--paper-2);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.24rem 0.6rem;
+  cursor: pointer;
+}
+.year-chip:hover { color: var(--ink); border-color: var(--accent); }
+.year-chip.active {
+  background: rgba(45, 212, 191, 0.16);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.heat-cell[data-date] { cursor: pointer; }
+
+/* Goals modal */
+.goals-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(5, 8, 14, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+.goals-modal-backdrop[hidden] { display: none; }
+.goals-modal-card {
+  width: 100%;
+  max-width: 480px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--sheet-shadow);
+  padding: 1rem 1.15rem;
+}
+.goals-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.goals-modal-head h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+  color: var(--ink);
+}
+.goals-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+@media (max-width: 520px) {
+  .goals-form-grid { grid-template-columns: 1fr; }
+}
+.goals-form-grid .full { grid-column: 1 / -1; }
+.goals-form-field label {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 0 0 0.22rem;
+}
+.goals-form-field input {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 0.86rem;
+  padding: 0.42rem 0.55rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-inner);
+  background: var(--paper-2);
+  color: var(--ink);
+}
+.goals-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+.goals-modal-msg {
+  margin-right: auto;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.goals-modal-msg.err { color: var(--red); }
+"""
+
+    body_html = f"""
 <main id="main" class="page page-wide" tabindex="-1">
   <div class="mast">
     <h1>Dashboard</h1>
     <div class="meta">
       <span id="stats-age">loading…</span>
+      · <span id="dash-tz-badge" class="dash-tz-pill" title="Active dashboard timezone">UTC</span>
       · v{escape(__version__)}
       · <a href="{escape(urls['tadoku_club'])}" target="_blank" rel="noopener" title="{contest_name}">Tadoku contest ↗</a>
     </div>
@@ -534,6 +1012,65 @@ def home_page() -> str:
   <div class="dash-cta" id="dash-cta">
     <a class="primary dash-cta-btn" href="/queue" id="dash-inbox-link">Open Inbox</a>
     <span class="dash-cta-hint" id="dash-cta-hint">Clear pending media, GSM, and reading in one place</span>
+  </div>
+
+  <section class="dash-section" id="dash-pulse-section" aria-label="Today, streaks, and immersion goals">
+    <div class="dash-section-head">
+      <h2>Daily Pulse &amp; Goals</h2>
+      <div class="dash-head-meta">
+        <span id="dash-today-label">today</span>
+        <button type="button" class="secondary" id="btn-edit-goals">Edit Goals</button>
+      </div>
+    </div>
+    <div class="dash-rollups" id="dash-rollups">
+      <div class="rollup-card"><div class="rk">Today</div><div class="rv">—</div><div class="rs">loading…</div></div>
+      <div class="rollup-card"><div class="rk">Last 7 days</div><div class="rv">—</div><div class="rs">loading…</div></div>
+      <div class="rollup-card"><div class="rk">Last 30 days</div><div class="rv">—</div><div class="rs">loading…</div></div>
+      <div class="rollup-card streak-card"><div class="rk">Streak</div><div class="rv">—</div><div class="rs">loading…</div></div>
+    </div>
+    <div class="dash-goals-wrap" id="dash-goals-wrap">
+      <div class="dash-goals-head">
+        <span class="dash-goals-title">Goal Progress</span>
+        <span class="dash-head-meta" id="dash-goals-hint">daily &amp; monthly targets</span>
+      </div>
+      <div class="dash-goals-grid" id="dash-goals-bars">
+        <div class="dash-empty-note">Loading goals…</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="dash-two-col">
+    <section class="dash-section mix-panel" id="dash-mix-section" aria-label="Immersion mix">
+      <div class="dash-section-head">
+        <h2>Immersion Mix</h2>
+        <div class="mix-controls">
+          <div class="mix-chip-group" id="mix-window-chips" role="group" aria-label="Mix window">
+            <button type="button" class="mix-chip" data-win="7d">7d</button>
+            <button type="button" class="mix-chip active" data-win="30d">30d</button>
+            <button type="button" class="mix-chip" data-win="year">Year</button>
+            <button type="button" class="mix-chip" data-win="all">All</button>
+          </div>
+          <div class="mix-chip-group" id="mix-mode-chips" role="group" aria-label="Mix grouping">
+            <button type="button" class="mix-chip active" data-mode="content_type">By type</button>
+            <button type="button" class="mix-chip" data-mode="source">By source</button>
+          </div>
+        </div>
+      </div>
+      <div class="mix-bar-stack" id="mix-bar-stack" aria-hidden="true"></div>
+      <div class="mix-list" id="mix-list">
+        <div class="dash-empty-note">Loading immersion mix…</div>
+      </div>
+    </section>
+
+    <section class="dash-section active-works-panel" id="dash-active-works-section" aria-label="Currently immersing">
+      <div class="dash-section-head">
+        <h2>Currently Immersing</h2>
+        <span class="dash-head-meta" id="active-works-sub">recent 30 days</span>
+      </div>
+      <div class="active-works-list" id="active-works-list">
+        <div class="dash-empty-note">Loading active works…</div>
+      </div>
+    </section>
   </div>
 
   <section class="immersion-panel" aria-label="Immersion totals">
@@ -563,10 +1100,14 @@ def home_page() -> str:
   <details class="home-insight" id="home-insight-fold" open>
     <summary>
       <span class="chev">▶</span>
-      This year
+      <span id="home-insight-title">This year</span>
       <span class="faint" style="font-weight:500;margin-left:auto">heat map · year chart</span>
     </summary>
     <div>
+      <div class="timeline-year-bar">
+        <div class="timeline-year-btns" id="timeline-year-switcher" role="group" aria-label="Select timeline year"></div>
+        <span class="dash-head-meta" id="timeline-tz-hint">click any day cell to view logs</span>
+      </div>
       <details class="immersion-chart-fold" id="immersion-heat-fold" open>
         <summary>
           <span class="chev">▶</span>
@@ -575,12 +1116,12 @@ def home_page() -> str:
         </summary>
         <div class="immersion-chart-body">
           <div class="immersion-chart-toolbar" id="heat-metric-toggles" aria-label="Heat map metric">
-            <span class="hint" id="heat-metric-hint">cell intensity by selected metric</span>
+            <span class="hint" id="heat-metric-hint">cell intensity by selected metric · click day to inspect</span>
           </div>
           <div class="immersion-heat-wrap">
-            <div class="immersion-heat" id="immersion-heat" role="group" aria-label="Daily immersion heat map this year"></div>
+            <div class="immersion-heat" id="immersion-heat" role="group" aria-label="Daily immersion heat map"></div>
             <div class="immersion-chart-tip" id="immersion-heat-tip"></div>
-            <div class="immersion-chart-empty" id="immersion-heat-empty">No logs yet this year</div>
+            <div class="immersion-chart-empty" id="immersion-heat-empty">No logs yet for this year</div>
           </div>
           <div class="immersion-heat-legend" id="immersion-heat-legend">
             <span>Less</span>
@@ -604,9 +1145,9 @@ def home_page() -> str:
             <span class="hint" id="chart-scale-hint">lines scaled independently</span>
           </div>
           <div class="immersion-chart-wrap">
-            <canvas id="immersion-canvas" aria-label="Immersion over time this year"></canvas>
+            <canvas id="immersion-canvas" aria-label="Immersion over time"></canvas>
             <div class="immersion-chart-tip" id="immersion-chart-tip"></div>
-            <div class="immersion-chart-empty" id="immersion-chart-empty">No logs yet this year</div>
+            <div class="immersion-chart-empty" id="immersion-chart-empty">No logs yet for this year</div>
           </div>
         </div>
       </details>
@@ -625,13 +1166,105 @@ def home_page() -> str:
     </div>
   </details>
 </main>
-<script>
-async function refreshMetrics() {{
-  try {{
+
+<div class="goals-modal-backdrop" id="goals-modal" hidden role="dialog" aria-modal="true" aria-labelledby="goals-modal-title">
+  <div class="goals-modal-card">
+    <div class="goals-modal-head">
+      <h3 id="goals-modal-title">Edit Immersion Goals</h3>
+      <button type="button" class="secondary" id="goals-modal-close" aria-label="Close">Close</button>
+    </div>
+    <form id="goals-form">
+      <div class="goals-form-grid">
+        <div class="goals-form-field">
+          <label for="goal-daily-minutes">Daily minutes</label>
+          <input type="number" id="goal-daily-minutes" min="0" step="any" placeholder="e.g. 60"/>
+        </div>
+        <div class="goals-form-field">
+          <label for="goal-daily-characters">Daily characters</label>
+          <input type="number" id="goal-daily-characters" min="0" step="any" placeholder="e.g. 10000"/>
+        </div>
+        <div class="goals-form-field">
+          <label for="goal-daily-score">Daily Tadoku score</label>
+          <input type="number" id="goal-daily-score" min="0" step="any" placeholder="e.g. 30"/>
+        </div>
+        <div class="goals-form-field">
+          <label for="goal-monthly-score">Monthly Tadoku score</label>
+          <input type="number" id="goal-monthly-score" min="0" step="any" placeholder="e.g. 1000"/>
+        </div>
+        <div class="goals-form-field">
+          <label for="goal-monthly-minutes">Monthly minutes</label>
+          <input type="number" id="goal-monthly-minutes" min="0" step="any" placeholder="e.g. 1800"/>
+        </div>
+        <div class="goals-form-field">
+          <label for="goal-monthly-characters">Monthly characters</label>
+          <input type="number" id="goal-monthly-characters" min="0" step="any" placeholder="e.g. 300000"/>
+        </div>
+        <div class="goals-form-field full">
+          <label for="goal-timezone">Timezone (IANA, e.g. America/Los_Angeles)</label>
+          <input type="text" id="goal-timezone" list="tz-suggestions" placeholder="America/Los_Angeles"/>
+          <datalist id="tz-suggestions">
+            <option value="America/Los_Angeles"></option>
+            <option value="America/Denver"></option>
+            <option value="America/Chicago"></option>
+            <option value="America/New_York"></option>
+            <option value="Asia/Tokyo"></option>
+            <option value="Europe/London"></option>
+            <option value="Europe/Berlin"></option>
+            <option value="Australia/Sydney"></option>
+            <option value="UTC"></option>
+          </datalist>
+        </div>
+      </div>
+      <div class="goals-modal-actions">
+        <span class="goals-modal-msg" id="goals-modal-msg" role="status" aria-live="polite"></span>
+        <button type="button" class="secondary" id="goals-modal-cancel">Cancel</button>
+        <button type="submit" class="primary" id="goals-modal-save">Save Goals</button>
+      </div>
+    </form>
+  </div>
+</div>
+"""
+
+    home_js = """
+function escHtml(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtNum(n, d) {
+  if (n == null || Number.isNaN(Number(n))) return '—';
+  return Number(n).toLocaleString(undefined, { maximumFractionDigits: d == null ? 1 : d });
+}
+
+function fmtBucketSummary(b) {
+  if (!b) return { main: '0 pts', sub: '0 logs' };
+  const parts = [];
+  if (b.minutes > 0) {
+    const hrs = b.minutes / 60;
+    parts.push(hrs >= 1 ? `${fmtNum(hrs, 1)} h` : `${fmtNum(b.minutes, 0)} min`);
+  }
+  if (b.characters > 0) parts.push(`${fmtNum(b.characters, 0)} chars`);
+  if (b.pages > 0) parts.push(`${fmtNum(b.pages, 1)} pages`);
+  if (b.comic_pages > 0) parts.push(`${fmtNum(b.comic_pages, 0)} comic`);
+  const scoreTxt = `${fmtNum(b.score || 0, 1)} pts`;
+  const logsTxt = `${b.logs || 0} log${(b.logs || 0) === 1 ? '' : 's'}`;
+  const main = (b.score > 0 || !parts.length) ? scoreTxt : parts[0];
+  const subBits = parts.slice();
+  if (b.score > 0 && main !== scoreTxt) subBits.push(scoreTxt);
+  subBits.push(logsTxt);
+  return { main, sub: subBits.join(' · ') };
+}
+
+async function refreshMetrics() {
+  try {
     const r = await fetch('/api/metrics');
     if (!r.ok) throw new Error('metrics ' + r.status);
     const m = await r.json();
-    const fmt = (n, d=1) => n != null ? Number(n).toLocaleString(undefined, {{maximumFractionDigits: d}}) : '—';
+    const fmt = (n, d=1) => n != null ? Number(n).toLocaleString(undefined, {maximumFractionDigits: d}) : '—';
     const pendingN = Number(m.tadoku_pending ?? 0);
     const readyN = Number(m.tadoku_ready ?? 0);
     document.getElementById('s-pending').textContent = m.tadoku_pending ?? '—';
@@ -643,40 +1276,39 @@ async function refreshMetrics() {{
     document.getElementById('s-score').textContent = fmt(m.tadoku_score_estimate);
     const hint = document.getElementById('dash-cta-hint');
     const link = document.getElementById('dash-inbox-link');
-    if (pendingN + readyN > 0) {{
-      if (hint) hint.textContent = `${{pendingN}} pending · ${{readyN}} ready — clear the Inbox`;
+    if (pendingN + readyN > 0) {
+      if (hint) hint.textContent = `${pendingN} pending · ${readyN} ready — clear the Inbox`;
       if (link) link.textContent = 'Open Inbox · work waiting';
-    }} else {{
+    } else {
       if (hint) hint.textContent = 'Inbox clear · media, GSM, and reading live there';
       if (link) link.textContent = 'Open Inbox';
-    }}
+    }
     renderImmersion(m);
     document.getElementById('stats-age').textContent = 'updated just now';
-  }} catch (e) {{
+  } catch (e) {
     document.getElementById('stats-age').textContent = 'metrics unavailable';
-  }}
-}}
+  }
+}
 
-function unitSum(bucket, keys) {{
+function unitSum(bucket, keys) {
   if (!bucket || typeof bucket !== 'object') return 0;
   let sum = 0;
   for (const k of keys) sum += Number(bucket[k] || 0);
   return sum;
-}}
-function activityUnitSum(byAct, act, keys) {{
+}
+function activityUnitSum(byAct, act, keys) {
   if (!byAct || typeof byAct !== 'object') return 0;
   return unitSum(byAct[act], keys);
-}}
+}
 
-function renderImmersion(m) {{
-  const byAct = m.by_activity || {{}};
-  const byUnit = m.by_unit || {{}};
+function renderImmersion(m) {
+  const byAct = m.by_activity || {};
+  const byUnit = m.by_unit || {};
   const minuteKeys = ['minutes', 'minutes_high_density'];
   const pageKeys = ['pages', 'two_column_pages'];
-  const fmtInt = (n) => Number(n).toLocaleString(undefined, {{maximumFractionDigits: 0}});
-  const fmtHrs = (mins) => (mins / 60).toLocaleString(undefined, {{maximumFractionDigits: 1, minimumFractionDigits: 0}});
+  const fmtInt = (n) => Number(n).toLocaleString(undefined, {maximumFractionDigits: 0});
+  const fmtHrs = (mins) => (mins / 60).toLocaleString(undefined, {maximumFractionDigits: 1, minimumFractionDigits: 0});
 
-  // Prefer activity splits when present; fall back to unit totals
   const hasActivityData = Object.keys(byAct).length > 0;
   const listenFromAct = activityUnitSum(byAct, 'listening', minuteKeys);
   const listenMins = hasActivityData ? listenFromAct : unitSum(byUnit, minuteKeys);
@@ -685,7 +1317,6 @@ function renderImmersion(m) {{
   const writeChars = activityUnitSum(byAct, 'writing', ['characters']);
   const totalChars = unitSum(byUnit, ['characters']);
   const readCharsAct = activityUnitSum(byAct, 'reading', ['characters']);
-  // Prefer reading chars; fall back to all non-writing chars so nothing is hidden
   const readChars = readCharsAct > 0
     ? readCharsAct
     : Math.max(0, totalChars - writeChars);
@@ -693,88 +1324,472 @@ function renderImmersion(m) {{
   const readPages = readPagesAct > 0 ? readPagesAct : unitSum(byUnit, pageKeys);
   const comicPages = unitSum(byUnit, ['comic_pages']);
   const sentences = unitSum(byUnit, ['sentences']);
-  // Minute-bearing activities outside listening/speaking/study
   let otherMins = 0;
-  if (hasActivityData) {{
-    for (const [act, units] of Object.entries(byAct)) {{
+  if (hasActivityData) {
+    for (const [act, units] of Object.entries(byAct)) {
       if (['listening', 'speaking', 'study'].includes(act)) continue;
       otherMins += unitSum(units, minuteKeys);
-    }}
-  }}
+    }
+  }
 
   const cards = [
-    {{
+    {
       key: 'listening', tone: 'listen',
       label: 'Listening', value: fmtHrs(listenMins), unit: 'hours',
-      detail: listenMins ? `${{fmtInt(listenMins)}} min` : '',
+      detail: listenMins ? `${fmtInt(listenMins)} min` : '',
       show: true,
-    }},
-    {{
+    },
+    {
       key: 'chars', tone: 'chars',
       label: 'Characters', value: fmtInt(readChars), unit: 'chars',
       detail: writeChars > 0 && readCharsAct > 0 ? 'reading' : '',
       show: true,
-    }},
-    {{
+    },
+    {
       key: 'pages', tone: 'pages',
       label: 'Pages', value: fmtInt(readPages), unit: 'pages',
       detail: '',
       show: true,
-    }},
-    {{
+    },
+    {
       key: 'comic', tone: 'comic',
       label: 'Comic pages', value: fmtInt(comicPages), unit: 'pages',
       detail: 'manga / comics',
       show: comicPages > 0,
-    }},
-    {{
+    },
+    {
       key: 'sentences', tone: 'sent',
       label: 'Sentences', value: fmtInt(sentences), unit: 'sentences',
       detail: '',
       show: sentences > 0,
-    }},
-    {{
+    },
+    {
       key: 'writing', tone: 'write',
       label: 'Writing', value: fmtInt(writeChars), unit: 'chars',
       detail: 'characters written',
       show: writeChars > 0,
-    }},
-    {{
+    },
+    {
       key: 'speaking', tone: 'speak',
       label: 'Speaking', value: fmtHrs(speakMins), unit: 'hours',
-      detail: speakMins ? `${{fmtInt(speakMins)}} min` : '',
+      detail: speakMins ? `${fmtInt(speakMins)} min` : '',
       show: speakMins > 0,
-    }},
-    {{
+    },
+    {
       key: 'study', tone: 'study',
       label: 'Study', value: fmtHrs(studyMins), unit: 'hours',
-      detail: studyMins ? `${{fmtInt(studyMins)}} min` : '',
+      detail: studyMins ? `${fmtInt(studyMins)} min` : '',
       show: studyMins > 0,
-    }},
-    {{
+    },
+    {
       key: 'other-time', tone: 'other',
       label: 'Other time', value: fmtHrs(otherMins), unit: 'hours',
-      detail: otherMins ? `${{fmtInt(otherMins)}} min` : '',
+      detail: otherMins ? `${fmtInt(otherMins)} min` : '',
       show: otherMins > 0,
-    }},
+    },
   ].filter(c => c.show);
 
   const grid = document.getElementById('immersion-grid');
   if (!grid) return;
   grid.innerHTML = cards.map(c => `
-    <div class="immersion-card tone-${{c.tone}}" data-key="${{c.key}}">
-      <div class="ik">${{c.label}}</div>
-      <div class="iv">${{c.value}}</div>
-      <div class="iu">${{c.unit}}${{c.detail ? ` · ${{c.detail}}` : ''}}</div>
+    <div class="immersion-card tone-${c.tone}" data-key="${c.key}">
+      <div class="ik">${c.label}</div>
+      <div class="iv">${c.value}</div>
+      <div class="iu">${c.unit}${c.detail ? ` · ${c.detail}` : ''}</div>
     </div>
   `).join('');
 
   const hours = m.total_hours != null
-    ? Number(m.total_hours).toLocaleString(undefined, {{maximumFractionDigits: 1}})
+    ? Number(m.total_hours).toLocaleString(undefined, {maximumFractionDigits: 1})
     : fmtHrs(unitSum(byUnit, minuteKeys));
   const sub = document.getElementById('immersion-sub');
-  if (sub) sub.textContent = `${{hours}} h total time · ${{m.total_logs ?? 0}} logs`;
-}}
+  if (sub) sub.textContent = `${hours} h total time · ${m.total_logs ?? 0} logs`;
+}
+
+/* ── Dashboard Summary: Rollups, Streaks, Goals, Mix, Active Works ── */
+const MIX_WINDOW_KEY = 'immersion.mix.window';
+const MIX_MODE_KEY = 'immersion.mix.mode';
+const MIX_COLORS = [
+  '#2dd4bf', '#38bdf8', '#c084fc', '#34d399', '#fbbf24',
+  '#fb7185', '#60a5fa', '#a78bfa', '#f97316', '#94a3b8',
+];
+const summaryState = {
+  data: null,
+  mixWindow: '30d',
+  mixMode: 'content_type',
+};
+
+function loadMixPrefs() {
+  try {
+    const w = localStorage.getItem(MIX_WINDOW_KEY);
+    if (w && ['7d', '30d', 'year', 'all'].includes(w)) summaryState.mixWindow = w;
+    const m = localStorage.getItem(MIX_MODE_KEY);
+    if (m && ['content_type', 'source'].includes(m)) summaryState.mixMode = m;
+  } catch (e) { /* ignore */ }
+}
+
+function syncMixChipButtons() {
+  document.querySelectorAll('#mix-window-chips .mix-chip').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.win === summaryState.mixWindow);
+  });
+  document.querySelectorAll('#mix-mode-chips .mix-chip').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === summaryState.mixMode);
+  });
+}
+
+function renderRollupsAndStreak(s) {
+  const host = document.getElementById('dash-rollups');
+  if (!host || !s) return;
+  const tzBadge = document.getElementById('dash-tz-badge');
+  if (tzBadge && s.timezone) tzBadge.textContent = s.timezone;
+  const todayLabel = document.getElementById('dash-today-label');
+  if (todayLabel && s.today_date) todayLabel.textContent = `${s.today_date} (${s.timezone || 'UTC'})`;
+
+  const t = fmtBucketSummary(s.today);
+  const w7 = fmtBucketSummary(s.last_7d);
+  const w30 = fmtBucketSummary(s.last_30d);
+  const st = s.streaks || { current_days: 0, longest_days: 0, active_today: false, last_active_date: null };
+  const streakClass = st.active_today ? 'ok' : (st.current_days > 0 ? 'warn' : 'idle');
+  const streakBadge = st.active_today
+    ? 'active today'
+    : (st.current_days > 0 ? 'log today' : 'start today');
+  const streakSub = `Best ${st.longest_days || 0}d` + (st.last_active_date ? ` · last ${st.last_active_date}` : '');
+  const todayHref = s.today_date ? `/logs?date=${encodeURIComponent(s.today_date)}` : '/logs';
+
+  let html = `
+    <a class="rollup-card" href="${todayHref}" title="Open today's logs">
+      <div class="rk"><span>Today</span><span>${escHtml(s.today_date || '')}</span></div>
+      <div class="rv">${escHtml(t.main)}</div>
+      <div class="rs">${escHtml(t.sub)}</div>
+    </a>
+    <div class="rollup-card">
+      <div class="rk"><span>Last 7 days</span></div>
+      <div class="rv">${escHtml(w7.main)}</div>
+      <div class="rs">${escHtml(w7.sub)}</div>
+    </div>
+    <div class="rollup-card">
+      <div class="rk"><span>Last 30 days</span></div>
+      <div class="rv">${escHtml(w30.main)}</div>
+      <div class="rs">${escHtml(w30.sub)}</div>
+    </div>
+    <div class="rollup-card streak-card">
+      <div class="rk"><span>Streak</span><span class="streak-pill ${streakClass}">${streakBadge}</span></div>
+      <div class="rv">${st.current_days || 0}d</div>
+      <div class="rs">${escHtml(streakSub)}</div>
+    </div>
+  `;
+
+  if (s.active_contest) {
+    const c = s.active_contest;
+    const cs = fmtBucketSummary(c);
+    const remTxt = c.ended ? 'ended' : `${c.days_remaining}d left`;
+    html += `
+      <div class="rollup-card contest-card">
+        <div class="rk"><span>${escHtml(c.contest_name || 'Active Contest')}</span><span>${escHtml(remTxt)}</span></div>
+        <div class="rv">${escHtml(cs.main)}</div>
+        <div class="rs">${escHtml(cs.sub)} · ${escHtml(c.start_date)}→${escHtml(c.end_date)}</div>
+      </div>
+    `;
+  }
+  host.innerHTML = html;
+}
+
+function fmtGoalMetric(metric, val) {
+  if (metric === 'minutes') return `${fmtNum(val, 0)} min`;
+  if (metric === 'characters') return `${fmtNum(val, 0)} chars`;
+  return `${fmtNum(val, 1)} pts`;
+}
+
+function renderGoalsProgress(s) {
+  const host = document.getElementById('dash-goals-bars');
+  if (!host || !s || !s.goals) return;
+  const dp = s.goals.today_progress || {};
+  const mp = s.goals.month_progress || {};
+  const cards = [];
+
+  const dailyLabels = { minutes: 'Today · Minutes', characters: 'Today · Characters', score: 'Today · Score' };
+  for (const metric of ['minutes', 'characters', 'score']) {
+    const p = dp[metric];
+    if (!p) continue;
+    const width = Math.min(100, Math.max(0, Number(p.pct || 0)));
+    const cls = p.met ? 'met' : '';
+    const footLeft = p.met
+      ? '<span class="goal-pace-tag ok">Goal met</span>'
+      : `${fmtGoalMetric(metric, p.remaining)} remaining`;
+    cards.push(`
+      <div class="goal-bar-card">
+        <div class="goal-bar-top">
+          <span class="goal-bar-label">${dailyLabels[metric]}</span>
+          <span class="goal-bar-num">${fmtGoalMetric(metric, p.actual)} / ${fmtGoalMetric(metric, p.target)} (${fmtNum(p.pct, 0)}%)</span>
+        </div>
+        <div class="goal-track"><div class="goal-fill ${cls}" style="width:${width}%"></div></div>
+        <div class="goal-bar-foot"><span>${footLeft}</span><span>daily target</span></div>
+      </div>
+    `);
+  }
+
+  const monthLabels = { score: 'This Month · Score', minutes: 'This Month · Minutes', characters: 'This Month · Characters' };
+  for (const metric of ['score', 'minutes', 'characters']) {
+    const p = mp[metric];
+    if (!p) continue;
+    const width = Math.min(100, Math.max(0, Number(p.pct || 0)));
+    const fillCls = p.met ? 'met' : (p.on_pace ? '' : 'behind');
+    const paceBadge = p.met
+      ? '<span class="goal-pace-tag ok">Goal met</span>'
+      : (p.on_pace
+        ? '<span class="goal-pace-tag ok">On pace</span>'
+        : '<span class="goal-pace-tag warn">Behind pace</span>');
+    cards.push(`
+      <div class="goal-bar-card">
+        <div class="goal-bar-top">
+          <span class="goal-bar-label">${monthLabels[metric]}</span>
+          <span class="goal-bar-num">${fmtGoalMetric(metric, p.actual)} / ${fmtGoalMetric(metric, p.target)} (${fmtNum(p.pct, 0)}%)</span>
+        </div>
+        <div class="goal-track"><div class="goal-fill ${fillCls}" style="width:${width}%"></div></div>
+        <div class="goal-bar-foot">
+          ${paceBadge}
+          <span>pace ${fmtGoalMetric(metric, p.projected)} (${fmtNum(p.projected_pct, 0)}%)</span>
+        </div>
+      </div>
+    `);
+  }
+
+  if (!cards.length) {
+    host.innerHTML = '<div class="dash-empty-note">No daily or monthly goals set yet — click <b>Edit Goals</b> to set targets and track pace.</div>';
+    return;
+  }
+  host.innerHTML = cards.join('');
+}
+
+function renderImmersionMix() {
+  const stack = document.getElementById('mix-bar-stack');
+  const list = document.getElementById('mix-list');
+  if (!stack || !list) return;
+  syncMixChipButtons();
+  const s = summaryState.data;
+  const winObj = s && s.mix ? s.mix[summaryState.mixWindow] : null;
+  const slices = winObj
+    ? (summaryState.mixMode === 'source' ? (winObj.by_source || []) : (winObj.by_content_type || []))
+    : [];
+
+  if (!slices.length) {
+    stack.innerHTML = '';
+    list.innerHTML = '<div class="dash-empty-note">No immersion logs in this window.</div>';
+    return;
+  }
+
+  stack.innerHTML = slices.map((item, idx) => {
+    const color = MIX_COLORS[idx % MIX_COLORS.length];
+    const w = Math.max(0.5, Number(item.share_pct || 0));
+    return `<span class="mix-bar-seg" style="width:${w}%;background:${color}" title="${escHtml(item.key)}: ${fmtNum(item.share_pct, 1)}%"></span>`;
+  }).join('');
+
+  list.innerHTML = slices.slice(0, 8).map((item, idx) => {
+    const color = MIX_COLORS[idx % MIX_COLORS.length];
+    const label = String(item.key || 'other').replace(/_/g, ' ');
+    const volBits = [];
+    if (item.minutes > 0) volBits.push(`${fmtNum(item.minutes / 60, 1)} h`);
+    if (item.characters > 0) volBits.push(`${fmtNum(item.characters, 0)} chars`);
+    if (item.pages > 0) volBits.push(`${fmtNum(item.pages, 1)} p`);
+    if (item.comic_pages > 0) volBits.push(`${fmtNum(item.comic_pages, 0)} cp`);
+    if (item.score > 0) volBits.push(`${fmtNum(item.score, 1)} pts`);
+    return `
+      <div class="mix-row">
+        <span class="mix-row-label"><span class="mix-dot" style="background:${color}"></span><span>${escHtml(label)}</span></span>
+        <span class="mix-row-vol">${escHtml(volBits.join(' · ') || `${item.logs} logs`)}</span>
+        <span class="mix-row-pct">${fmtNum(item.share_pct, 1)}%</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderActiveWorks(s) {
+  const list = document.getElementById('active-works-list');
+  const sub = document.getElementById('active-works-sub');
+  if (!list) return;
+  const works = (s && s.active_works) || [];
+  if (sub) sub.textContent = works.length ? `${works.length} active · last 30d` : 'recent 30 days';
+  if (!works.length) {
+    list.innerHTML = '<div class="dash-empty-note">No works logged in the last 30 days.</div>';
+    return;
+  }
+  list.innerHTML = works.map(w => {
+    const href = w.series_key
+      ? `/logs?series_key=${encodeURIComponent(w.series_key)}`
+      : `/logs?q=${encodeURIComponent(w.display_title)}`;
+    const volBits = [];
+    if (w.hours > 0) volBits.push(`${fmtNum(w.hours, 1)} h`);
+    if (w.characters > 0) volBits.push(`${fmtNum(w.characters, 0)} chars`);
+    if (w.pages > 0) volBits.push(`${fmtNum(w.pages, 1)} pages`);
+    if (w.comic_pages > 0) volBits.push(`${fmtNum(w.comic_pages, 0)} comic`);
+    if (!volBits.length) volBits.push(`${w.logs || 0} logs`);
+
+    let hoshiHtml = '';
+    if (w.chars_per_hour != null || w.estimated_remaining_hours != null || w.percent_complete != null) {
+      const hBits = [];
+      if (w.chars_per_hour != null) hBits.push(`${fmtNum(w.chars_per_hour, 0)} chars/h`);
+      if (w.estimated_remaining_hours != null) hBits.push(`~${fmtNum(w.estimated_remaining_hours, 1)} h left`);
+      if (w.percent_complete != null) hBits.push(`${fmtNum(w.percent_complete, 1)}%`);
+      hoshiHtml = `<div class="active-work-hoshi">${escHtml(hBits.join(' · '))}</div>`;
+      if (w.percent_complete != null) {
+        const pct = Math.min(100, Math.max(0, Number(w.percent_complete)));
+        hoshiHtml += `<div class="active-work-bar"><span style="width:${pct}%"></span></div>`;
+      }
+    }
+    return `
+      <a class="active-work-row" href="${href}">
+        <div class="active-work-top">
+          <span class="active-work-title" title="${escHtml(w.display_title)}">${escHtml(w.display_title)}</span>
+          <span class="active-work-type">${escHtml(String(w.content_type || '').replace(/_/g, ' '))}</span>
+        </div>
+        <div class="active-work-meta">
+          <span>${escHtml(volBits.join(' · '))}</span>
+          <span>last ${escHtml(w.last_logged_date || '')}</span>
+        </div>
+        ${hoshiHtml}
+      </a>
+    `;
+  }).join('');
+}
+
+async function refreshDashboardSummary() {
+  try {
+    const r = await fetch('/api/dashboard/summary');
+    if (!r.ok) throw new Error('summary ' + r.status);
+    const data = await r.json();
+    summaryState.data = data;
+    renderRollupsAndStreak(data);
+    renderGoalsProgress(data);
+    renderImmersionMix();
+    renderActiveWorks(data);
+  } catch (e) {
+    const g = document.getElementById('dash-goals-bars');
+    if (g && !summaryState.data) g.innerHTML = '<div class="dash-empty-note">Summary unavailable</div>';
+  }
+}
+
+/* ── Edit Goals modal ── */
+function setGoalInputValue(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.value = (val != null && val !== '') ? String(val) : '';
+}
+
+function parseGoalInputValue(id) {
+  const el = document.getElementById(id);
+  if (!el) return null;
+  const raw = String(el.value || '').trim();
+  if (!raw) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+async function openGoalsModal() {
+  const modal = document.getElementById('goals-modal');
+  const msg = document.getElementById('goals-modal-msg');
+  if (!modal) return;
+  if (msg) { msg.textContent = ''; msg.classList.remove('err'); }
+
+  let targets = summaryState.data && summaryState.data.goals && summaryState.data.goals.targets;
+  if (!targets) {
+    try {
+      const r = await fetch('/api/goals');
+      if (r.ok) targets = await r.json();
+    } catch (e) { /* ignore */ }
+  }
+  targets = targets || {};
+  setGoalInputValue('goal-daily-minutes', targets.daily_minutes);
+  setGoalInputValue('goal-daily-characters', targets.daily_characters);
+  setGoalInputValue('goal-daily-score', targets.daily_score);
+  setGoalInputValue('goal-monthly-score', targets.monthly_score);
+  setGoalInputValue('goal-monthly-minutes', targets.monthly_minutes);
+  setGoalInputValue('goal-monthly-characters', targets.monthly_characters);
+  setGoalInputValue('goal-timezone', targets.timezone || (summaryState.data && summaryState.data.timezone) || '');
+  modal.hidden = false;
+  const first = document.getElementById('goal-daily-minutes');
+  if (first) first.focus();
+}
+
+function closeGoalsModal() {
+  const modal = document.getElementById('goals-modal');
+  if (modal) modal.hidden = true;
+}
+
+function bindGoalsAndMixUI() {
+  document.querySelectorAll('#mix-window-chips .mix-chip').forEach(btn => {
+    btn.addEventListener('click', () => {
+      summaryState.mixWindow = btn.dataset.win || '30d';
+      try { localStorage.setItem(MIX_WINDOW_KEY, summaryState.mixWindow); } catch (e) {}
+      renderImmersionMix();
+    });
+  });
+  document.querySelectorAll('#mix-mode-chips .mix-chip').forEach(btn => {
+    btn.addEventListener('click', () => {
+      summaryState.mixMode = btn.dataset.mode || 'content_type';
+      try { localStorage.setItem(MIX_MODE_KEY, summaryState.mixMode); } catch (e) {}
+      renderImmersionMix();
+    });
+  });
+
+  const openBtn = document.getElementById('btn-edit-goals');
+  const closeBtn = document.getElementById('goals-modal-close');
+  const cancelBtn = document.getElementById('goals-modal-cancel');
+  const modal = document.getElementById('goals-modal');
+  const form = document.getElementById('goals-form');
+  if (openBtn) openBtn.addEventListener('click', openGoalsModal);
+  if (closeBtn) closeBtn.addEventListener('click', closeGoalsModal);
+  if (cancelBtn) cancelBtn.addEventListener('click', closeGoalsModal);
+  if (modal) {
+    modal.addEventListener('click', (ev) => {
+      if (ev.target === modal) closeGoalsModal();
+    });
+  }
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && modal && !modal.hidden) closeGoalsModal();
+  });
+  if (form) {
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const msg = document.getElementById('goals-modal-msg');
+      const saveBtn = document.getElementById('goals-modal-save');
+      if (msg) { msg.textContent = 'Saving…'; msg.classList.remove('err'); }
+      if (saveBtn) saveBtn.disabled = true;
+      const tzVal = String((document.getElementById('goal-timezone') || {}).value || '').trim();
+      const payload = {
+        daily_minutes: parseGoalInputValue('goal-daily-minutes'),
+        daily_characters: parseGoalInputValue('goal-daily-characters'),
+        daily_score: parseGoalInputValue('goal-daily-score'),
+        monthly_score: parseGoalInputValue('goal-monthly-score'),
+        monthly_minutes: parseGoalInputValue('goal-monthly-minutes'),
+        monthly_characters: parseGoalInputValue('goal-monthly-characters'),
+        timezone: tzVal || null,
+      };
+      try {
+        const r = await fetch('/api/goals', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!r.ok) {
+          let detail = 'Save failed (' + r.status + ')';
+          try {
+            const errBody = await r.json();
+            if (errBody && errBody.detail) detail = String(errBody.detail);
+          } catch (e) {}
+          throw new Error(detail);
+        }
+        closeGoalsModal();
+        await Promise.all([refreshDashboardSummary(), refreshImmersionVisuals(true)]);
+      } catch (e) {
+        if (msg) {
+          msg.textContent = e && e.message ? e.message : 'Save failed';
+          msg.classList.add('err');
+        }
+      } finally {
+        if (saveBtn) saveBtn.disabled = false;
+      }
+    });
+  }
+}
 
 /* ── Year immersion chart + heat map (shared timeline) ── */
 const CHART_OPEN_KEY = 'immersion.chart.open';
@@ -782,184 +1797,226 @@ const CHART_SERIES_KEY = 'immersion.chart.series';
 const HEAT_OPEN_KEY = 'immersion.heat.open';
 const HEAT_METRIC_KEY = 'immersion.heat.metric';
 const CHART_SERIES = [
-  {{ key: 'hours', label: 'Listening', color: '#38bdf8', unit: 'h', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 1}}) + ' h' }},
-  {{ key: 'characters', label: 'Characters', color: '#2dd4bf', unit: 'chars', fmt: (v) => Math.round(v).toLocaleString() + ' chars' }},
-  {{ key: 'pages', label: 'Pages', color: '#34d399', unit: 'pages', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 1}}) + ' pages' }},
-  {{ key: 'comic_pages', label: 'Comic', color: '#c084fc', unit: 'pages', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 1}}) + ' comic' }},
+  { key: 'hours', label: 'Listening', color: '#38bdf8', unit: 'h', fmt: (v) => v.toLocaleString(undefined, {maximumFractionDigits: 1}) + ' h' },
+  { key: 'characters', label: 'Characters', color: '#2dd4bf', unit: 'chars', fmt: (v) => Math.round(v).toLocaleString() + ' chars' },
+  { key: 'pages', label: 'Pages', color: '#34d399', unit: 'pages', fmt: (v) => v.toLocaleString(undefined, {maximumFractionDigits: 1}) + ' pages' },
+  { key: 'comic_pages', label: 'Comic', color: '#c084fc', unit: 'pages', fmt: (v) => v.toLocaleString(undefined, {maximumFractionDigits: 1}) + ' comic' },
 ];
 const HEAT_METRICS = [
-  {{ key: 'score', label: 'Score', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 2}}) + ' pts' }},
-  {{ key: 'hours', label: 'Listening', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 1}}) + ' h' }},
-  {{ key: 'characters', label: 'Characters', fmt: (v) => Math.round(v).toLocaleString() + ' chars' }},
-  {{ key: 'pages', label: 'Pages', fmt: (v) => v.toLocaleString(undefined, {{maximumFractionDigits: 1}}) + ' pages' }},
-  {{ key: 'logs', label: 'Logs', fmt: (v) => Math.round(v).toLocaleString() + ' logs' }},
+  { key: 'score', label: 'Score', fmt: (v) => v.toLocaleString(undefined, {maximumFractionDigits: 2}) + ' pts' },
+  { key: 'hours', label: 'Listening', fmt: (v) => v.toLocaleString(undefined, {maximumFractionDigits: 1}) + ' h' },
+  { key: 'characters', label: 'Characters', fmt: (v) => Math.round(v).toLocaleString() + ' chars' },
+  { key: 'pages', label: 'Pages', fmt: (v) => v.toLocaleString(undefined, {maximumFractionDigits: 1}) + ' pages' },
+  { key: 'logs', label: 'Logs', fmt: (v) => Math.round(v).toLocaleString() + ' logs' },
 ];
-const chartState = {{
+const chartState = {
   data: null,
-  enabled: {{ hours: true, characters: true, pages: true, comic_pages: true }},
+  selectedYear: null,
+  enabled: { hours: true, characters: true, pages: true, comic_pages: true },
   loaded: false,
-}};
-const heatState = {{
+};
+const heatState = {
   metric: 'score',
-}};
+};
 
-function loadChartPrefs() {{
-  try {{
+function loadChartPrefs() {
+  try {
     const raw = localStorage.getItem(CHART_SERIES_KEY);
-    if (raw) {{
+    if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {{
-        for (const k of Object.keys(chartState.enabled)) {{
+      if (parsed && typeof parsed === 'object') {
+        for (const k of Object.keys(chartState.enabled)) {
           if (typeof parsed[k] === 'boolean') chartState.enabled[k] = parsed[k];
-        }}
-      }}
-    }}
-  }} catch (e) {{ /* ignore */ }}
-  try {{
+        }
+      }
+    }
+  } catch (e) { /* ignore */ }
+  try {
     const hm = localStorage.getItem(HEAT_METRIC_KEY);
     if (hm && HEAT_METRICS.some(m => m.key === hm)) heatState.metric = hm;
-  }} catch (e) {{ /* ignore */ }}
+  } catch (e) { /* ignore */ }
 
   const chartFold = document.getElementById('immersion-chart-fold');
-  if (chartFold) {{
+  if (chartFold) {
     const openPref = localStorage.getItem(CHART_OPEN_KEY);
-    /* absent or '0' → closed; only '1' opens */
     chartFold.open = (openPref === '1');
-    chartFold.addEventListener('toggle', () => {{
-      try {{ localStorage.setItem(CHART_OPEN_KEY, chartFold.open ? '1' : '0'); }} catch (e) {{}}
-      if (chartFold.open) {{
+    chartFold.addEventListener('toggle', () => {
+      try { localStorage.setItem(CHART_OPEN_KEY, chartFold.open ? '1' : '0'); } catch (e) {}
+      if (chartFold.open) {
         ensureTimeline().then(() => drawImmersionChart());
-      }}
-    }});
-  }}
+      }
+    });
+  }
 
   const heatFold = document.getElementById('immersion-heat-fold');
-  if (heatFold) {{
+  if (heatFold) {
     const heatPref = localStorage.getItem(HEAT_OPEN_KEY);
-    /* default open on first visit; respect explicit saved preference */
     if (heatPref !== null) heatFold.open = (heatPref === '1');
-    heatFold.addEventListener('toggle', () => {{
-      try {{ localStorage.setItem(HEAT_OPEN_KEY, heatFold.open ? '1' : '0'); }} catch (e) {{}}
-      if (heatFold.open) {{
+    heatFold.addEventListener('toggle', () => {
+      try { localStorage.setItem(HEAT_OPEN_KEY, heatFold.open ? '1' : '0'); } catch (e) {}
+      if (heatFold.open) {
         ensureTimeline().then(() => drawImmersionHeatmap());
-      }}
-    }});
-  }}
-}}
+      }
+    });
+  }
+}
 
-function saveSeriesPrefs() {{
-  try {{ localStorage.setItem(CHART_SERIES_KEY, JSON.stringify(chartState.enabled)); }} catch (e) {{}}
-}}
+function saveSeriesPrefs() {
+  try { localStorage.setItem(CHART_SERIES_KEY, JSON.stringify(chartState.enabled)); } catch (e) {}
+}
 
-function renderSeriesChips() {{
+function renderTimelineYearSwitcher() {
+  const host = document.getElementById('timeline-year-switcher');
+  if (!host) return;
+  const data = chartState.data;
+  const curYear = (data && data.year) || new Date().getFullYear();
+  const yearsRaw = (data && Array.isArray(data.available_years) && data.available_years.length)
+    ? data.available_years.slice()
+    : [curYear];
+  if (!yearsRaw.includes(curYear)) yearsRaw.push(curYear);
+  const years = Array.from(new Set(yearsRaw)).sort((a, b) => b - a);
+
+  host.innerHTML = '';
+  for (const y of years) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'year-chip' + (y === curYear ? ' active' : '');
+    btn.dataset.year = String(y);
+    btn.textContent = String(y);
+    btn.addEventListener('click', async () => {
+      if (chartState.selectedYear === y && chartState.data && chartState.data.year === y) return;
+      chartState.selectedYear = y;
+      const wrapEl = document.querySelector('.immersion-heat-wrap');
+      if (wrapEl) wrapEl._scrolledLatest = false;
+      await refreshImmersionVisuals(true);
+    });
+    host.appendChild(btn);
+  }
+}
+
+function renderSeriesChips() {
   const host = document.getElementById('chart-series-toggles');
   if (!host) return;
   const hint = host.querySelector('.hint');
   host.querySelectorAll('.series-chip').forEach(el => el.remove());
-  const totals = (chartState.data && chartState.data.totals) || {{}};
-  for (const s of CHART_SERIES) {{
+  const totals = (chartState.data && chartState.data.totals) || {};
+  for (const s of CHART_SERIES) {
     const total = Number(totals[s.key] || 0);
-    // Hide comic chip entirely when year has none (and no pending data)
     if (s.key === 'comic_pages' && chartState.loaded && total <= 0) continue;
     const on = chartState.enabled[s.key] !== false;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'series-chip ' + (on ? 'on' : 'off');
     btn.dataset.key = s.key;
-    btn.innerHTML = `<span class="dot" style="background:${{s.color}}"></span>${{s.label}}`;
-    if (total > 0) btn.title = s.fmt(total) + ' this year';
-    btn.addEventListener('click', () => {{
+    btn.innerHTML = `<span class="dot" style="background:${s.color}"></span>${s.label}`;
+    if (total > 0) btn.title = s.fmt(total) + ' in ' + ((chartState.data && chartState.data.year) || '');
+    btn.addEventListener('click', () => {
       chartState.enabled[s.key] = !chartState.enabled[s.key];
       saveSeriesPrefs();
       renderSeriesChips();
       drawImmersionChart();
-    }});
+    });
     host.insertBefore(btn, hint || null);
-  }}
-}}
+  }
+}
 
-function updateTimelineSubs(data) {{
+function updateTimelineSubs(data) {
   if (!data) return;
-  const t = data.totals || {{}};
+  const t = data.totals || {};
   const bits = [];
-  if (t.hours) bits.push(Number(t.hours).toLocaleString(undefined, {{maximumFractionDigits: 1}}) + ' h');
+  if (t.hours) bits.push(Number(t.hours).toLocaleString(undefined, {maximumFractionDigits: 1}) + ' h');
   if (t.characters) bits.push(Math.round(t.characters).toLocaleString() + ' chars');
-  if (t.pages) bits.push(Number(t.pages).toLocaleString(undefined, {{maximumFractionDigits: 0}}) + ' pages');
+  if (t.pages) bits.push(Number(t.pages).toLocaleString(undefined, {maximumFractionDigits: 0}) + ' pages');
+  const titleEl = document.getElementById('home-insight-title');
+  if (titleEl && data.year) titleEl.textContent = `${data.year} Activity`;
+  const tzHint = document.getElementById('timeline-tz-hint');
+  if (tzHint) {
+    tzHint.textContent = (data.timezone ? `${data.timezone} · ` : '') + 'click any day cell to view logs';
+  }
   const chartSub = document.getElementById('chart-year-sub');
-  if (chartSub) {{
+  if (chartSub) {
     chartSub.textContent = data.year + ' cumulative' + (bits.length ? ' · ' + bits.join(' · ') : '');
-  }}
+  }
   const heatSub = document.getElementById('heat-year-sub');
-  if (heatSub) {{
+  if (heatSub) {
     const activeDays = (data.days || []).filter(d => (d.logs || 0) > 0 || (d.score || 0) > 0).length;
     heatSub.textContent = data.year + ' daily' + (activeDays ? ' · ' + activeDays + ' active days' : '');
-  }}
-}}
+  }
+}
 
-async function ensureTimeline(force) {{
+async function ensureTimeline(force) {
   if (!force && chartState.loaded && chartState.data) return chartState.data;
-  try {{
-    const year = new Date().getFullYear();
-    const r = await fetch('/api/metrics/timeline?year=' + year);
+  try {
+    const qs = chartState.selectedYear ? ('?year=' + encodeURIComponent(chartState.selectedYear)) : '';
+    const r = await fetch('/api/metrics/timeline' + qs);
     if (!r.ok) throw new Error('timeline ' + r.status);
     chartState.data = await r.json();
+    chartState.selectedYear = chartState.data.year;
     chartState.loaded = true;
     updateTimelineSubs(chartState.data);
+    renderTimelineYearSwitcher();
     renderSeriesChips();
     renderHeatMetricChips();
     return chartState.data;
-  }} catch (e) {{
+  } catch (e) {
+    const fallbackYear = chartState.selectedYear || new Date().getFullYear();
     chartState.loaded = true;
-    chartState.data = {{ year: new Date().getFullYear(), days: [], totals: {{}} }};
+    chartState.data = { year: fallbackYear, timezone: 'UTC', available_years: [fallbackYear], days: [], totals: {} };
     updateTimelineSubs(chartState.data);
+    renderTimelineYearSwitcher();
     renderSeriesChips();
     renderHeatMetricChips();
     return chartState.data;
-  }}
-}}
+  }
+}
 
-function saveHeatMetricPref() {{
-  try {{ localStorage.setItem(HEAT_METRIC_KEY, heatState.metric); }} catch (e) {{}}
-}}
+function saveHeatMetricPref() {
+  try { localStorage.setItem(HEAT_METRIC_KEY, heatState.metric); } catch (e) {}
+}
 
-function renderHeatMetricChips() {{
+function renderHeatMetricChips() {
   const host = document.getElementById('heat-metric-toggles');
   if (!host) return;
   const hint = host.querySelector('.hint');
   host.querySelectorAll('.series-chip').forEach(el => el.remove());
-  for (const m of HEAT_METRICS) {{
+  for (const m of HEAT_METRICS) {
     const on = heatState.metric === m.key;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'series-chip ' + (on ? 'on' : 'off');
     btn.dataset.key = m.key;
-    btn.innerHTML = `<span class="dot" style="background:${{on ? '#2dd4bf' : '#313f59'}}"></span>${{m.label}}`;
-    btn.addEventListener('click', () => {{
+    btn.innerHTML = `<span class="dot" style="background:${on ? '#2dd4bf' : '#313f59'}"></span>${m.label}`;
+    btn.addEventListener('click', () => {
       heatState.metric = m.key;
       saveHeatMetricPref();
       renderHeatMetricChips();
       drawImmersionHeatmap();
-    }});
+    });
     host.insertBefore(btn, hint || null);
-  }}
-}}
+  }
+}
 
-function heatLevel(value, max) {{
+function heatLevel(value, max) {
   if (!(value > 0) || !(max > 0)) return 0;
-  // sqrt scale spreads mid-range activity better than linear
   const t = Math.sqrt(value / max);
   if (t < 0.25) return 1;
   if (t < 0.5) return 2;
   if (t < 0.75) return 3;
   return 4;
-}}
+}
 
-function heatMetricValue(row, key) {{
+function heatMetricValue(row, key) {
   if (!row) return 0;
   return Number(row[key]) || 0;
-}}
+}
 
-function drawImmersionHeatmap() {{
+function activeTodayDateStr() {
+  if (summaryState.data && summaryState.data.today_date) return summaryState.data.today_date;
+  const today = new Date();
+  return new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())).toISOString().slice(0, 10);
+}
+
+function drawImmersionHeatmap() {
   const host = document.getElementById('immersion-heat');
   const empty = document.getElementById('immersion-heat-empty');
   const tip = document.getElementById('immersion-heat-tip');
@@ -972,16 +2029,15 @@ function drawImmersionHeatmap() {{
   const metric = HEAT_METRICS.find(m => m.key === heatState.metric) || HEAT_METRICS[0];
   const byDate = new Map((data && data.days || []).map(d => [d.date, d]));
 
-  // Full calendar year, weeks as columns, Sunday-first rows (GitHub-style)
   const jan1 = new Date(Date.UTC(year, 0, 1));
   const dec31 = new Date(Date.UTC(year, 11, 31));
-  const today = new Date();
-  const todayStr = today.getFullYear() === year
-    ? new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())).toISOString().slice(0, 10)
-    : (today.getFullYear() < year ? '0000-00-00' : '9999-99-99');
+  const todayIso = activeTodayDateStr();
+  const todayYear = Number(todayIso.slice(0, 4)) || new Date().getFullYear();
+  const todayStr = todayYear === year
+    ? todayIso
+    : (todayYear < year ? '0000-00-00' : '9999-99-99');
 
-  // Pad start so first column starts on Sunday
-  const startDow = jan1.getUTCDay(); // 0=Sun
+  const startDow = jan1.getUTCDay();
   const gridStart = new Date(jan1);
   gridStart.setUTCDate(gridStart.getUTCDate() - startDow);
 
@@ -989,14 +2045,14 @@ function drawImmersionHeatmap() {{
   const gridEnd = new Date(dec31);
   gridEnd.setUTCDate(gridEnd.getUTCDate() + (6 - endDow));
 
-  const cells = []; // {{ date|null, inYear, future, value, row }}
-  for (let d = new Date(gridStart); d <= gridEnd; d.setUTCDate(d.getUTCDate() + 1)) {{
+  const cells = [];
+  for (let d = new Date(gridStart); d <= gridEnd; d.setUTCDate(d.getUTCDate() + 1)) {
     const ds = d.toISOString().slice(0, 10);
     const inYear = d.getUTCFullYear() === year;
     const future = inYear && ds > todayStr;
     const row = byDate.get(ds);
     const value = inYear && !future ? heatMetricValue(row, metric.key) : 0;
-    cells.push({{
+    cells.push({
       date: inYear ? ds : null,
       inYear,
       future,
@@ -1004,42 +2060,39 @@ function drawImmersionHeatmap() {{
       row,
       dow: d.getUTCDay(),
       month: d.getUTCMonth(),
-    }});
-  }}
+    });
+  }
 
   const values = cells.filter(c => c.inYear && !c.future && c.value > 0).map(c => c.value);
   const max = values.length ? Math.max(...values) : 0;
   const hasAny = max > 0;
 
-  if (!hasAny) {{
+  if (!hasAny) {
     if (empty) empty.classList.add('show');
     host.innerHTML = '';
     if (tip) tip.style.display = 'none';
     return;
-  }}
+  }
   if (empty) empty.classList.remove('show');
 
-  // Column-major weeks
   const weeks = [];
   for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
 
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  // Month labels: place at first in-year cell of each month
   const monthLabels = [];
   let lastMonth = -1;
-  weeks.forEach((week, wi) => {{
-    for (const c of week) {{
+  weeks.forEach((week, wi) => {
+    for (const c of week) {
       if (!c.inYear || c.date == null) continue;
-      if (c.month !== lastMonth) {{
-        monthLabels.push({{ month: c.month, weekIndex: wi }});
+      if (c.month !== lastMonth) {
+        monthLabels.push({ month: c.month, weekIndex: wi });
         lastMonth = c.month;
-      }}
+      }
       break;
-    }}
-  }});
+    }
+  });
 
   const dowLabels = ['Sun', '', 'Tue', '', 'Thu', '', 'Sat'];
-  // Fit weeks into available width (horizontal scroll as fallback on narrow screens)
   const wrapEl = host.closest('.immersion-heat-wrap');
   const avail = wrapEl ? Math.max(240, wrapEl.clientWidth - 36) : 720;
   const ideal = Math.floor(avail / Math.max(weeks.length, 1)) - 3;
@@ -1049,63 +2102,61 @@ function drawImmersionHeatmap() {{
   host.style.setProperty('--heat-cell', cellPx + 'px');
   host.style.setProperty('--heat-gap', gapPx + 'px');
 
-  const monthsHtml = monthLabels.map(m => {{
+  const monthsHtml = monthLabels.map(m => {
     const left = m.weekIndex * weekW;
-    return `<span style="left:${{left}}px">${{months[m.month]}}</span>`;
-  }}).join('');
+    return `<span style="left:${left}px">${months[m.month]}</span>`;
+  }).join('');
 
-  const weeksHtml = weeks.map(week => {{
-    const cellsHtml = week.map(c => {{
-      if (!c.inYear) {{
+  const weeksHtml = weeks.map(week => {
+    const cellsHtml = week.map(c => {
+      if (!c.inYear) {
         return `<span class="heat-cell future" aria-hidden="true"></span>`;
-      }}
-      if (c.future) {{
-        return `<span class="heat-cell future" title="${{c.date}}" aria-hidden="true"></span>`;
-      }}
+      }
+      if (c.future) {
+        return `<span class="heat-cell future" title="${c.date}" aria-hidden="true"></span>`;
+      }
       const level = heatLevel(c.value, max);
-      const title = c.date + (c.value > 0 ? ': ' + metric.fmt(c.value) : ': none');
-      return `<button type="button" class="heat-cell l${{level}}" data-date="${{c.date}}" data-value="${{c.value}}" title="${{title}}" aria-label="${{title}}"></button>`;
-    }}).join('');
-    return `<div class="heat-week">${{cellsHtml}}</div>`;
-  }}).join('');
+      const title = c.date + (c.value > 0 ? ': ' + metric.fmt(c.value) : ': none') + ' — click to view logs';
+      return `<button type="button" class="heat-cell l${level}" data-date="${c.date}" data-value="${c.value}" title="${title}" aria-label="${title}"></button>`;
+    }).join('');
+    return `<div class="heat-week">${cellsHtml}</div>`;
+  }).join('');
 
   const dowsHtml = dowLabels.map(l =>
-    l ? `<span>${{l}}</span>` : `<span class="blank">·</span>`
+    l ? `<span>${l}</span>` : `<span class="blank">·</span>`
   ).join('');
 
   host.innerHTML = `
-    <div class="heat-dows">${{dowsHtml}}</div>
+    <div class="heat-dows">${dowsHtml}</div>
     <div class="heat-main">
-      <div class="heat-months">${{monthsHtml}}</div>
-      <div class="heat-weeks">${{weeksHtml}}</div>
+      <div class="heat-months">${monthsHtml}</div>
+      <div class="heat-weeks">${weeksHtml}</div>
     </div>
   `;
 
-  // Auto-scroll heatmap to the right (most recent months) when horizontally scrollable
-  if (wrapEl && wrapEl.scrollWidth > wrapEl.clientWidth + 4 && !wrapEl._scrolledLatest) {{
+  if (wrapEl && wrapEl.scrollWidth > wrapEl.clientWidth + 4 && !wrapEl._scrolledLatest) {
     wrapEl.scrollLeft = wrapEl.scrollWidth;
     wrapEl._scrolledLatest = true;
-  }}
+  }
 
-  // Hover, tap, + keyboard focus tip with full day breakdown
-  host.querySelectorAll('.heat-cell[data-date]').forEach(el => {{
-    const showTip = () => {{
+  host.querySelectorAll('.heat-cell[data-date]').forEach(el => {
+    const showTip = () => {
       if (!tip) return;
       const ds = el.dataset.date;
       const row = byDate.get(ds);
       const bits = [];
-      if (row) {{
-        if (row.score) bits.push(`Score: ${{Number(row.score).toLocaleString(undefined, {{maximumFractionDigits: 2}})}}`);
-        if (row.hours) bits.push(`Listening: ${{Number(row.hours).toLocaleString(undefined, {{maximumFractionDigits: 1}})}} h`);
-        if (row.characters) bits.push(`Chars: ${{Math.round(row.characters).toLocaleString()}}`);
-        if (row.pages) bits.push(`Pages: ${{Number(row.pages).toLocaleString(undefined, {{maximumFractionDigits: 1}})}}`);
-        if (row.comic_pages) bits.push(`Comic: ${{Number(row.comic_pages).toLocaleString(undefined, {{maximumFractionDigits: 1}})}}`);
-        if (row.logs) bits.push(`Logs: ${{row.logs}}`);
-      }}
+      if (row) {
+        if (row.score) bits.push(`Score: ${Number(row.score).toLocaleString(undefined, {maximumFractionDigits: 2})}`);
+        if (row.hours) bits.push(`Listening: ${Number(row.hours).toLocaleString(undefined, {maximumFractionDigits: 1})} h`);
+        if (row.characters) bits.push(`Chars: ${Math.round(row.characters).toLocaleString()}`);
+        if (row.pages) bits.push(`Pages: ${Number(row.pages).toLocaleString(undefined, {maximumFractionDigits: 1})}`);
+        if (row.comic_pages) bits.push(`Comic: ${Number(row.comic_pages).toLocaleString(undefined, {maximumFractionDigits: 1})}`);
+        if (row.logs) bits.push(`Logs: ${row.logs}`);
+      }
       const body = bits.length
-        ? bits.map(b => `<div class="row">${{b}}</div>`).join('')
+        ? bits.map(b => `<div class="row">${b}</div>`).join('')
         : `<div class="row">No immersion</div>`;
-      tip.innerHTML = `<strong>${{ds}}</strong>${{body}}`;
+      tip.innerHTML = `<strong>${ds}</strong>${body}<div class="row" style="opacity:0.75;margin-top:2px">Click to open logs →</div>`;
       tip.style.display = 'block';
       const wrap = host.closest('.immersion-heat-wrap') || host;
       const wr = wrap.getBoundingClientRect();
@@ -1119,47 +2170,56 @@ function drawImmersionHeatmap() {{
       if (top < 4) top = er.top - wr.top + er.height + 8;
       tip.style.left = left + 'px';
       tip.style.top = top + 'px';
-    }};
-    const hideTip = () => {{ if (tip) tip.style.display = 'none'; }};
+    };
+    const hideTip = () => { if (tip) tip.style.display = 'none'; };
     el.addEventListener('mouseenter', showTip);
     el.addEventListener('focus', showTip);
-    el.addEventListener('click', showTip);
+    el.addEventListener('click', () => {
+      const ds = el.dataset.date;
+      if (ds) window.location.href = '/logs?date=' + encodeURIComponent(ds);
+    });
     el.addEventListener('mouseleave', hideTip);
     el.addEventListener('blur', hideTip);
-  }});
-}}
+  });
+}
 
-function buildYearAxis(year, sparseDays) {{
+function buildYearAxis(year, sparseDays) {
   const start = new Date(Date.UTC(year, 0, 1));
-  const today = new Date();
-  const endCap = new Date(Date.UTC(year, today.getUTCMonth(), today.getUTCDate()));
   const yearEnd = new Date(Date.UTC(year, 11, 31));
-  const end = endCap < yearEnd ? endCap : yearEnd;
-  // If no data yet, still show Jan 1 → today
+  const todayIso = activeTodayDateStr();
+  const todayYear = Number(todayIso.slice(0, 4)) || new Date().getFullYear();
+  let end = yearEnd;
+  if (year === todayYear) {
+    const parts = todayIso.split('-').map(Number);
+    const todayUtc = new Date(Date.UTC(parts[0], (parts[1] || 1) - 1, parts[2] || 1));
+    end = todayUtc < yearEnd ? todayUtc : yearEnd;
+  } else if (year > todayYear) {
+    end = start;
+  }
   const dates = [];
-  for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {{
+  for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
     dates.push(d.toISOString().slice(0, 10));
-  }}
+  }
   if (!dates.length) dates.push(start.toISOString().slice(0, 10));
 
   const byDate = new Map((sparseDays || []).map(x => [x.date, x]));
-  const daily = {{ hours: [], characters: [], pages: [], comic_pages: [] }};
-  for (const ds of dates) {{
+  const daily = { hours: [], characters: [], pages: [], comic_pages: [] };
+  for (const ds of dates) {
     const row = byDate.get(ds);
     daily.hours.push(row ? Number(row.hours) || 0 : 0);
     daily.characters.push(row ? Number(row.characters) || 0 : 0);
     daily.pages.push(row ? Number(row.pages) || 0 : 0);
     daily.comic_pages.push(row ? Number(row.comic_pages) || 0 : 0);
-  }}
-  const cum = {{}};
-  for (const k of Object.keys(daily)) {{
+  }
+  const cum = {};
+  for (const k of Object.keys(daily)) {
     let run = 0;
-    cum[k] = daily[k].map(v => {{ run += v; return run; }});
-  }}
-  return {{ dates, cum, daily }};
-}}
+    cum[k] = daily[k].map(v => { run += v; return run; });
+  }
+  return { dates, cum, daily };
+}
 
-function drawImmersionChart() {{
+function drawImmersionChart() {
   const canvas = document.getElementById('immersion-canvas');
   const empty = document.getElementById('immersion-chart-empty');
   const tip = document.getElementById('immersion-chart-tip');
@@ -1169,7 +2229,7 @@ function drawImmersionChart() {{
 
   const data = chartState.data;
   const year = (data && data.year) || new Date().getFullYear();
-  const {{ dates, cum }} = buildYearAxis(year, (data && data.days) || []);
+  const { dates, cum } = buildYearAxis(year, (data && data.days) || []);
   const active = CHART_SERIES.filter(s => chartState.enabled[s.key] !== false);
   const hasAny = active.some(s => (cum[s.key] || []).some(v => v > 0));
 
@@ -1187,50 +2247,47 @@ function drawImmersionChart() {{
   ctx.fillStyle = '#141a26';
   ctx.fillRect(0, 0, W, H);
 
-  if (!hasAny) {{
+  if (!hasAny) {
     if (empty) empty.classList.add('show');
     canvas._plot = null;
     if (tip) tip.style.display = 'none';
     return;
-  }}
+  }
   if (empty) empty.classList.remove('show');
 
-  const pad = {{ t: 14, r: 16, b: 32, l: 44 }};
+  const pad = { t: 14, r: 16, b: 32, l: 44 };
   const plotW = W - pad.l - pad.r;
   const plotH = H - pad.t - pad.b;
 
-  // Each series is drawn on its own 0→max scale so hours/chars/pages can share one graph.
-  const seriesDrawn = active.map(s => {{
+  const seriesDrawn = active.map(s => {
     const vals = cum[s.key] || dates.map(() => 0);
     const max = Math.max(...vals, 0);
-    return {{ ...s, vals, max }};
-  }}).filter(s => s.max > 0);
+    return { ...s, vals, max };
+  }).filter(s => s.max > 0);
 
   const xAt = (i) => pad.l + (i / Math.max(dates.length - 1, 1)) * plotW;
   const yAt = (v, max) => pad.t + plotH - (max > 0 ? (v / max) * plotH : 0);
 
-  // grid (dark-tuned)
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
   ctx.lineWidth = 1;
   ctx.font = '600 10px IBM Plex Mono, monospace';
   ctx.fillStyle = '#a0b2cb';
   ctx.textAlign = 'right';
-  for (let g = 0; g <= 4; g++) {{
+  for (let g = 0; g <= 4; g++) {
     const y = pad.t + plotH - (plotH / 4) * g;
     ctx.beginPath();
     ctx.moveTo(pad.l, y);
     ctx.lineTo(pad.l + plotW, y);
     ctx.stroke();
     ctx.fillText((g * 25) + '%', pad.l - 6, y + 3);
-  }}
+  }
 
-  // x labels (month ticks — thin out automatically on narrow viewports)
   ctx.textAlign = 'center';
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   let lastMonth = '';
   let lastLabelX = -999;
   const minLabelGap = W < 440 ? 44 : 34;
-  dates.forEach((d, i) => {{
+  dates.forEach((d, i) => {
     const m = d.slice(5, 7);
     if (m === lastMonth && i !== dates.length - 1) return;
     if (d.slice(8, 10) !== '01' && i !== 0 && i !== dates.length - 1) return;
@@ -1239,9 +2296,8 @@ function drawImmersionChart() {{
     lastMonth = m;
     lastLabelX = tx;
     ctx.fillText(months[parseInt(m, 10) - 1] || d.slice(5), tx, H - 10);
-  }});
+  });
 
-  // axes
   ctx.strokeStyle = '#313f59';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -1250,21 +2306,19 @@ function drawImmersionChart() {{
   ctx.lineTo(pad.l + plotW, pad.t + plotH);
   ctx.stroke();
 
-  // lines
-  seriesDrawn.forEach((s, idx) => {{
+  seriesDrawn.forEach((s, idx) => {
     ctx.strokeStyle = s.color;
     ctx.lineWidth = 2.2;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.globalAlpha = 0.92;
     ctx.beginPath();
-    s.vals.forEach((v, i) => {{
+    s.vals.forEach((v, i) => {
       const x = xAt(i), y = yAt(v, s.max);
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
-    }});
+    });
     ctx.stroke();
-    // end dot
     const last = s.vals[s.vals.length - 1] || 0;
     const x = xAt(s.vals.length - 1);
     const y = yAt(last, s.max);
@@ -1273,8 +2327,7 @@ function drawImmersionChart() {{
     ctx.beginPath();
     ctx.arc(x, y, 3.5, 0, Math.PI * 2);
     ctx.fill();
-    // staggered top-right summary labels (each series normalizes to 100% max)
-    const labelText = `${{s.label}}: ${{s.fmt(last)}}`;
+    const labelText = `${s.label}: ${s.fmt(last)}`;
     ctx.font = '600 10.5px IBM Plex Mono, monospace';
     const tw = ctx.measureText(labelText).width;
     const ly = pad.t + 14 + idx * 17;
@@ -1287,33 +2340,33 @@ function drawImmersionChart() {{
     ctx.fill();
     ctx.textAlign = 'right';
     ctx.fillText(labelText, lx, ly);
-  }});
+  });
   ctx.globalAlpha = 1;
 
-  canvas._plot = {{ pad, plotW, plotH, dates, seriesDrawn, W, H, xAt, yAt }};
-}}
+  canvas._plot = { pad, plotW, plotH, dates, seriesDrawn, W, H, xAt, yAt };
+}
 
-function bindImmersionChartHover() {{
+function bindImmersionChartHover() {
   const canvas = document.getElementById('immersion-canvas');
   const tip = document.getElementById('immersion-chart-tip');
   if (!canvas || !tip || canvas._bound) return;
   canvas._bound = true;
-  function showAt(clientX, clientY) {{
+  function showAt(clientX, clientY) {
     const plot = canvas._plot;
-    if (!plot || !plot.seriesDrawn.length) {{ tip.style.display = 'none'; return; }}
+    if (!plot || !plot.seriesDrawn.length) { tip.style.display = 'none'; return; }
     const rect = canvas.getBoundingClientRect();
     const x = clientX - rect.left;
-    const {{ pad, plotW, dates, seriesDrawn, xAt }} = plot;
-    if (x < pad.l || x > pad.l + plotW) {{ tip.style.display = 'none'; return; }}
+    const { pad, plotW, dates, seriesDrawn, xAt } = plot;
+    if (x < pad.l || x > pad.l + plotW) { tip.style.display = 'none'; return; }
     const t = (x - pad.l) / Math.max(plotW, 1);
     const i = Math.round(t * Math.max(dates.length - 1, 1));
     const idx = Math.max(0, Math.min(dates.length - 1, i));
     const d = dates[idx];
-    const rows = seriesDrawn.map(s => {{
+    const rows = seriesDrawn.map(s => {
       const v = s.vals[idx] || 0;
-      return `<div class="row"><span class="dot" style="background:${{s.color}}"></span>${{s.label}}: ${{s.fmt(v)}}</div>`;
-    }}).join('');
-    tip.innerHTML = `<strong>${{d}}</strong>${{rows}}`;
+      return `<div class="row"><span class="dot" style="background:${s.color}"></span>${s.label}: ${s.fmt(v)}</div>`;
+    }).join('');
+    tip.innerHTML = `<strong>${d}</strong>${rows}`;
     tip.style.display = 'block';
     const tipW = tip.offsetWidth || 160;
     const tipH = tip.offsetHeight || 60;
@@ -1324,7 +2377,6 @@ function bindImmersionChartHover() {{
     tip.style.left = left + 'px';
     tip.style.top = top + 'px';
 
-    // vertical guide
     drawImmersionChart();
     const ctx = canvas.getContext('2d');
     const dpr = window.devicePixelRatio || 1;
@@ -1338,25 +2390,25 @@ function bindImmersionChartHover() {{
     ctx.lineTo(gx, plot.pad.t + plot.plotH);
     ctx.stroke();
     ctx.setLineDash([]);
-  }}
-  function clearTip() {{
+  }
+  function clearTip() {
     tip.style.display = 'none';
     drawImmersionChart();
-  }}
+  }
   canvas.addEventListener('mousemove', (ev) => showAt(ev.clientX, ev.clientY));
-  canvas.addEventListener('pointerdown', (ev) => {{
+  canvas.addEventListener('pointerdown', (ev) => {
     if (ev.pointerType !== 'mouse') showAt(ev.clientX, ev.clientY);
-  }});
-  canvas.addEventListener('pointermove', (ev) => {{
+  });
+  canvas.addEventListener('pointermove', (ev) => {
     if (ev.pointerType !== 'mouse' && ev.buttons > 0) showAt(ev.clientX, ev.clientY);
-  }});
+  });
   canvas.addEventListener('mouseleave', clearTip);
-  document.addEventListener('pointerdown', (ev) => {{
+  document.addEventListener('pointerdown', (ev) => {
     if (ev.target !== canvas && tip.style.display === 'block') clearTip();
-  }});
-}}
+  });
+}
 
-async function refreshImmersionVisuals(force) {{
+async function refreshImmersionVisuals(force) {
   const chartFold = document.getElementById('immersion-chart-fold');
   const heatFold = document.getElementById('immersion-heat-fold');
   const needData = (chartFold && chartFold.open) || (heatFold && heatFold.open);
@@ -1364,24 +2416,34 @@ async function refreshImmersionVisuals(force) {{
   await ensureTimeline(!!force);
   if (!chartFold || chartFold.open) drawImmersionChart();
   if (!heatFold || heatFold.open) drawImmersionHeatmap();
-}}
+}
 
 loadChartPrefs();
+loadMixPrefs();
+syncMixChipButtons();
+bindGoalsAndMixUI();
 renderSeriesChips();
 renderHeatMetricChips();
 bindImmersionChartHover();
 refreshMetrics();
-refreshImmersionVisuals(true);
-setInterval(() => {{ if (!document.hidden) {{ refreshMetrics(); refreshImmersionVisuals(true); }} }}, 30000);
-window.addEventListener('resize', () => {{
-  if (chartState.data) {{
+refreshDashboardSummary().then(() => refreshImmersionVisuals(true));
+setInterval(() => {
+  if (!document.hidden) {
+    refreshMetrics();
+    refreshDashboardSummary();
+    refreshImmersionVisuals(true);
+  }
+}, 30000);
+window.addEventListener('resize', () => {
+  if (chartState.data) {
     drawImmersionChart();
     drawImmersionHeatmap();
-  }}
-}});
-</script>
+  }
+});
 """
-    return _shell("Immersion Tracker", body, active="home")
+
+    body = body_html + "<script>\n" + home_js + "\n</script>"
+    return _shell("Immersion Tracker", body, active="home", extra_css=home_css)
 
 
 def queue_page() -> str:

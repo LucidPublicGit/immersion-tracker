@@ -1510,34 +1510,47 @@ def metrics_timeline(
         None,
         ge=2000,
         le=2100,
-        description="Calendar year (default: current UTC year)",
+        description="Calendar year (default: current local year)",
+    ),
+    tz: Optional[str] = Query(
+        None,
+        description="Optional IANA timezone override (default: app timezone)",
     ),
 ):
-    """Daily immersion totals for a calendar year (for home charts)."""
-    y = year or datetime.now(timezone.utc).year
-    start = datetime(y, 1, 1, tzinfo=timezone.utc)
-    end = datetime(y + 1, 1, 1, tzinfo=timezone.utc)
+    """Daily immersion totals for a calendar year (for home charts) in local timezone."""
+    from app.core.timezone import local_today, resolve_timezone, to_local_date
 
-    # Group by calendar date + unit; pivot in Python (small personal log volume).
-    day_expr = func.date(LogEntry.timestamp)
+    try:
+        tz_name, tz_obj = resolve_timezone(tz, db=db)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    today_local = local_today(tz_obj)
+    y = year or today_local.year
+
+    # Bucket every log timestamp in the active local timezone so late-evening sessions
+    # never spill into tomorrow's heatmap cell, and collect all available local years.
     rows = (
         db.query(
-            day_expr,
+            LogEntry.timestamp,
             LogEntry.unit,
-            func.coalesce(func.sum(LogEntry.amount), 0.0),
-            func.count(LogEntry.id),
-            func.coalesce(func.sum(LogEntry.tadoku_score_estimate), 0.0),
+            LogEntry.amount,
+            LogEntry.tadoku_score_estimate,
         )
-        .filter(LogEntry.timestamp >= start, LogEntry.timestamp < end)
-        .group_by(day_expr, LogEntry.unit)
+        .filter(LogEntry.timestamp.isnot(None))
         .all()
     )
 
+    available_years: set[int] = {today_local.year}
     by_date: dict[str, TimelineDay] = {}
-    for day, unit, amount, count, day_score in rows:
-        if day is None:
+    for ts, unit, amount, day_score in rows:
+        if ts is None:
             continue
-        key = str(day)[:10]
+        local_day = to_local_date(ts, tz_obj)
+        available_years.add(local_day.year)
+        if local_day.year != y:
+            continue
+        key = local_day.isoformat()
         slot = by_date.get(key)
         if slot is None:
             slot = TimelineDay(date=key)
@@ -1554,7 +1567,7 @@ def metrics_timeline(
             slot.comic_pages += amt
         elif unit_l in ("sentences", "sentence"):
             slot.sentences += amt
-        slot.logs += int(count or 0)
+        slot.logs += 1
         slot.score += float(day_score or 0.0)
 
     days = sorted(by_date.values(), key=lambda d: d.date)
@@ -1575,7 +1588,13 @@ def metrics_timeline(
         "score": round(sum(d.score for d in days), 4),
         "logs": float(sum(d.logs for d in days)),
     }
-    return TimelineOut(year=y, days=days, totals=totals)
+    return TimelineOut(
+        year=y,
+        timezone=tz_name,
+        available_years=sorted(available_years),
+        days=days,
+        totals=totals,
+    )
 
 
 # ── Content progress (per-work view + Tadoku pull + metadata cache) ──────────
