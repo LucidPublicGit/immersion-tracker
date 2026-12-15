@@ -104,9 +104,14 @@ def client(tmp_path, monkeypatch):
     reset_engine()
     init_db()
 
-    # Disable scheduler side effects
+    # Disable scheduler side effects (patch both scheduler module and already-imported app.main)
     monkeypatch.setattr("app.workers.scheduler.start_scheduler", lambda: None)
     monkeypatch.setattr("app.workers.scheduler.stop_scheduler", lambda: None)
+
+    from app import main as app_main
+
+    monkeypatch.setattr(app_main, "start_scheduler", lambda: None)
+    monkeypatch.setattr(app_main, "stop_scheduler", lambda: None)
 
     from app.main import app
 
