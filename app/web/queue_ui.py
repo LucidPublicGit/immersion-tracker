@@ -56,7 +56,7 @@ function setMsg(t){
 }
 function pendingCompletion(e){
   const notes=String(e.notes||'');
-  const m=notes.match(/pages\s+(\d+)\s*→\s*(\d+)\s*\(\+(\d+)\)/i);
+  const m=notes.match(/pages\s+(\d+)\s*(?:→|->)\s*(\d+)\s*\(\+(\d+)\)/i);
   const totalM=notes.match(/(?:^|[;\s])total=(\d+)/i);
   const doneNote=/\bcompleted\b/i.test(notes);
   const current=Math.max(0,Number(e.amount)||0);
@@ -266,6 +266,34 @@ function ensureTadokuDrawerStyles(){
     dialog.tadoku-warn-dialog::backdrop{background:rgba(5,8,14,0.72)}
     .td-dlg-body{padding:1rem 1.1rem;display:grid;gap:0.7rem;font-size:0.88rem;line-height:1.45}
     .td-dlg-actions{display:flex;justify-content:flex-end;gap:0.5rem;padding:0.75rem 1.1rem;border-top:1px solid var(--line,#232d40);background:var(--panel-2,#1b2333)}
+    .q-filter-bar{display:grid;gap:0.5rem;margin:0.5rem 0 0.75rem;padding:0.55rem 0.7rem;border:1px solid var(--line,#232d40);border-radius:var(--radius,10px);background:var(--panel,#141a26)}
+    .q-filter-row,.q-triage-row{display:flex;flex-wrap:wrap;align-items:center;gap:0.45rem}
+    .q-chips{display:inline-flex;flex-wrap:wrap;gap:0.3rem}
+    .q-chip{display:inline-flex;align-items:center;gap:0.3rem;padding:0.26rem 0.58rem;border-radius:999px;border:1px solid var(--line-strong,#313f59);background:var(--panel-2,#1b2333);color:var(--muted,#a0b2cb);font-size:0.76rem;font-weight:600;cursor:pointer}
+    .q-chip:hover{color:var(--ink,#eef2f7);border-color:var(--accent,#60a5fa)}
+    .q-chip.active{background:var(--blue-bg,rgba(56,189,248,0.16));border-color:rgba(56,189,248,0.55);color:var(--ink,#eef2f7)}
+    .q-chip.is-failed.active{background:var(--red-bg,rgba(244,63,94,0.18));border-color:rgba(251,113,133,0.55);color:var(--red,#fb7185)}
+    .q-chip-n{font-family:var(--mono,monospace);font-size:0.7rem;opacity:0.85}
+    .q-filter-source{width:auto;min-width:8.5rem;font-size:0.78rem;padding:0.28rem 0.45rem}
+    .q-filter-search{flex:1 1 11rem;min-width:9rem;font-size:0.78rem;padding:0.28rem 0.55rem}
+    .q-filter-summary{margin-left:auto;font-size:0.75rem}
+    .queue-table tr.is-editing td{background:color-mix(in srgb,var(--blue-bg,rgba(56,189,248,0.12)) 75%,transparent)}
+    .queue-table tr.inline-edit-row td{padding:0.65rem 0.75rem;background:var(--panel-2,#1b2333);border-top:0}
+    .inline-edit-form{display:grid;gap:0.55rem}
+    .inline-edit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:0.5rem;align-items:end}
+    .inline-edit-field{display:grid;gap:0.2rem;margin:0}
+    .inline-edit-field.span-2{grid-column:span 2}
+    .inline-edit-field.span-full{grid-column:1 / -1}
+    .inline-edit-field label,.inline-edit-field span.ie-lbl{font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--muted,#a0b2cb)}
+    .inline-edit-field input,.inline-edit-field select,.inline-edit-field textarea{font-size:0.82rem;padding:0.32rem 0.48rem;width:100%;min-width:0;box-sizing:border-box}
+    .inline-edit-field textarea{resize:vertical;min-height:2.4rem;font-family:inherit}
+    .inline-edit-actions{display:flex;flex-wrap:wrap;align-items:center;gap:0.45rem}
+    .q-edit-err{color:var(--red,#fb7185);font-size:0.78rem;font-weight:600}
+    @media (max-width:700px){
+      .inline-edit-field.span-2{grid-column:span 1}
+      .queue-table tr.inline-edit-row td{display:block;padding:0.55rem}
+      .q-filter-summary{margin-left:0;width:100%}
+    }
   `;
   document.head.appendChild(st);
 }
@@ -841,28 +869,477 @@ function openGsmMatches(){
   setTimeout(()=>{ try{ frame.focus(); }catch(e){} }, 30);
 }
 let _lastQueueDigest='';
+let _queueAllEntries=[];
+const QUEUE_CONTENT_TYPES=['anime','show','movie','youtube','book','audiobook','manga','visual_novel','game','podcast','study'];
+const QUEUE_UNITS=['minutes','minutes_high_density','pages','two_column_pages','comic_pages','characters','sentences'];
+const QUEUE_TYPE_ACTIVITY={
+  book:'reading',
+  manga:'reading',
+  comic:'reading',
+  visual_novel:'reading',
+  game:'reading',
+  anime:'listening',
+  show:'listening',
+  movie:'listening',
+  film:'listening',
+  youtube:'listening',
+  podcast:'listening',
+  audiobook:'listening',
+  study:'study',
+};
+const _queueUiState={
+  editingRowId:null,
+  statusFilter:'all',
+  sourceFilter:'',
+  searchQuery:'',
+};
+function isApproveAllFinishedEligible(e){
+  if(!e) return false;
+  const st=String(e.tadoku_status||'').toLowerCase();
+  if(st!=='pending' && st!=='ready') return false;
+  if(e.watch_ratio!=null && Number(e.watch_ratio)<0.85) return false;
+  const comp=pendingCompletion(e);
+  if(!comp || !comp.finished) return false;
+  return true;
+}
+function matchesQueueFilter(e, uiState){
+  if(!e) return false;
+  const st=uiState||_queueUiState;
+  const sf=String(st.statusFilter||'all').toLowerCase();
+  const comp=pendingCompletion(e);
+  const isFailed=String(e.tadoku_status||'').toLowerCase()==='failed';
+  if(sf==='finished' && !comp.finished) return false;
+  if(sf==='unfinished' && comp.finished) return false;
+  if(sf==='failed' && !isFailed) return false;
+  const srcFilter=String(st.sourceFilter||'').trim().toLowerCase();
+  if(srcFilter && String(e.source||'').trim().toLowerCase()!==srcFilter) return false;
+  const q=String(st.searchQuery||'').trim().toLowerCase();
+  if(q){
+    const hay=[
+      e.title||'',
+      e.tadoku_title||'',
+      e.series_key||'',
+      e.notes||'',
+      e.source||'',
+      e.content_type||'',
+    ].join('\n').toLowerCase();
+    if(!hay.includes(q)) return false;
+  }
+  return true;
+}
+function getFilteredQueueEntries(entries, uiState){
+  return (entries||[]).filter(e=>matchesQueueFilter(e, uiState));
+}
+function getApprovableFinishedEntries(entries, uiState){
+  return getFilteredQueueEntries(entries, uiState).filter(isApproveAllFinishedEligible);
+}
 function queueInteractionActive(root){
+  if(_queueUiState.editingRowId!=null) return true;
+  if(typeof document!=='undefined'){
+    if(document.querySelector('dialog[open]')) return true;
+    if(document.querySelector('.inline-edit-form')) return true;
+  }
   if(!root) return false;
-  if(document.querySelector('dialog[open]')) return true;
-  if(root.querySelector('.is-armed,[data-armed="1"]')) return true;
-  const ae=document.activeElement;
-  if(ae && root.contains(ae) && /^(SELECT|INPUT|TEXTAREA|BUTTON)$/i.test(ae.tagName)) return true;
+  if(root.querySelector && root.querySelector('.inline-edit-form,.is-armed,[data-armed="1"]')) return true;
+  const ae=typeof document!=='undefined'?document.activeElement:null;
+  if(ae && root.contains && root.contains(ae) && /^(SELECT|INPUT|TEXTAREA|BUTTON)$/i.test(ae.tagName)) return true;
   return false;
 }
-async function loadQueue(opts){
+function ensureQueueTriageControls(){
+  ensureTadokuDrawerStyles();
+  const root=document.getElementById('groups');
+  if(!root || !root.parentNode) return null;
+  let bar=document.getElementById('queue-filter-bar');
+  if(bar) return bar;
+  bar=document.createElement('div');
+  bar.id='queue-filter-bar';
+  bar.className='q-filter-bar';
+  bar.setAttribute('aria-label','Inbox filters and bulk triage');
+  bar.innerHTML=`
+    <div class="q-filter-row">
+      <div class="q-chips" role="group" aria-label="Filter queue by status">
+        <button type="button" class="q-chip active" data-q-status="all">All <span class="q-chip-n">0</span></button>
+        <button type="button" class="q-chip" data-q-status="finished">Finished <span class="q-chip-n">0</span></button>
+        <button type="button" class="q-chip" data-q-status="unfinished">Unfinished <span class="q-chip-n">0</span></button>
+        <button type="button" class="q-chip is-failed" data-q-status="failed">Failed <span class="q-chip-n">0</span></button>
+      </div>
+      <select id="q-filter-source" class="q-filter-source" aria-label="Filter by source">
+        <option value="">All sources</option>
+      </select>
+      <input type="search" id="q-filter-search" class="q-filter-search"
+        placeholder="Search title, series, notes…" aria-label="Search queue" autocomplete="off"/>
+      <button type="button" class="secondary q-filter-clear" id="btn-q-clear-filters" hidden>Clear</button>
+    </div>
+    <div class="q-triage-row">
+      <button type="button" class="approve" id="btn-approve-all-finished" disabled>Approve all finished (0)</button>
+      <button type="button" class="danger" id="btn-retry-all-failed" hidden disabled>Retry all failed (0)</button>
+      <span id="q-filter-summary" class="faint q-filter-summary"></span>
+    </div>`;
+  root.parentNode.insertBefore(bar, root);
+  bar.querySelectorAll('.q-chip[data-q-status]').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      _queueUiState.statusFilter=btn.dataset.qStatus||'all';
+      _queueUiState.editingRowId=null;
+      renderQueueView();
+    });
+  });
+  const srcSel=bar.querySelector('#q-filter-source');
+  if(srcSel){
+    srcSel.addEventListener('change',()=>{
+      _queueUiState.sourceFilter=srcSel.value||'';
+      _queueUiState.editingRowId=null;
+      renderQueueView();
+    });
+  }
+  const searchInp=bar.querySelector('#q-filter-search');
+  if(searchInp){
+    searchInp.addEventListener('input',()=>{
+      _queueUiState.searchQuery=searchInp.value||'';
+      _queueUiState.editingRowId=null;
+      renderQueueView();
+    });
+  }
+  bar.querySelector('#btn-q-clear-filters')?.addEventListener('click',resetQueueFilters);
+  bar.querySelector('#btn-approve-all-finished')?.addEventListener('click',function(){ approveAllFinished(this); });
+  bar.querySelector('#btn-retry-all-failed')?.addEventListener('click',function(){ retryAllFailed(this); });
+  return bar;
+}
+function resetQueueFilters(){
+  _queueUiState.statusFilter='all';
+  _queueUiState.sourceFilter='';
+  _queueUiState.searchQuery='';
+  _queueUiState.editingRowId=null;
+  const srcSel=document.getElementById('q-filter-source');
+  if(srcSel) srcSel.value='';
+  const searchInp=document.getElementById('q-filter-search');
+  if(searchInp) searchInp.value='';
+  renderQueueView();
+}
+function syncQueueFilterBar(){
+  const bar=ensureQueueTriageControls();
+  if(!bar) return;
+  const all=_queueAllEntries||[];
+  const finTotal=all.filter(e=>pendingCompletion(e).finished).length;
+  const unfinTotal=all.length-finTotal;
+  const failedTotal=all.filter(e=>String(e.tadoku_status||'').toLowerCase()==='failed').length;
+  const counts={all:all.length,finished:finTotal,unfinished:unfinTotal,failed:failedTotal};
+  bar.querySelectorAll('.q-chip[data-q-status]').forEach(btn=>{
+    const st=btn.dataset.qStatus||'all';
+    btn.classList.toggle('active', _queueUiState.statusFilter===st);
+    const nEl=btn.querySelector('.q-chip-n');
+    if(nEl) nEl.textContent=String(counts[st]??0);
+  });
+  const srcSel=document.getElementById('q-filter-source');
+  if(srcSel){
+    const sources=[...new Set(all.map(e=>String(e.source||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+    const cur=_queueUiState.sourceFilter||'';
+    if(cur && !sources.includes(cur)) sources.push(cur);
+    const opts=['<option value="">All sources</option>'].concat(
+      sources.map(s=>`<option value="${escapeHtml(s)}"${s===cur?' selected':''}>${escapeHtml(s)}</option>`)
+    );
+    srcSel.innerHTML=opts.join('');
+    srcSel.value=cur;
+  }
+  const hasFilter=(_queueUiState.statusFilter!=='all') || !!_queueUiState.sourceFilter || !!String(_queueUiState.searchQuery||'').trim();
+  const clearBtn=document.getElementById('btn-q-clear-filters');
+  if(clearBtn) clearBtn.hidden=!hasFilter;
+
+  const filtered=getFilteredQueueEntries(all, _queueUiState);
+  const approvable=filtered.filter(isApproveAllFinishedEligible);
+  const apBtn=document.getElementById('btn-approve-all-finished');
+  if(apBtn){
+    apBtn.textContent=`Approve all finished (${approvable.length})`;
+    apBtn.disabled=approvable.length===0;
+    apBtn.title=approvable.length
+      ?`Approve ${approvable.length} completed pending/ready item(s) matching current filters (never approves unfinished items)`
+      :'No completed pending/ready items match current filters';
+  }
+  const retryBtn=document.getElementById('btn-retry-all-failed');
+  if(retryBtn){
+    retryBtn.textContent=`Retry all failed (${failedTotal})`;
+    retryBtn.hidden=failedTotal===0;
+    retryBtn.disabled=failedTotal===0;
+    retryBtn.title=`Reset ${failedTotal} failed log(s) to ready and retry Tadoku submission`;
+  }
+  const sumEl=document.getElementById('q-filter-summary');
+  if(sumEl){
+    if(!all.length) sumEl.textContent='';
+    else if(hasFilter) sumEl.textContent=`Showing ${filtered.length} of ${all.length}`;
+    else sumEl.textContent=`${finTotal} finished · ${unfinTotal} unfinished${failedTotal?` · ${failedTotal} failed`:''}`;
+  }
+}
+function buildInlineEditFormHtml(e){
+  const curType=String(e.content_type||'anime');
+  const types=QUEUE_CONTENT_TYPES.includes(curType)?QUEUE_CONTENT_TYPES:[...QUEUE_CONTENT_TYPES,curType];
+  const curUnit=String(e.unit||'minutes');
+  const units=QUEUE_UNITS.includes(curUnit)?QUEUE_UNITS:[...QUEUE_UNITS,curUnit];
+  const typeOpts=types.map(t=>`<option value="${escapeHtml(t)}"${t===curType?' selected':''}>${escapeHtml(t)}</option>`).join('');
+  const unitOpts=units.map(u=>`<option value="${escapeHtml(u)}"${u===curUnit?' selected':''}>${escapeHtml(u)}</option>`).join('');
+  const seasonVal=e.season==null?'':String(e.season);
+  const epVal=e.episode==null?'':String(e.episode);
+  const amtVal=e.amount==null?'':String(e.amount);
+  const notesVal=String(e.notes||'');
+  return `<form class="inline-edit-form" data-log-id="${e.id}" onsubmit="return saveInlineEdit(event,${e.id})">
+    <div class="inline-edit-grid">
+      <div class="inline-edit-field span-2">
+        <span class="ie-lbl">Title</span>
+        <input type="text" name="title" required value="${escapeHtml(e.title||'')}" autocomplete="off"/>
+      </div>
+      <div class="inline-edit-field">
+        <span class="ie-lbl">Content type</span>
+        <select name="content_type">${typeOpts}</select>
+      </div>
+      <div class="inline-edit-field">
+        <span class="ie-lbl">Amount</span>
+        <input type="number" name="amount" step="any" min="0.01" required value="${escapeHtml(amtVal)}"/>
+      </div>
+      <div class="inline-edit-field">
+        <span class="ie-lbl">Unit</span>
+        <select name="unit">${unitOpts}</select>
+      </div>
+      <div class="inline-edit-field">
+        <span class="ie-lbl">Season</span>
+        <input type="number" name="season" step="1" placeholder="—" value="${escapeHtml(seasonVal)}"/>
+      </div>
+      <div class="inline-edit-field">
+        <span class="ie-lbl">Episode / Vol</span>
+        <input type="number" name="episode" step="1" placeholder="—" value="${escapeHtml(epVal)}"/>
+      </div>
+      <div class="inline-edit-field span-full">
+        <span class="ie-lbl">Notes</span>
+        <textarea name="notes" rows="2" placeholder="Optional notes…">${escapeHtml(notesVal)}</textarea>
+      </div>
+    </div>
+    <div class="inline-edit-actions">
+      <button type="submit" class="approve q-edit-save">Save</button>
+      <button type="button" class="secondary q-edit-cancel" onclick="closeInlineEdit()">Cancel</button>
+      <span class="q-edit-err" role="alert"></span>
+      <span class="faint" style="font-size:0.74rem;margin-left:auto">Auto-refresh paused while editing</span>
+    </div>
+  </form>`;
+}
+function closeInlineEdit(){
+  _queueUiState.editingRowId=null;
+  document.querySelectorAll('#groups tr.inline-edit-row').forEach(r=>r.remove());
+  document.querySelectorAll('#groups tr.is-editing').forEach(r=>r.classList.remove('is-editing'));
+}
+function openInlineEdit(id){
+  const numId=Number(id);
+  const entry=_queueEntriesById.get(numId);
+  if(!entry) return;
+  const tr=document.querySelector(`#groups tr[data-log-id="${numId}"]`);
+  if(!tr) return;
+  closeInlineEdit();
+  _queueUiState.editingRowId=numId;
+  tr.classList.add('is-editing');
+  const editTr=document.createElement('tr');
+  editTr.className='inline-edit-row';
+  editTr.dataset.editFor=String(numId);
+  editTr.innerHTML=`<td colspan="8">${buildInlineEditFormHtml(entry)}</td>`;
+  tr.insertAdjacentElement('afterend', editTr);
+  editTr.addEventListener('keydown',(ev)=>{
+    if(ev.key==='Escape'){ ev.preventDefault(); closeInlineEdit(); }
+  });
+  const titleInp=editTr.querySelector('input[name="title"]');
+  if(titleInp) titleInp.focus();
+}
+function toggleInlineEdit(id){
+  const numId=Number(id);
+  if(_queueUiState.editingRowId===numId){
+    closeInlineEdit();
+    return;
+  }
+  openInlineEdit(numId);
+}
+function updateCachedQueueEntry(updated){
+  if(!updated || updated.id==null) return;
+  const uid=Number(updated.id);
+  let found=false;
+  _queueAllEntries=(_queueAllEntries||[]).map(item=>{
+    if(Number(item.id)===uid){ found=true; return updated; }
+    return item;
+  });
+  if(!found) _queueAllEntries.push(updated);
+  _queueEntriesById.set(uid, updated);
+  _lastQueueDigest=JSON.stringify(_queueAllEntries);
+}
+async function saveInlineEdit(ev, id){
+  if(ev&&ev.preventDefault) ev.preventDefault();
+  const numId=Number(id);
+  const form=(ev&&ev.target&&ev.target.tagName==='FORM')
+    ?ev.target
+    :document.querySelector(`#groups form.inline-edit-form[data-log-id="${numId}"]`);
+  if(!form) return false;
+  const errEl=form.querySelector('.q-edit-err');
+  const saveBtn=form.querySelector('.q-edit-save');
+  if(errEl) errEl.textContent='';
+
+  const title=String(form.elements.title?.value||'').trim();
+  const content_type=String(form.elements.content_type?.value||'').trim();
+  const unit=String(form.elements.unit?.value||'').trim();
+  const amount=Number(form.elements.amount?.value);
+  const seasonNum=numOrNull(form.elements.season?.value);
+  const epNum=numOrNull(form.elements.episode?.value);
+  const notes=String(form.elements.notes?.value??'');
+
+  if(!title){
+    if(errEl) errEl.textContent='Title is required.';
+    return false;
+  }
+  if(!Number.isFinite(amount) || amount<=0){
+    if(errEl) errEl.textContent='Amount must be greater than 0.';
+    return false;
+  }
+  const payload={
+    title,
+    season:seasonNum==null?null:Math.trunc(seasonNum),
+    episode:epNum==null?null:Math.trunc(epNum),
+    amount,
+    unit,
+    content_type,
+    notes,
+  };
+  const prevEntry=_queueEntriesById.get(numId);
+  const prevType=String(prevEntry?.content_type||'').trim().toLowerCase();
+  const nextType=content_type.toLowerCase();
+  if(nextType && nextType!==prevType && QUEUE_TYPE_ACTIVITY[nextType]){
+    payload.activity=QUEUE_TYPE_ACTIVITY[nextType];
+  }
+  if(saveBtn){ saveBtn.disabled=true; saveBtn.textContent='Saving…'; }
+  setMsg(`Saving #${numId}…`);
+  try{
+    const r=await fetch(`/api/logs/${numId}`,{
+      method:'PATCH',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload),
+    });
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){
+      const detail=j&&j.detail?String(j.detail):`HTTP ${r.status}`;
+      if(errEl) errEl.textContent=detail;
+      setMsg(`Save failed #${numId}: ${detail}`);
+      return false;
+    }
+    updateCachedQueueEntry(j);
+    _queueUiState.editingRowId=null;
+    renderQueueView();
+    const scoreTxt=j.tadoku_score_estimate!=null?` (~${Number(j.tadoku_score_estimate).toFixed(2)} pts)`:'';
+    setMsg(`Saved #${numId} · ${j.amount} ${j.unit}${scoreTxt}`);
+    if(typeof refreshMetrics==='function') refreshMetrics();
+  }catch(e){
+    if(errEl) errEl.textContent='Network error while saving.';
+    setMsg(`Save failed #${numId} (network)`);
+  }finally{
+    if(saveBtn && saveBtn.isConnected){ saveBtn.disabled=false; saveBtn.textContent='Save'; }
+  }
+  return false;
+}
+async function retryAllFailed(btn){
+  const prev=btn?btn.textContent:'Retry all failed';
+  if(btn){ btn.disabled=true; btn.textContent='Retrying…'; }
+  setMsg('Retrying failed Tadoku logs…');
+  let refreshed=false;
+  try{
+    const r=await fetch('/api/tadoku/retry-failed',{method:'POST'});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){
+      setMsg('Retry failed: '+(j.detail||r.statusText));
+      return;
+    }
+    const retried=Number(j.retried)||0;
+    const pushed=Number(j.pushed)||0;
+    const failed=Number(j.failed)||0;
+    if(retried===0){
+      setMsg('No failed logs to retry');
+    }else{
+      setMsg(`Retry failed: retried=${retried} pushed=${pushed} failed=${failed}${formatProcessFailures(j.results)}`);
+    }
+    await loadQueue();
+    refreshed=true;
+    loadRecentLogs();
+    if(typeof refreshMetrics==='function') refreshMetrics();
+    if(typeof loadGsmPanel==='function') loadGsmPanel();
+  }catch(e){
+    setMsg('Retry failed (network)');
+  }finally{
+    if(!refreshed && btn && btn.isConnected){ btn.disabled=false; btn.textContent=prev; }
+  }
+}
+async function approveAllFinished(btn){
+  const eligible=getApprovableFinishedEntries(_queueAllEntries, _queueUiState);
+  if(!eligible.length){
+    setMsg('No completed pending/ready items to approve');
+    return;
+  }
+  const ids=eligible.map(e=>e.id);
+  const totalScore=eligible.reduce((s,e)=>s+(Number(e.tadoku_score_estimate)||0),0);
+  const filtered=getFilteredQueueEntries(_queueAllEntries, _queueUiState);
+  const unfinishedCount=filtered.filter(e=>!pendingCompletion(e).finished).length;
+  const oldEntries=eligible.filter(isLogOlderThan24h);
+  const endedWarns=(_tadokuContestsState&&Array.isArray(_tadokuContestsState.warnings))
+    ?_tadokuContestsState.warnings
+    :[];
+  const sample=eligible.slice(0,5).map(e=>`#${e.id} ${escapeHtml(e.title||e.tadoku_title||'')} (${e.amount} ${escapeHtml(e.unit||'')})`).join('<br>');
+  const more=eligible.length>5?`<br>…and ${eligible.length-5} more`:'';
+  const blocks=[
+    `<p style="margin:0">Approve <b>${eligible.length}</b> finished item${eligible.length===1?'':'s'} (~${totalScore.toFixed(2)} pts)?</p>`,
+    `<div class="faint" style="font-size:0.8rem">${sample}${more}</div>`,
+  ];
+  if(unfinishedCount>0){
+    blocks.push(`<div class="faint" style="font-size:0.8rem">${unfinishedCount} unfinished item${unfinishedCount===1?'':'s'} will remain untouched in Inbox.</div>`);
+  }
+  if(oldEntries.length){
+    const oldSample=oldEntries.slice(0,4).map(e=>`#${e.id} ${escapeHtml(e.title||'')} (${escapeHtml((e.timestamp||'').slice(0,16))})`).join('<br>');
+    const oldMore=oldEntries.length>4?`<br>…and ${oldEntries.length-4} more`:'';
+    blocks.push(`<div class="tadoku-warn-box"><b>Older than 24 hours (${oldEntries.length} log${oldEntries.length===1?'':'s'}):</b> Tadoku stamps submitted logs with the current time, not the original log date.</div>
+      <div class="faint" style="font-size:0.8rem">${oldSample}${oldMore}</div>`);
+  }
+  if(endedWarns.length){
+    blocks.push(`<div class="tadoku-warn-box bad"><b>Ended contest selected:</b><br>${endedWarns.map(escapeHtml).join('<br>')}</div>`);
+  }
+  const ok=await showTadokuConfirmDialog({
+    title:`Approve ${eligible.length} finished item${eligible.length===1?'':'s'}?`,
+    bodyHtml:blocks.join(''),
+    confirmLabel:`Approve ${eligible.length} finished`,
+    cancelLabel:'Cancel',
+    danger:false,
+  });
+  if(!ok) return;
+
+  const prev=btn?btn.textContent:`Approve all finished (${eligible.length})`;
+  if(btn){ btn.disabled=true; btn.textContent='Approving…'; }
+  setMsg(`Approving ${eligible.length} finished item(s)…`);
+  let refreshed=false;
+  try{
+    const r=await fetch('/api/logs/batch/approve',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ids}),
+    });
+    const j=await r.json().catch(()=>({}));
+    setMsg(r.ok
+      ?`approve finished: pushed=${j.pushed} failed=${j.failed} skipped=${j.skipped}${formatProcessFailures(j.results)}`
+      :(j.detail||JSON.stringify(j)));
+    await loadQueue();
+    refreshed=true;
+    loadRecentLogs();
+    if(typeof refreshMetrics==='function') refreshMetrics();
+  }catch(e){
+    setMsg('Approve finished failed (network)');
+  }finally{
+    if(!refreshed && btn && btn.isConnected){ btn.disabled=false; btn.textContent=prev; }
+  }
+}
+function renderQueueView(){
   const root=document.getElementById('groups');
   if(!root) return;
-  const bg=!!(opts&&opts.background);
-  if(bg && queueInteractionActive(root)) return;
-  const r=await fetch('/api/queue?limit=200');
-  const data=await r.json();
-  const digest=JSON.stringify(data);
-  if(bg && digest===_lastQueueDigest) return;
-  _lastQueueDigest=digest;
+  _queueUiState.editingRowId=null;
+  const all=_queueAllEntries||[];
+  setQueueCount(all.length);
+  syncQueueFilterBar();
+  const visible=getFilteredQueueEntries(all, _queueUiState);
   const map=new Map();
-  _queueEntriesById=new Map();
-  for(const e of data){
-    _queueEntriesById.set(Number(e.id), e);
+  for(const e of visible){
     const k=groupKey(e);
     if(!map.has(k)) map.set(k,[]);
     map.get(k).push(e);
@@ -877,10 +1354,13 @@ async function loadQueue(opts){
     const tb=groupTitle(map.get(b)[0]).toLowerCase();
     return ta.localeCompare(tb);
   });
-  setQueueCount(data.length);
   root.innerHTML='';
-  if(!keys.length){
+  if(!all.length){
     root.innerHTML='<div class="empty-q empty-state">Nothing to review. New Plex/YouTube/Hoshi items will appear here.</div>';
+    return;
+  }
+  if(!keys.length){
+    root.innerHTML='<div class="empty-q empty-state">No queue items match the current filters. <button type="button" class="secondary" style="margin-left:0.5rem" onclick="resetQueueFilters()">Clear filters</button></div>';
     return;
   }
   for(const k of keys){
@@ -989,6 +1469,7 @@ async function loadQueue(opts){
         <td class="col-mode"><span class="m-label">Mode</span>${modeSel}</td>
         <td class="col-actions-q">
           <div class="row-review">
+            <button type="button" class="secondary q-edit-btn" data-edit-id="${e.id}" onclick="toggleInlineEdit(${e.id})">Edit</button>
             <button type="button" class="approve" onclick="act(${e.id},'approve')">Approve</button>
             <button type="button" class="skip" onclick="act(${e.id},'skip')">Skip</button>
           </div>
@@ -997,8 +1478,27 @@ async function loadQueue(opts){
     }
     root.appendChild(div);
   }
-  autoSuggestQueueTitles(data);
-  hydrateQueueCovers(data);
+}
+async function loadQueue(opts){
+  const root=document.getElementById('groups');
+  if(!root) return;
+  const bg=!!(opts&&opts.background);
+  if(bg && queueInteractionActive(root)) return;
+  const r=await fetch('/api/queue?limit=200');
+  const data=await r.json();
+  // Re-check after async fetch so opening an inline editor mid-request is never clobbered.
+  if(bg && queueInteractionActive(root)) return;
+  const digest=JSON.stringify(data);
+  if(bg && digest===_lastQueueDigest) return;
+  _lastQueueDigest=digest;
+  _queueAllEntries=Array.isArray(data)?data:[];
+  _queueEntriesById=new Map();
+  for(const e of _queueAllEntries){
+    _queueEntriesById.set(Number(e.id), e);
+  }
+  renderQueueView();
+  autoSuggestQueueTitles(_queueAllEntries);
+  hydrateQueueCovers(_queueAllEntries);
 }
 let queueCoverFetched=false;
 async function hydrateQueueCovers(entries){

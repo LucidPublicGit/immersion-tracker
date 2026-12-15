@@ -20,6 +20,19 @@ _CLAIM_PREFIX = "submitting:"
 # Mokuro stores the volume length as "; total=N". Auto waits for "; completed".
 _PAGE_TOTAL_RE = re.compile(r"(?:^|[;\s])total=(\d+)\b")
 _VOLUME_DONE_RE = re.compile(r"\bcompleted\b", re.I)
+_TADOKU_NOTE_LINE_RE = re.compile(r"^\s*\[tadoku\b", re.I)
+
+
+def _strip_tadoku_failure_notes(notes: Optional[str]) -> Optional[str]:
+    """Remove stale `[tadoku] ...` error lines while preserving user/source notes."""
+    if not notes:
+        return None
+    kept = [
+        line
+        for line in notes.splitlines()
+        if line.strip() and not _TADOKU_NOTE_LINE_RE.match(line)
+    ]
+    return "\n".join(kept) if kept else None
 
 
 def holds_auto_until_volume_done(entry: LogEntry) -> bool:
@@ -481,5 +494,86 @@ def process_ready(db: Session, client: Optional[TadokuClient] = None) -> dict:
         "failed": failed,
         "skipped": skipped,
         "waiting": waiting,
+        "results": results,
+    }
+
+
+def retry_failed(db: Session, client: Optional[TadokuClient] = None) -> dict:
+    """
+    Move all FAILED Tadoku logs back to READY (clearing stale failure notes and
+    any stale submit claims), then attempt to submit each retried entry cleanly.
+
+    Never double-submits rows that already hold a real tadoku_remote_id, and
+    never touches unrelated PENDING/READY/SKIPPED/PUSHED logs.
+    """
+    failed_rows = (
+        db.query(LogEntry)
+        .filter(LogEntry.tadoku_status == TadokuStatus.FAILED.value)
+        .order_by(LogEntry.timestamp.asc(), LogEntry.id.asc())
+        .all()
+    )
+    if not failed_rows:
+        return {
+            "retried": 0,
+            "pushed": 0,
+            "failed": 0,
+            "results": [],
+        }
+
+    retried_ids: list[int] = []
+    for entry in failed_rows:
+        if _already_submitted(entry):
+            _restore_pushed_if_remote(db, entry)
+            continue
+        entry.tadoku_status = TadokuStatus.READY.value
+        if not _is_real_remote_id(entry.tadoku_remote_id):
+            entry.tadoku_remote_id = None
+        entry.notes = _strip_tadoku_failure_notes(entry.notes)
+        entry.updated_at = utcnow()
+        retried_ids.append(entry.id)
+
+    if not retried_ids:
+        return {
+            "retried": 0,
+            "pushed": 0,
+            "failed": 0,
+            "results": [],
+        }
+
+    db.commit()
+    _mark_sheets_dirty_safe(db)
+
+    client = client or TadokuClient()
+    pushed = 0
+    failed = 0
+    results: list[dict] = []
+
+    for entry_id in retried_ids:
+        entry = db.get(LogEntry, entry_id)
+        if not entry:
+            failed += 1
+            results.append({"id": entry_id, "status": "missing"})
+            continue
+        ok, remote_id, err = _submit_entry(db, entry, client)
+        if ok:
+            pushed += 1
+            results.append(
+                {
+                    "id": entry_id,
+                    "status": "pushed",
+                    "remote_id": remote_id,
+                    "note": err if err in ("already_submitted", "claim_failed") else None,
+                }
+            )
+        else:
+            failed += 1
+            results.append({"id": entry_id, "status": "failed", "error": err})
+
+    _mark_sheets_dirty_safe(db)
+    _maybe_complete_gsm_export(db)
+    return {
+        "retried": len(retried_ids),
+        "pushed": pushed,
+        "failed": failed,
         "results": results,
     }
