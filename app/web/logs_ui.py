@@ -270,7 +270,143 @@ table.logs-table td input.cell-se { max-width: 3.2rem; font-family: var(--mono);
   border-top: 1px solid var(--line);
 }
 .edit-drawer button.danger { margin-left: auto; }
+.logs-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.85rem;
+  margin-top: 0.65rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-size: 0.82rem;
+}
+.logs-pagination .page-btns {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+.logs-pagination .page-info {
+  font-family: var(--mono);
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.bulk-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+  margin: 0 0 0.65rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: var(--radius);
+  background: var(--blue-bg);
+  font-size: 0.82rem;
+}
+.bulk-toolbar[hidden] { display: none; }
+.bulk-toolbar .bulk-count {
+  font-family: var(--mono);
+  font-weight: 700;
+  margin-right: 0.25rem;
+}
+.bulk-toolbar .bulk-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.bulk-toolbar input,
+.bulk-toolbar select {
+  font-size: 0.8rem;
+  padding: 0.28rem 0.45rem;
+  width: auto;
+  min-width: 7.5rem;
+}
+.bulk-toolbar button {
+  font-size: 0.78rem;
+  padding: 0.3rem 0.55rem;
+}
+table.logs-table th.col-check,
+table.logs-table td.col-check {
+  width: 2rem;
+  text-align: center;
+  padding-left: 0.35rem;
+  padding-right: 0.35rem;
+}
+table.logs-table td.col-check input[type="checkbox"],
+table.logs-table th.col-check input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  cursor: pointer;
+}
+table.logs-table tr.selected td { background: var(--blue-bg); }
+.dup-drawer {
+  width: min(640px, 100vw);
+  max-height: 100dvh;
+  background: var(--panel);
+  border-left: 1px solid var(--line-strong);
+  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.45);
+  padding: calc(1rem + env(safe-area-inset-top, 0px)) 1.15rem calc(1.6rem + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dup-pair {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  padding: 0.7rem 0.8rem;
+  margin-bottom: 0.75rem;
+}
+.dup-pair-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.76rem;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.dup-pair-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+}
+.dup-card {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-inner);
+  background: var(--panel);
+  padding: 0.55rem 0.65rem;
+  font-size: 0.8rem;
+}
+.dup-card.is-keep { border-color: rgba(52, 211, 153, 0.55); }
+.dup-card.is-drop { border-color: rgba(251, 113, 133, 0.45); opacity: 0.9; }
+.dup-role {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  margin-bottom: 0.3rem;
+}
+.dup-card.is-keep .dup-role { background: var(--green-bg); color: var(--green); }
+.dup-card.is-drop .dup-role { background: var(--red-bg); color: var(--red); }
+.dup-card .dup-title { font-weight: 700; margin-bottom: 0.2rem; overflow-wrap: anywhere; }
+.dup-card .dup-meta { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); line-height: 1.45; }
+.dup-pair-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.55rem;
+  justify-content: flex-end;
+}
 @media (max-width: 768px) {
+  .dup-pair-grid { grid-template-columns: 1fr; }
+  table.logs-table td.col-check { width: auto; justify-content: flex-start; }
   .logs-toolbar .actions { width: 100%; margin-left: 0; }
   .logs-toolbar .actions button { flex: 1 1 auto; }
   .logs-table-wrap { max-height: none; overflow: visible; border: 0; background: transparent; }
@@ -369,12 +505,29 @@ const RECENT_LIMIT = 50;
 
 const state = {
   rows: [],
+  total: 0,
+  offset: 0,
   sortKey: 'timestamp',
   sortDir: 'desc',
   tab: 'recent',
-  filter: { q: '', status: '', content_type: '', source: '', series_key: '' },
+  filter: {
+    q: '',
+    status: '',
+    content_type: '',
+    source: '',
+    series_key: '',
+    activity: '',
+    language: '',
+    date: '',
+    date_from: '',
+    date_to: '',
+  },
   limit: 200,
   editingId: null,
+  editingOrigTsInput: '',
+  editingTsDirty: false,
+  selectedIds: new Set(),
+  dupPairs: [],
 };
 
 function currentTab(){
@@ -393,6 +546,7 @@ function paintTabs(){
 function setTab(tabId){
   if(!LOG_TABS.some(t => t.id === tabId)) return;
   state.tab = tabId;
+  state.offset = 0;
   // Recent always newest-first
   if(tabId === 'recent'){
     state.sortKey = 'timestamp';
@@ -466,9 +620,50 @@ function epLabel(e){
   if(en!=null && !Number.isNaN(en) && en!==0) return `E${String(en).padStart(2,'0')}`;
   return '';
 }
+function pad2(n){
+  return String(n).padStart(2, '0');
+}
+function parseUtcIso(ts){
+  if(!ts) return null;
+  let s = String(ts).trim();
+  if(!s) return null;
+  if(s.includes(' ') && !s.includes('T')) s = s.replace(' ', 'T');
+  if(!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)) s += 'Z';
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+function utcIsoToLocalInput(ts){
+  const d = parseUtcIso(ts);
+  if(!d) return '';
+  return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+function localInputToUtcIso(tsRaw){
+  const m = String(tsRaw || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/);
+  if(!m) return null;
+  const d = new Date(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    Number(m[4]),
+    Number(m[5]),
+    Number(m[6] || 0),
+    0
+  );
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+function tzOffsetForDate(dateStr){
+  const m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(m){
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+    if(!Number.isNaN(d.getTime())) return d.getTimezoneOffset();
+  }
+  return new Date().getTimezoneOffset();
+}
 function fmtWhen(ts){
   if(!ts) return '—';
-  return String(ts).slice(0,19).replace('T',' ');
+  const d = parseUtcIso(ts);
+  if(!d) return String(ts).slice(0,19).replace('T',' ');
+  return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 function statusBadge(st){
   const s = (st||'').toLowerCase();
@@ -520,28 +715,176 @@ function paintSortHeaders(){
     ind.textContent = on ? (state.sortDir === 'asc' ? '▲' : '▼') : '';
   });
 }
+function renderPagination(){
+  const bar = document.getElementById('logs-pagination');
+  const info = document.getElementById('logs-page-info');
+  const prevBtn = document.getElementById('btn-prev-page');
+  const nextBtn = document.getElementById('btn-next-page');
+  if(!bar || !info) return;
+  const total = Math.max(state.total || 0, state.rows.length);
+  const pageSize = Math.max(1, state.limit || 50);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const curPage = Math.min(totalPages, Math.floor((state.offset || 0) / pageSize) + 1);
+  info.textContent = `Page ${curPage} of ${totalPages} (${total} total)`;
+  if(prevBtn) prevBtn.disabled = curPage <= 1;
+  if(nextBtn) nextBtn.disabled = curPage >= totalPages;
+}
+function prevPage(){
+  if(state.offset <= 0) return;
+  state.offset = Math.max(0, state.offset - state.limit);
+  loadLogs();
+}
+function nextPage(){
+  if(state.offset + state.limit >= state.total) return;
+  state.offset = state.offset + state.limit;
+  loadLogs();
+}
+function syncSelectAllCheckbox(){
+  const allChk = document.getElementById('chk-select-all');
+  if(!allChk) return;
+  if(!state.rows.length){
+    allChk.checked = false;
+    allChk.indeterminate = false;
+    return;
+  }
+  let checkedCount = 0;
+  for(const r of state.rows){
+    if(state.selectedIds.has(r.id)) checkedCount++;
+  }
+  allChk.checked = checkedCount === state.rows.length;
+  allChk.indeterminate = checkedCount > 0 && checkedCount < state.rows.length;
+}
+function paintBulkToolbar(){
+  const bar = document.getElementById('bulk-toolbar');
+  const cnt = document.getElementById('bulk-count');
+  const delBtn = document.getElementById('bulk-delete-btn');
+  if(!bar) return;
+  const n = state.selectedIds.size;
+  bar.hidden = n === 0;
+  if(cnt) cnt.textContent = `${n} selected`;
+  if(delBtn && delBtn.dataset.armed === '1'){
+    delBtn.dataset.armed = '';
+    delBtn.classList.remove('is-armed');
+    delBtn.textContent = 'Delete selected';
+  }
+  syncSelectAllCheckbox();
+}
+function toggleRowSelect(id, checked){
+  if(checked) state.selectedIds.add(id);
+  else state.selectedIds.delete(id);
+  const tr = document.querySelector(`table.logs-table tbody tr[data-id="${id}"]`);
+  if(tr) tr.classList.toggle('selected', !!checked);
+  paintBulkToolbar();
+}
+function toggleSelectAll(checked){
+  for(const r of state.rows){
+    if(checked) state.selectedIds.add(r.id);
+    else state.selectedIds.delete(r.id);
+  }
+  document.querySelectorAll('table.logs-table tbody input.row-chk').forEach(chk => {
+    chk.checked = !!checked;
+    const tr = chk.closest('tr');
+    if(tr) tr.classList.toggle('selected', !!checked);
+  });
+  paintBulkToolbar();
+}
+function clearSelection(){
+  state.selectedIds.clear();
+  document.querySelectorAll('table.logs-table tbody input.row-chk').forEach(chk => {
+    chk.checked = false;
+    const tr = chk.closest('tr');
+    if(tr) tr.classList.remove('selected');
+  });
+  paintBulkToolbar();
+}
+function armOrBulkDelete(btn){
+  if(!btn) return;
+  if(btn.dataset.armed === '1'){
+    runBulkAction('delete');
+    return;
+  }
+  btn.dataset.armed = '1';
+  btn.classList.add('is-armed');
+  btn.textContent = `Confirm delete (${state.selectedIds.size})?`;
+  if(btn._armTimer) clearTimeout(btn._armTimer);
+  btn._armTimer = setTimeout(()=>{
+    if(btn.dataset.armed === '1'){
+      btn.dataset.armed = '';
+      btn.classList.remove('is-armed');
+      btn.textContent = 'Delete selected';
+    }
+  }, 4500);
+}
+async function runBulkAction(action){
+  const ids = [...state.selectedIds];
+  if(!ids.length){ setMsg('Select at least one log first', 'err'); return; }
+  const payload = { ids, action };
+  if(action === 'relink'){
+    const sk = (document.getElementById('bulk-series-key')?.value || '').trim();
+    if(!sk){ setMsg('Enter a target series_key to relink', 'err'); document.getElementById('bulk-series-key')?.focus(); return; }
+    payload.series_key = sk;
+  } else if(action === 'set_type'){
+    const ct = document.getElementById('bulk-type')?.value || '';
+    if(!ct){ setMsg('Choose a content type', 'err'); return; }
+    payload.content_type = ct;
+  } else if(action === 'set_status'){
+    const st = document.getElementById('bulk-status')?.value || '';
+    if(!st){ setMsg('Choose a Tadoku status', 'err'); return; }
+    payload.tadoku_status = st;
+  }
+  setMsg(`Applying bulk ${action} to ${ids.length} log(s)…`);
+  try{
+    const r = await fetch('/api/logs/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    let j = null;
+    try{ j = await r.json(); }catch(e){}
+    if(!r.ok){
+      setMsg(j && j.detail ? String(j.detail) : 'Bulk action failed', 'err');
+      return;
+    }
+    const summary = action === 'delete'
+      ? `Deleted ${j.deleted} log(s)`
+      : `Updated ${j.updated} of ${j.matched} log(s)`;
+    state.selectedIds.clear();
+    paintBulkToolbar();
+    await loadLogs();
+    setMsg(summary, 'ok');
+  }catch(e){
+    setMsg('Bulk action failed (network)', 'err');
+  }
+}
 function renderTable(){
   const tb = document.getElementById('logs-tbody');
   const meta = document.getElementById('logs-meta');
   if(!tb) return;
   const rows = sortedRows();
   const tab = currentTab();
+  const total = Math.max(state.total || 0, rows.length);
+  const startIdx = rows.length ? (state.offset + 1) : 0;
+  const endIdx = state.offset + rows.length;
   if(meta){
     const tabLabel = tab.label || state.tab;
     meta.textContent = rows.length
-      ? `${tabLabel} · ${rows.length} log(s) · click headers to sort · Edit opens full form`
-      : `No logs in ${tabLabel}. Try another type or clear search.`;
+      ? `${tabLabel} · showing ${startIdx}–${endIdx} of ${total} log(s) · click headers to sort · Edit opens full form`
+      : `No logs in ${tabLabel}. Try adjusting filters or clearing search.`;
   }
   paintSortHeaders();
+  renderPagination();
   if(!rows.length){
-    tb.innerHTML = `<tr><td colspan="12" class="empty-q" style="border:0">Nothing here. Adjust filters or use + Quick Log above.</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="13" class="empty-q" style="border:0">Nothing here. Adjust filters or use + Quick Log above.</td></tr>`;
+    paintBulkToolbar();
     return;
   }
   tb.innerHTML = rows.map(e=>{
     const tt = e.title || e.tadoku_title || '';
     const ep = epLabel(e);
     const tip = e.tadoku_title && e.tadoku_title!==tt ? e.tadoku_title : tt;
-    return `<tr data-id="${e.id}">
+    const isSel = state.selectedIds.has(e.id);
+    return `<tr data-id="${e.id}" class="${isSel?'selected':''}">
+      <td class="col-check"><input type="checkbox" class="row-chk" data-id="${e.id}" aria-label="Select log #${e.id}"${isSel?' checked':''} onchange="toggleRowSelect(${e.id}, this.checked)"/></td>
       <td class="col-id col-hide-md" data-label="ID">#${e.id}</td>
       <td class="mono" data-label="When">${escapeHtml(fmtWhen(e.timestamp))}</td>
       <td data-label="Type">${escapeHtml(e.content_type||'')}</td>
@@ -561,6 +904,7 @@ function renderTable(){
       </td>
     </tr>`;
   }).join('');
+  paintBulkToolbar();
 }
 /** First click → Confirm?; second click deletes. */
 function armOrDeleteLogRow(btn){
@@ -633,24 +977,41 @@ function bindSortHeaders(){
     }
   });
 }
+function onDateRangeInput(){
+  if(state.filter.date){
+    state.filter.date = '';
+    paintDateBanner();
+  }
+  resetAndLoadLogs();
+}
+function resetAndLoadLogs(){
+  state.offset = 0;
+  loadLogs();
+}
 function readFilters(){
   state.filter.q = (document.getElementById('f-q')?.value || '').trim();
   state.filter.status = document.getElementById('f-status')?.value || '';
   state.filter.source = document.getElementById('f-source')?.value || '';
   // Type from toolbar select (independent of Recent/All scope)
   state.filter.content_type = document.getElementById('f-type')?.value || '';
-  // series_key is sticky from URL/Progress deep-link until cleared (not in toolbar form)
+  state.filter.activity = document.getElementById('f-activity')?.value || '';
+  state.filter.language = (document.getElementById('f-language')?.value || '').trim();
+  state.filter.date_from = (document.getElementById('f-date-from')?.value || '').trim();
+  state.filter.date_to = (document.getElementById('f-date-to')?.value || '').trim();
+  // series_key & single date are sticky from URL deep-links until cleared
   const limEl = document.getElementById('f-limit');
-  if(state.tab === 'recent' && !state.filter.series_key){
+  const hasDeepFilter = Boolean(state.filter.series_key || state.filter.date || state.filter.date_from || state.filter.date_to);
+  if(state.tab === 'recent' && !hasDeepFilter){
     state.limit = RECENT_LIMIT;
   } else {
     const lim = parseInt(limEl?.value || '200', 10);
     state.limit = isNaN(lim) ? 200 : Math.min(500, Math.max(20, lim));
   }
-  // Hide limit control on Recent (fixed window) unless series deep-link forces All
+  // Hide limit control on Recent (fixed window) unless deep-link/date filter is active
   const limField = document.getElementById('f-limit-wrap');
-  if(limField) limField.classList.toggle('hidden-by-tab', state.tab === 'recent' && !state.filter.series_key);
+  if(limField) limField.classList.toggle('hidden-by-tab', state.tab === 'recent' && !hasDeepFilter);
   paintSeriesBanner();
+  paintDateBanner();
 }
 function paintSeriesBanner(){
   const ban = document.getElementById('series-filter-banner');
@@ -669,6 +1030,7 @@ function paintSeriesBanner(){
 }
 function clearSeriesFilter(){
   state.filter.series_key = '';
+  state.offset = 0;
   try{
     const u = new URL(window.location.href);
     u.searchParams.delete('series_key');
@@ -677,17 +1039,66 @@ function clearSeriesFilter(){
   paintSeriesBanner();
   loadLogs();
 }
+function paintDateBanner(){
+  const ban = document.getElementById('date-filter-banner');
+  if(!ban) return;
+  const d = (state.filter.date || '').trim();
+  if(!d){
+    ban.hidden = true;
+    ban.innerHTML = '';
+    return;
+  }
+  ban.hidden = false;
+  ban.innerHTML =
+    `<span>Date filter: <code class="mono">${escapeHtml(d)}</code></span>` +
+    `<button type="button" class="secondary" id="btn-clear-date">Clear date</button>`;
+  document.getElementById('btn-clear-date')?.addEventListener('click', clearDateFilter);
+}
+function clearDateFilter(){
+  state.filter.date = '';
+  state.offset = 0;
+  try{
+    const u = new URL(window.location.href);
+    u.searchParams.delete('date');
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+  }catch(e){}
+  paintDateBanner();
+  loadLogs();
+}
 function applyUrlParams(){
   try{
     const u = new URL(window.location.href);
     const sk = (u.searchParams.get('series_key') || '').trim();
     const q = (u.searchParams.get('q') || '').trim();
+    const dateVal = (u.searchParams.get('date') || '').trim();
+    const dateFrom = (u.searchParams.get('date_from') || '').trim();
+    const dateTo = (u.searchParams.get('date_to') || '').trim();
+    const act = (u.searchParams.get('activity') || '').trim();
+    const lang = (u.searchParams.get('language') || '').trim();
+    const src = (u.searchParams.get('source') || '').trim();
+    const st = (u.searchParams.get('tadoku_status') || u.searchParams.get('status') || '').trim();
     if(sk){
       state.filter.series_key = sk;
       // Deep-link from Progress: show full series history, not Recent window
       state.tab = 'all';
       const limEl = document.getElementById('f-limit');
       if(limEl && (!limEl.value || Number(limEl.value) < 200)) limEl.value = '200';
+    }
+    if(dateVal){
+      state.filter.date = dateVal;
+      state.tab = 'all';
+    }
+    if(dateFrom){
+      state.filter.date_from = dateFrom;
+      const el = document.getElementById('f-date-from');
+      if(el) el.value = dateFrom;
+      state.tab = 'all';
+    }
+    if(dateTo){
+      state.filter.date_to = dateTo;
+      const el = document.getElementById('f-date-to');
+      if(el) el.value = dateTo;
+      state.tab = 'all';
     }
     if(q){
       state.filter.q = q;
@@ -699,43 +1110,110 @@ function applyUrlParams(){
       const ft = document.getElementById('f-type');
       if(ft){ ft.value = ct; state.filter.content_type = ct; }
     }
+    if(act){
+      const fa = document.getElementById('f-activity');
+      if(fa){ fa.value = act; state.filter.activity = act; }
+    }
+    if(lang){
+      const fl = document.getElementById('f-language');
+      if(fl){ fl.value = lang; state.filter.language = lang; }
+    }
+    if(src){
+      const fs = document.getElementById('f-source');
+      if(fs){ fs.value = src; state.filter.source = src; }
+    }
+    if(st){
+      const fst = document.getElementById('f-status');
+      if(fst){ fst.value = st; state.filter.status = st; }
+    }
   }catch(e){}
 }
 function syncLogsUrl(){
   try{
     const u = new URL(window.location.href);
-    if(state.filter.series_key) u.searchParams.set('series_key', state.filter.series_key);
-    else u.searchParams.delete('series_key');
-    if(state.filter.q) u.searchParams.set('q', state.filter.q);
-    else u.searchParams.delete('q');
+    const setOrDel = (k, v) => { if(v) u.searchParams.set(k, v); else u.searchParams.delete(k); };
+    setOrDel('series_key', state.filter.series_key);
+    setOrDel('q', state.filter.q);
+    setOrDel('date', state.filter.date);
+    setOrDel('date_from', state.filter.date_from);
+    setOrDel('date_to', state.filter.date_to);
+    setOrDel('activity', state.filter.activity);
+    setOrDel('language', state.filter.language);
     history.replaceState(null, '', u.pathname + u.search + u.hash);
   }catch(e){}
 }
-async function loadLogs(){
-  readFilters();
-  paintTabs();
-  syncLogsUrl();
+function buildFilterParams({ includePaging = false } = {}){
   const params = new URLSearchParams();
-  params.set('limit', String(state.limit));
+  if(includePaging){
+    params.set('limit', String(state.limit));
+    if(state.offset > 0) params.set('offset', String(state.offset));
+  }
   if(state.filter.q) params.set('q', state.filter.q);
   if(state.filter.status) params.set('tadoku_status', state.filter.status);
   if(state.filter.content_type) params.set('content_type', state.filter.content_type);
   if(state.filter.source) params.set('source', state.filter.source);
   if(state.filter.series_key) params.set('series_key', state.filter.series_key);
+  if(state.filter.activity) params.set('activity', state.filter.activity);
+  if(state.filter.language) params.set('language', state.filter.language);
+  if(state.filter.date){
+    params.set('date', state.filter.date);
+    params.set('tz_offset_minutes', String(tzOffsetForDate(state.filter.date)));
+  } else {
+    if(state.filter.date_from) params.set('date_from', state.filter.date_from);
+    if(state.filter.date_to) params.set('date_to', state.filter.date_to);
+    if(state.filter.date_from || state.filter.date_to){
+      params.set('tz_offset_minutes', String(tzOffsetForDate(state.filter.date_from || state.filter.date_to)));
+    }
+  }
+  return params;
+}
+function exportLogs(fmt){
+  readFilters();
+  const params = buildFilterParams({ includePaging: false });
+  params.set('format', fmt === 'json' ? 'json' : 'csv');
+  const url = '/api/logs/export?' + params.toString();
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setMsg(`Exporting filtered ${fmt.toUpperCase()}…`, 'ok');
+}
+async function loadLogs(){
+  readFilters();
+  paintTabs();
+  syncLogsUrl();
+  const params = buildFilterParams({ includePaging: true });
   setMsg('Loading…');
   try{
     const r = await fetch('/api/logs?' + params.toString());
     if(!r.ok) throw new Error('HTTP ' + r.status);
+    const totalHdr = r.headers.get('X-Total-Count');
     const data = await r.json();
     state.rows = Array.isArray(data) ? data : [];
+    const parsedTotal = totalHdr != null && totalHdr !== '' ? parseInt(totalHdr, 10) : NaN;
+    state.total = Number.isNaN(parsedTotal) ? state.rows.length : parsedTotal;
+    if(state.offset > 0 && state.offset >= state.total && state.total > 0){
+      const lastPage = Math.max(0, Math.floor((state.total - 1) / state.limit));
+      state.offset = lastPage * state.limit;
+      return loadLogs();
+    }
+    // Keep selection scoped to currently visible rows
+    const visible = new Set(state.rows.map(row => row.id));
+    for(const id of [...state.selectedIds]){
+      if(!visible.has(id)) state.selectedIds.delete(id);
+    }
     renderTable();
     const tab = currentTab();
-    const sk = state.filter.series_key
-      ? ` · series ${state.filter.series_key}`
-      : '';
-    setMsg(`${tab.label}: ${state.rows.length} log(s)${sk}`, 'ok');
+    const extras = [];
+    if(state.filter.series_key) extras.push(`series ${state.filter.series_key}`);
+    if(state.filter.date) extras.push(`date ${state.filter.date}`);
+    const extraStr = extras.length ? ' · ' + extras.join(' · ') : '';
+    setMsg(`${tab.label}: ${state.rows.length} of ${state.total} log(s)${extraStr}`, 'ok');
   }catch(e){
     state.rows = [];
+    state.total = 0;
     renderTable();
     setMsg('Failed to load logs', 'err');
   }
@@ -779,7 +1257,9 @@ function openEdit(id){
   const overlay = document.getElementById('edit-overlay');
   const body = document.getElementById('edit-body');
   if(!overlay || !body) return;
-  const ts = e.timestamp ? String(e.timestamp).slice(0,16) : '';
+  const ts = utcIsoToLocalInput(e.timestamp);
+  state.editingOrigTsInput = ts;
+  state.editingTsDirty = false;
   body.innerHTML = `
     <div class="drawer-head">
       <h2>Edit log #${e.id}</h2>
@@ -838,8 +1318,10 @@ function openEdit(id){
         <select id="ed-mode">${optionsHtml(TADOKU_MODES, e.tadoku_mode)}</select>
       </div>
     </div>
-    <label for="ed-ts">Timestamp (local ISO)</label>
-    <input id="ed-ts" type="datetime-local" value="${escapeHtml(ts)}"/>
+    <label for="ed-ts">Timestamp (local time)</label>
+    <input id="ed-ts" type="datetime-local" step="1" value="${escapeHtml(ts)}" oninput="state.editingTsDirty=true" onchange="state.editingTsDirty=true"/>
+    <label for="ed-lang">Language</label>
+    <input id="ed-lang" value="${escapeHtml(e.language||'ja')}" placeholder="ja"/>
     <label for="ed-notes">Notes</label>
     <input id="ed-notes" value="${escapeHtml(e.notes||'')}"/>
     <label for="ed-tags">Tags</label>
@@ -853,11 +1335,15 @@ function openEdit(id){
   overlay.classList.add('open');
   overlay.setAttribute('aria-hidden', 'false');
   setBackgroundInert(true);
+  const tsEl = document.getElementById('ed-ts');
+  if(tsEl) state.editingOrigTsInput = tsEl.value || ts;
   const firstInput = document.getElementById('ed-title');
   if(firstInput) setTimeout(()=>firstInput.focus(), 20);
 }
 function closeEdit(){
   state.editingId = null;
+  state.editingOrigTsInput = '';
+  state.editingTsDirty = false;
   const overlay = document.getElementById('edit-overlay');
   if(overlay){
     overlay.classList.remove('open');
@@ -892,10 +1378,22 @@ async function saveEdit(){
     notes: document.getElementById('ed-notes').value || null,
     tags: document.getElementById('ed-tags').value.trim() || null,
   };
-  const tsRaw = document.getElementById('ed-ts').value;
+  const langEl = document.getElementById('ed-lang');
+  if(langEl && langEl.value.trim()){
+    body.language = langEl.value.trim();
+  }
+  const tsRaw = (document.getElementById('ed-ts')?.value || '').trim();
   if(tsRaw){
-    // datetime-local → ISO; treat as local then send as-is with seconds
-    body.timestamp = tsRaw.length === 16 ? tsRaw + ':00' : tsRaw;
+    const origUtc = localInputToUtcIso(state.editingOrigTsInput);
+    const curUtc = localInputToUtcIso(tsRaw);
+    if(!curUtc && state.editingTsDirty){
+      setDrawerMsg('Invalid timestamp', 'err');
+      document.getElementById('ed-ts')?.focus();
+      return;
+    }
+    if(curUtc && curUtc !== origUtc){
+      body.timestamp = curUtc;
+    }
   }
   if(!body.title){ setDrawerMsg('Title required', 'err'); document.getElementById('ed-title')?.focus(); return; }
   if(!(body.amount > 0)){ setDrawerMsg('Amount must be > 0', 'err'); document.getElementById('ed-amount')?.focus(); return; }
@@ -951,8 +1449,145 @@ async function deleteEdit(btn){
 }
 function onOverlayClick(ev){
   if(ev.target && ev.target.id === 'edit-overlay') closeEdit();
+  if(ev.target && ev.target.id === 'dup-overlay') closeDuplicatesModal();
+}
+function setDupMsg(t, kind){
+  const el = document.getElementById('dup-drawer-msg');
+  if(!el) return;
+  el.textContent = t || '';
+  el.className = 'form-msg drawer-msg' + (kind ? ' ' + kind : '');
+}
+async function openDuplicatesModal(){
+  _drawerReturnFocus = document.activeElement;
+  const overlay = document.getElementById('dup-overlay');
+  const body = document.getElementById('dup-body');
+  if(!overlay || !body) return;
+  body.innerHTML = `
+    <div class="drawer-head">
+      <h2>Duplicate log candidates</h2>
+      <button type="button" class="secondary drawer-close" onclick="closeDuplicatesModal()" aria-label="Close">×</button>
+    </div>
+    <p class="drawer-sub">Cross-source or same-day overlapping logs. Merging preserves pushed Tadoku IDs and combines notes/tags.</p>
+    <div id="dup-drawer-msg" class="form-msg drawer-msg" role="status" aria-live="polite">Scanning…</div>
+    <div id="dup-list"></div>`;
+  overlay.classList.add('open');
+  overlay.setAttribute('aria-hidden', 'false');
+  setBackgroundInert(true);
+  try{
+    const r = await fetch('/api/logs/duplicates');
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    state.dupPairs = Array.isArray(data.pairs) ? data.pairs.map(p => ({
+      ...p,
+      keep_id: p.suggested_keep_id,
+      drop_id: p.suggested_drop_id,
+    })) : [];
+    renderDuplicatesList();
+  }catch(e){
+    state.dupPairs = [];
+    setDupMsg('Failed to scan duplicates', 'err');
+  }
+}
+function closeDuplicatesModal(){
+  const overlay = document.getElementById('dup-overlay');
+  if(overlay){
+    overlay.classList.remove('open');
+    overlay.setAttribute('aria-hidden', 'true');
+  }
+  setBackgroundInert(false);
+  if(_drawerReturnFocus && typeof _drawerReturnFocus.focus === 'function' && _drawerReturnFocus.isConnected){
+    _drawerReturnFocus.focus();
+  }
+  _drawerReturnFocus = null;
+}
+function dupCardHtml(log, role){
+  const ep = epLabel(log);
+  const remote = log.tadoku_remote_id ? ` · remote ${escapeHtml(log.tadoku_remote_id)}` : '';
+  return `<div class="dup-card ${role==='keep'?'is-keep':'is-drop'}">
+    <span class="dup-role">${role==='keep'?'Keep':'Drop'} · #${log.id}</span>
+    <div class="dup-title">${escapeHtml(log.title||'')}</div>
+    <div class="dup-meta">
+      <div>${escapeHtml(fmtWhen(log.timestamp))}</div>
+      <div>${escapeHtml(log.source||'')} · ${escapeHtml(log.content_type||'')}${ep?' · '+escapeHtml(ep):''}</div>
+      <div>${escapeHtml(String(log.amount))} ${escapeHtml(log.unit||'')} · ${statusBadge(log.tadoku_status)}${remote}</div>
+      ${log.notes?`<div>Notes: ${escapeHtml(log.notes)}</div>`:''}
+      ${log.tags?`<div>Tags: ${escapeHtml(log.tags)}</div>`:''}
+    </div>
+  </div>`;
+}
+function renderDuplicatesList(){
+  const host = document.getElementById('dup-list');
+  if(!host) return;
+  if(!state.dupPairs.length){
+    setDupMsg('No duplicate candidates found.', 'ok');
+    host.innerHTML = '';
+    return;
+  }
+  setDupMsg(`Found ${state.dupPairs.length} candidate pair(s).`, 'ok');
+  host.innerHTML = state.dupPairs.map((p, idx) => {
+    const keepLog = p.log_a.id === p.keep_id ? p.log_a : p.log_b;
+    const dropLog = p.log_a.id === p.drop_id ? p.log_a : p.log_b;
+    const diffLabel = p.time_diff_minutes < 60
+      ? `${Math.round(p.time_diff_minutes)}m apart`
+      : `${(p.time_diff_minutes / 60).toFixed(1)}h apart`;
+    return `<div class="dup-pair" data-pair-idx="${idx}">
+      <div class="dup-pair-head">
+        <span>${escapeHtml(p.reason)}</span>
+        <span>${escapeHtml(diffLabel)}</span>
+      </div>
+      <div class="dup-pair-grid">
+        ${dupCardHtml(keepLog, 'keep')}
+        ${dupCardHtml(dropLog, 'drop')}
+      </div>
+      <div class="dup-pair-actions">
+        <button type="button" class="secondary" onclick="swapDuplicatePair(${idx})">Swap keep/drop</button>
+        <button type="button" class="primary" onclick="mergeDuplicatePair(${idx}, this)">Merge (keep #${keepLog.id})</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+function swapDuplicatePair(idx){
+  const p = state.dupPairs[idx];
+  if(!p) return;
+  const tmp = p.keep_id;
+  p.keep_id = p.drop_id;
+  p.drop_id = tmp;
+  renderDuplicatesList();
+}
+async function mergeDuplicatePair(idx, btn){
+  const p = state.dupPairs[idx];
+  if(!p) return;
+  if(btn){ btn.disabled = true; btn.textContent = 'Merging…'; }
+  setDupMsg(`Merging #${p.drop_id} into #${p.keep_id}…`);
+  try{
+    const r = await fetch('/api/logs/merge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keep_id: p.keep_id, drop_id: p.drop_id }),
+    });
+    let j = null;
+    try{ j = await r.json(); }catch(e){}
+    if(!r.ok){
+      setDupMsg(j && j.detail ? String(j.detail) : 'Merge failed', 'err');
+      if(btn){ btn.disabled = false; btn.textContent = `Merge (keep #${p.keep_id})`; }
+      return;
+    }
+    const droppedId = p.drop_id;
+    state.dupPairs = state.dupPairs.filter(item => item.log_a.id !== droppedId && item.log_b.id !== droppedId);
+    renderDuplicatesList();
+    setDupMsg(`Merged #${droppedId} → kept #${j.id} (${j.tadoku_status})`, 'ok');
+    setMsg(`Merged duplicate #${droppedId} into #${j.id}`, 'ok');
+    await loadLogs();
+  }catch(e){
+    setDupMsg('Merge failed (network)', 'err');
+    if(btn){ btn.disabled = false; btn.textContent = `Merge (keep #${p.keep_id})`; }
+  }
 }
 document.addEventListener('keydown', (ev)=>{
+  const dupOverlay = document.getElementById('dup-overlay');
+  if(dupOverlay && dupOverlay.classList.contains('open')){
+    if(ev.key === 'Escape'){ ev.preventDefault(); closeDuplicatesModal(); return; }
+  }
   const overlay = document.getElementById('edit-overlay');
   if(!overlay || !overlay.classList.contains('open')) return;
   if(ev.key === 'Escape'){ ev.preventDefault(); closeEdit(); return; }
@@ -1035,23 +1670,35 @@ def logs_page() -> str:
   </div>
 
   <div class="series-filter-banner" id="series-filter-banner" hidden></div>
+  <div class="series-filter-banner" id="date-filter-banner" hidden></div>
 
   <div class="logs-toolbar" role="search">
     <div class="field grow">
       <label for="f-q">Search</label>
       <input id="f-q" type="search" placeholder="Title, series key, notes…" autocomplete="off"
-        onkeydown="if(event.key==='Enter')loadLogs()"/>
+        onkeydown="if(event.key==='Enter')resetAndLoadLogs()"/>
     </div>
     <div class="field">
       <label for="f-type">Type</label>
-      <select id="f-type" onchange="loadLogs()">
+      <select id="f-type" onchange="resetAndLoadLogs()">
         <option value="">All types</option>
         {type_opts}
       </select>
     </div>
     <div class="field">
+      <label for="f-activity">Activity</label>
+      <select id="f-activity" onchange="resetAndLoadLogs()">
+        <option value="">All</option>
+        <option value="listening">listening</option>
+        <option value="reading">reading</option>
+        <option value="writing">writing</option>
+        <option value="speaking">speaking</option>
+        <option value="study">study</option>
+      </select>
+    </div>
+    <div class="field">
       <label for="f-status">Status</label>
-      <select id="f-status" onchange="loadLogs()">
+      <select id="f-status" onchange="resetAndLoadLogs()">
         <option value="">All</option>
         <option value="pending">pending</option>
         <option value="ready">ready</option>
@@ -1063,14 +1710,33 @@ def logs_page() -> str:
     </div>
     <div class="field">
       <label for="f-source">Source</label>
-      <select id="f-source" onchange="loadLogs()">
+      <select id="f-source" onchange="resetAndLoadLogs()">
         <option value="">All</option>
         {source_opts}
       </select>
     </div>
+    <div class="field" style="flex:0 1 6.5rem;min-width:5.5rem">
+      <label for="f-language">Language</label>
+      <input id="f-language" type="text" list="logs-lang-list" placeholder="All (ja…)" autocomplete="off"
+        onchange="resetAndLoadLogs()" onkeydown="if(event.key==='Enter')resetAndLoadLogs()"/>
+      <datalist id="logs-lang-list">
+        <option value="ja"></option>
+        <option value="en"></option>
+        <option value="zh"></option>
+        <option value="ko"></option>
+      </datalist>
+    </div>
+    <div class="field" style="flex:0 1 9.5rem">
+      <label for="f-date-from">From</label>
+      <input id="f-date-from" type="date" onchange="onDateRangeInput()"/>
+    </div>
+    <div class="field" style="flex:0 1 9.5rem">
+      <label for="f-date-to">To</label>
+      <input id="f-date-to" type="date" onchange="onDateRangeInput()"/>
+    </div>
     <div class="field" id="f-limit-wrap" style="flex:0 0 5.5rem">
-      <label for="f-limit">Limit</label>
-      <select id="f-limit" onchange="loadLogs()">
+      <label for="f-limit">Per page</label>
+      <select id="f-limit" onchange="resetAndLoadLogs()">
         <option value="50">50</option>
         <option value="100">100</option>
         <option value="200" selected>200</option>
@@ -1079,8 +1745,38 @@ def logs_page() -> str:
     </div>
     <div class="actions">
       <button type="button" class="secondary" onclick="loadLogs()">Refresh</button>
+      <button type="button" class="secondary" id="btn-export-csv" onclick="exportLogs('csv')">Export CSV</button>
+      <button type="button" class="secondary" id="btn-export-json" onclick="exportLogs('json')">Export JSON</button>
+      <button type="button" class="secondary" id="btn-find-duplicates" onclick="openDuplicatesModal()">Find duplicates</button>
       <button type="button" class="primary" onclick="window.openQuickLog && window.openQuickLog()">+ Quick Log</button>
     </div>
+  </div>
+
+  <div class="bulk-toolbar" id="bulk-toolbar" hidden>
+    <span class="bulk-count" id="bulk-count">0 selected</span>
+    <span class="bulk-group">
+      <input id="bulk-series-key" type="text" placeholder="series_key (e.g. anime:…)" aria-label="Target series key"/>
+      <button type="button" class="secondary" onclick="runBulkAction('relink')">Relink</button>
+    </span>
+    <span class="bulk-group">
+      <select id="bulk-type" aria-label="Bulk content type">
+        {type_opts}
+      </select>
+      <button type="button" class="secondary" onclick="runBulkAction('set_type')">Set type</button>
+    </span>
+    <span class="bulk-group">
+      <select id="bulk-status" aria-label="Bulk Tadoku status">
+        <option value="pending">pending</option>
+        <option value="ready">ready</option>
+        <option value="pushed">pushed</option>
+        <option value="failed">failed</option>
+        <option value="skipped">skipped</option>
+        <option value="n/a">n/a</option>
+      </select>
+      <button type="button" class="secondary" onclick="runBulkAction('set_status')">Set status</button>
+    </span>
+    <button type="button" class="danger" id="bulk-delete-btn" onclick="armOrBulkDelete(this)">Delete selected</button>
+    <button type="button" class="secondary" onclick="clearSelection()">Clear</button>
   </div>
 
   <p class="logs-meta" id="logs-meta">loading…</p>
@@ -1090,6 +1786,7 @@ def logs_page() -> str:
     <table class="logs-table data-table">
       <thead>
         <tr>
+          <th class="col-check"><input type="checkbox" id="chk-select-all" aria-label="Select all visible rows" onchange="toggleSelectAll(this.checked)"/></th>
           <th data-sort="id" class="col-hide-md">ID</th>
           <th data-sort="timestamp">When</th>
           <th data-sort="content_type">Type</th>
@@ -1107,10 +1804,22 @@ def logs_page() -> str:
       <tbody id="logs-tbody"></tbody>
     </table>
   </div>
+
+  <div class="logs-pagination" id="logs-pagination" aria-label="Logs pagination">
+    <span class="page-info" id="logs-page-info">Page 1 of 1 (0 total)</span>
+    <div class="page-btns">
+      <button type="button" class="secondary" id="btn-prev-page" onclick="prevPage()" disabled>← Prev</button>
+      <button type="button" class="secondary" id="btn-next-page" onclick="nextPage()" disabled>Next →</button>
+    </div>
+  </div>
 </main>
 
 <div class="drawer-overlay" id="edit-overlay" aria-hidden="true" onclick="onOverlayClick(event)">
   <div class="edit-drawer" id="edit-body" role="dialog" aria-modal="true" aria-label="Edit log"></div>
+</div>
+
+<div class="drawer-overlay" id="dup-overlay" aria-hidden="true" onclick="onOverlayClick(event)">
+  <div class="dup-drawer" id="dup-body" role="dialog" aria-modal="true" aria-label="Duplicate logs"></div>
 </div>
 """
     body = body + f"<script>\n{LOGS_JS}\n</script>\n"

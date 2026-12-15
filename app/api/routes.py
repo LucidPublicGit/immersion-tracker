@@ -6,7 +6,7 @@ from typing import Optional
 
 import httpx
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
@@ -194,6 +194,7 @@ def post_log(body: LogCreate, db: Session = Depends(get_db)):
 
 @router.get("/logs", response_model=list[LogOut])
 def list_logs(
+    response: Response,
     db: Session = Depends(get_db),
     status: Optional[str] = Query(None, alias="tadoku_status"),
     content_type: Optional[str] = None,
@@ -203,28 +204,47 @@ def list_logs(
         None,
         description="Case-insensitive search across title, series_key, notes, tags",
     ),
+    date: Optional[str] = Query(
+        None,
+        description="Single calendar day YYYY-MM-DD (uses tz_offset_minutes if given, else UTC)",
+    ),
+    date_from: Optional[str] = Query(
+        None,
+        description="Inclusive start date YYYY-MM-DD or ISO datetime",
+    ),
+    date_to: Optional[str] = Query(
+        None,
+        description="Inclusive end date YYYY-MM-DD or ISO datetime",
+    ),
+    tz_offset_minutes: Optional[int] = Query(
+        None,
+        ge=-840,
+        le=840,
+        description="Client UTC offset in minutes west of UTC (JS getTimezoneOffset())",
+    ),
+    activity: Optional[str] = None,
+    language: Optional[str] = None,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ):
-    query = db.query(LogEntry)
-    if status:
-        query = query.filter(LogEntry.tadoku_status == status)
-    if content_type:
-        query = query.filter(LogEntry.content_type == content_type)
-    if source:
-        query = query.filter(LogEntry.source == source)
-    if series_key:
-        query = query.filter(LogEntry.series_key == series_key)
-    if q and q.strip():
-        like = f"%{q.strip()}%"
-        query = query.filter(
-            or_(
-                LogEntry.title.ilike(like),
-                LogEntry.series_key.ilike(like),
-                LogEntry.notes.ilike(like),
-                LogEntry.tags.ilike(like),
-            )
-        )
+    from app.api.logs_export import apply_log_filters
+
+    query = apply_log_filters(
+        db.query(LogEntry),
+        status=status,
+        content_type=content_type,
+        source=source,
+        series_key=series_key,
+        q=q,
+        date=date,
+        date_from=date_from,
+        date_to=date_to,
+        tz_offset_minutes=tz_offset_minutes,
+        activity=activity,
+        language=language,
+    )
+    total = query.count()
+    response.headers["X-Total-Count"] = str(total)
     rows = (
         query.order_by(LogEntry.timestamp.desc(), LogEntry.id.desc())
         .offset(offset)

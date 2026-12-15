@@ -347,3 +347,74 @@ class ProgressFixupBody(BaseModel):
     season_totals: Optional[str] = None
 
 
+class LogBulkActionBody(BaseModel):
+    """Bulk update/delete on selected log IDs."""
+
+    ids: list[int] = Field(..., min_length=1, max_length=500)
+    action: str = Field(
+        ...,
+        description="relink | set_type | set_status | delete",
+    )
+    series_key: Optional[str] = None
+    content_type: Optional[str] = None
+    tadoku_status: Optional[str] = None
+
+
+class LogBulkActionOut(BaseModel):
+    ok: bool = True
+    action: str
+    matched: int
+    updated: int = 0
+    deleted: int = 0
+    missing_ids: list[int] = Field(default_factory=list)
+
+
+class DuplicateLogSummary(BaseModel):
+    """Compact log summary returned inside duplicate-candidate pairs."""
+
+    id: int
+    timestamp: datetime
+    title: str
+    content_type: str
+    series_key: Optional[str] = None
+    season: Optional[int] = None
+    episode: Optional[int] = None
+    source: str
+    source_ref: Optional[str] = None
+    amount: float
+    unit: str
+    activity: str
+    language: str
+    tadoku_status: str
+    tadoku_mode: str
+    tadoku_remote_id: Optional[str] = None
+    tadoku_score_estimate: float = 0.0
+    notes: Optional[str] = None
+    tags: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
+class DuplicatePairOut(BaseModel):
+    log_a: DuplicateLogSummary
+    log_b: DuplicateLogSummary
+    suggested_keep_id: int
+    suggested_drop_id: int
+    cross_source: bool
+    reason: str
+    time_diff_minutes: float
+
+
+class DuplicateListOut(BaseModel):
+    pairs: list[DuplicatePairOut] = Field(default_factory=list)
+    total: int = 0
+
+
+class LogMergeBody(BaseModel):
+    """Merge two duplicate logs: retain keep_id (preserving pushed remote ID), delete drop_id."""
+
+    keep_id: int
+    drop_id: int
+
+
+
