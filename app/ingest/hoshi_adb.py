@@ -33,13 +33,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from app.ingest.hoshi_drive import BookFolder, ReadingStatDay, parse_statistics_json
+from app.ingest.hoshi_drive import (
+    BookFolder,
+    ReadingStatDay,
+    parse_bookdata_character_count,
+    parse_progress_timestamp_millis,
+    parse_statistics_json,
+)
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_PACKAGE = "moe.antimony.hoshi"
 STATISTICS_NAME = "statistics.json"
 METADATA_NAME = "metadata.json"
+BOOKMARK_CANDIDATES = ("bookmark.json", "progress.json")
 
 
 class HoshiAdbError(Exception):
@@ -52,6 +59,99 @@ class AdbDeviceBook:
     title: str
     days: list[ReadingStatDay]
     access_mode: str
+    position_chars: Optional[int] = None
+    book_total_chars: Optional[int] = None
+
+
+def _coerce_nonneg_int(val: Any) -> Optional[int]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        n = int(float(val))
+    except (TypeError, ValueError):
+        return None
+    return max(0, n)
+
+
+def _extract_total_chars(data: Any) -> Optional[int]:
+    if not isinstance(data, dict):
+        return None
+    for key in (
+        "characterCount",
+        "character_count",
+        "bookTotalChars",
+        "book_total_chars",
+        "totalCharacters",
+        "totalChars",
+        "charCount",
+    ):
+        if key in data and data[key] is not None:
+            val = _coerce_nonneg_int(data[key])
+            if val is not None and val > 0:
+                return val
+    return None
+
+
+def parse_bookmark_progress_json(
+    raw: str | bytes | dict[str, Any],
+    *,
+    metadata: Optional[dict[str, Any]] = None,
+) -> tuple[Optional[int], Optional[int]]:
+    """
+    Parse Hoshi/ttu bookmark or progress JSON into ``(position_chars, book_total_chars)``.
+
+    Handles both direct character counts (``exploredCharCount``, ``positionChars``,
+    ``charOffset``, …) and fractional ``progress`` when total characters are known.
+    """
+    data: Any
+    if isinstance(raw, (bytes, bytearray)):
+        raw = raw.decode("utf-8", errors="replace")
+    if isinstance(raw, str):
+        if not raw.strip():
+            return None, _extract_total_chars(metadata)
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            return None, _extract_total_chars(metadata)
+    else:
+        data = raw
+
+    total = _extract_total_chars(data) or _extract_total_chars(metadata)
+    if not isinstance(data, dict):
+        return None, total
+
+    pos: Optional[int] = None
+    for key in (
+        "exploredCharCount",
+        "explored_char_count",
+        "positionChars",
+        "position_chars",
+        "characterOffset",
+        "charOffset",
+        "currentCharCount",
+        "currentChar",
+    ):
+        if key in data and data[key] is not None:
+            pos = _coerce_nonneg_int(data[key])
+            if pos is not None:
+                break
+
+    if pos is None and total and total > 0:
+        for ratio_key in ("progress", "exploredProgress", "percent"):
+            raw_ratio = data.get(ratio_key)
+            if raw_ratio is None or isinstance(raw_ratio, bool):
+                continue
+            try:
+                ratio = float(raw_ratio)
+            except (TypeError, ValueError):
+                continue
+            if ratio_key == "percent" and ratio > 1.0:
+                ratio = ratio / 100.0
+            if 0.0 <= ratio <= 1.0:
+                pos = min(total, max(0, int(round(ratio * total))))
+                break
+
+    return pos, total
 
 
 def _which_adb(binary: str = "adb") -> str:
@@ -311,20 +411,93 @@ class HoshiAdbClient:
         root = self.books_root or "files/Books"
         return f"{root.rstrip('/')}/{folder}/{filename}"
 
-    def read_metadata_title(self, folder: str) -> str:
+    def read_metadata(self, folder: str) -> dict[str, Any]:
         via = self.access_mode == "run-as"
         raw = self._read_file(self._child_path(folder, METADATA_NAME), via_run_as=via)
         if not raw:
-            return folder
+            return {}
         try:
             data = json.loads(raw)
         except json.JSONDecodeError:
-            return folder
-        if not isinstance(data, dict):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def read_metadata_title(self, folder: str) -> str:
+        data = self.read_metadata(folder)
+        if not data:
             return folder
         renamed = str(data.get("renamedTitle") or "").strip()
         title = str(data.get("title") or "").strip()
         return renamed or title or folder
+
+    def read_progress(
+        self,
+        folder: str,
+        *,
+        metadata: Optional[dict[str, Any]] = None,
+    ) -> tuple[Optional[int], Optional[int]]:
+        """
+        Read optional bookmark/progress position and total characters from device.
+
+        Checks ``bookmark.json``, ``progress.json``, and versioned
+        ``progress*.json`` / ``bookmark*.json`` / ``bookdata*.zip`` siblings.
+        """
+        via = self.access_mode == "run-as"
+        pos: Optional[int] = None
+        total: Optional[int] = _extract_total_chars(metadata)
+
+        for fname in BOOKMARK_CANDIDATES:
+            raw = self._read_file(self._child_path(folder, fname), via_run_as=via)
+            if not raw or not raw.strip():
+                continue
+            p, t = parse_bookmark_progress_json(raw, metadata=metadata)
+            if t is not None and total is None:
+                total = t
+            if p is not None:
+                pos = p
+                break
+
+        if pos is None or total is None:
+            root = (self.books_root or "files/Books").rstrip("/")
+            children = self._list_dir_names(f"{root}/{folder}", via_run_as=via)
+            for name in children:
+                if name.startswith("bookdata_") and total is None:
+                    total = parse_bookdata_character_count(name) or total
+
+            if pos is None:
+                prog_candidates = [
+                    name
+                    for name in children
+                    if name.endswith(".json")
+                    and name not in BOOKMARK_CANDIDATES
+                    and (name.startswith("progress") or name.startswith("bookmark"))
+                ]
+                prog_candidates.sort(
+                    key=lambda n: (
+                        parse_progress_timestamp_millis(n)
+                        if parse_progress_timestamp_millis(n) is not None
+                        else -1,
+                        n,
+                    ),
+                    reverse=True,
+                )
+                for fname in prog_candidates:
+                    raw = self._read_file(self._child_path(folder, fname), via_run_as=via)
+                    if not raw or not raw.strip():
+                        continue
+                    meta_for_parse = (
+                        {**(metadata or {}), "characterCount": total}
+                        if total is not None
+                        else metadata
+                    )
+                    p, t = parse_bookmark_progress_json(raw, metadata=meta_for_parse)
+                    if t is not None and total is None:
+                        total = t
+                    if p is not None:
+                        pos = p
+                        break
+
+        return pos, total
 
     def read_statistics(self, folder: str) -> list[ReadingStatDay]:
         via = self.access_mode == "run-as"
@@ -359,14 +532,20 @@ class HoshiAdbClient:
 
         out: list[AdbDeviceBook] = []
         for folder in self.list_book_folders():
-            title = self.read_metadata_title(folder)
+            meta = self.read_metadata(folder)
+            renamed = str(meta.get("renamedTitle") or "").strip()
+            meta_title = str(meta.get("title") or "").strip()
+            title = renamed or meta_title or folder
             days = self.read_statistics(folder)
+            pos, total = self.read_progress(folder, metadata=meta)
             out.append(
                 AdbDeviceBook(
                     folder=folder,
                     title=title,
                     days=days,
                     access_mode=mode,
+                    position_chars=pos,
+                    book_total_chars=total,
                 )
             )
         return out

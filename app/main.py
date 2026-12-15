@@ -17,6 +17,9 @@ from app.api.fushi_staging import router as fushi_staging_router
 from app.api.fushi_reconciliation import router as fushi_reconciliation_router
 from app.api.gsm_sync import router as gsm_sync_router
 from app.api.gsm_games import router as gsm_games_router
+from app.api.hoshi_ext import router as hoshi_ext_router
+from app.api.logs_export import router as logs_export_router
+from app.api.tadoku_contests import router as tadoku_contests_router
 from app.api.routes import router
 from app.core.config import get_settings
 from app.db.session import init_db
@@ -89,6 +92,11 @@ app.add_middleware(
 # Outer auth gate (runs after CORS on the way in — added last = outermost)
 app.add_middleware(UiBasicAuthMiddleware)
 
+# Mount logs_export_router BEFORE router so /logs/export and /logs/duplicates
+# match before /logs/{log_id}.
+app.include_router(logs_export_router, prefix="/api")
+app.include_router(tadoku_contests_router, prefix="/api")
+app.include_router(hoshi_ext_router, prefix="/api")
 app.include_router(router, prefix="/api")
 app.include_router(integrations_router, prefix="/api")
 app.include_router(fushi_preview_router)

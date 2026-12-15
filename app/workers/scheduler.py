@@ -220,6 +220,33 @@ def job_hoshi_idle_auto_submit() -> None:
         db.close()
 
 
+def job_hoshi_daily_time_export() -> None:
+    """Once per local day at/after configured hour: dump pending Hoshi buckets."""
+    db = _db_session()
+    try:
+        settings = get_settings()
+        hoshi = settings.yaml_config.hoshi
+        if not hoshi.enabled:
+            return
+        from app.ingest.hoshi_buckets import process_hoshi_daily_time_export
+        from app.sheets.state import mark_sheets_dirty
+
+        result = process_hoshi_daily_time_export(db)
+        if result.get("skipped"):
+            return
+        if result.get("created"):
+            logger.info("hoshi daily time-export job: %s", result.get("message"))
+            mark_sheets_dirty(db)
+        elif result.get("ok"):
+            logger.debug(
+                "hoshi daily time-export: %s", result.get("message") or result
+            )
+    except Exception:
+        logger.exception("hoshi daily time-export job failed")
+    finally:
+        db.close()
+
+
 def job_gsm_auto_export() -> None:
     """
     Finish pending GSM export/cursor sync (any mode), then when log_mode=auto
@@ -436,6 +463,16 @@ def start_scheduler() -> BackgroundScheduler | None:
             idle_check_secs,
             float(hoshi_cfg.auto_submit_idle_minutes or 0),
         )
+        _scheduler.add_job(
+            job_hoshi_daily_time_export,
+            "interval",
+            seconds=60,
+            id="hoshi_daily_time_export",
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=120,
+        )
+        logger.info("hoshi daily time-export check: every 60s")
 
     gsm_cfg = settings.yaml_config.gsm
     if getattr(gsm_cfg, "enabled", True):

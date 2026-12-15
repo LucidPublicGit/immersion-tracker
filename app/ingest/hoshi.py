@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 SOURCE = "hoshi"
 STATE_PREFIX = "hoshi:chars:"
+TIME_STATE_PREFIX = "hoshi:time:"
 LAST_POLL_KEY = "hoshi:last_poll"
 LAST_RESULT_KEY = "hoshi:last_result"
 
@@ -49,6 +50,7 @@ class HoshiDayDelta:
     last_statistic_modified: int
     position_chars: Optional[int] = None
     book_total_chars: Optional[int] = None
+    reading_time_delta: float = 0.0
 
 
 @dataclass
@@ -98,6 +100,10 @@ def _state_key(folder_id: str, date_key: str) -> str:
     return f"{STATE_PREFIX}{folder_id}:{date_key}"
 
 
+def _time_state_key(folder_id: str, date_key: str) -> str:
+    return f"{TIME_STATE_PREFIX}{folder_id}:{date_key}"
+
+
 def get_seen_chars(db: Session, folder_id: str, date_key: str) -> int:
     raw = get_state(db, _state_key(folder_id, date_key))
     if not raw:
@@ -112,6 +118,22 @@ def set_seen_chars(
     db: Session, folder_id: str, date_key: str, characters: int
 ) -> None:
     set_state(db, _state_key(folder_id, date_key), str(max(0, int(characters))))
+
+
+def get_seen_time(db: Session, folder_id: str, date_key: str) -> float:
+    raw = get_state(db, _time_state_key(folder_id, date_key))
+    if not raw:
+        return 0.0
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return 0.0
+
+
+def set_seen_time(
+    db: Session, folder_id: str, date_key: str, seconds: float
+) -> None:
+    set_state(db, _time_state_key(folder_id, date_key), f"{max(0.0, float(seconds)):.2f}")
 
 
 def series_key_for_title(title: str) -> str:
@@ -160,6 +182,7 @@ def apply_deltas(
     unit: str = "characters",  # noqa: ARG001
     tadoku_mode: Optional[str] = None,  # noqa: ARG001
     advance_credited_position: Optional[int] = None,
+    time_updates: Optional[list[tuple[str, str, float]]] = None,
 ) -> HoshiPollResult:
     """Bucket deltas as session fragments; maybe auto-submit logs."""
     from app.ingest.hoshi_buckets import (
@@ -181,7 +204,7 @@ def apply_deltas(
                 title=d.title,
                 date_key=d.date_key,
                 chars=float(d.delta),
-                seconds=0.0,
+                seconds=max(0.0, float(d.reading_time_delta or 0.0)),
                 remote_total_for_day=int(d.new_chars),
                 notes=notes,
                 position_chars=d.position_chars,
@@ -201,6 +224,8 @@ def apply_deltas(
     if not dry_run:
         for folder_id, date_key, chars in state_updates:
             set_seen_chars(db, folder_id, date_key, chars)
+        for folder_id, date_key, secs in (time_updates or []):
+            set_seen_time(db, folder_id, date_key, secs)
         # Progress-only updates (no char delta) still refresh position
         pos = None
         total = None
@@ -265,6 +290,7 @@ def ingest_book_days(
     )
 
     seen: dict[tuple[str, str], int] = {}
+    seen_time: dict[tuple[str, str], float] = {}
     for day in days:
         key = _state_key(book.id, day.date_key)
         raw = get_state(db, key)
@@ -273,6 +299,12 @@ def ingest_book_days(
                 seen[(book.id, day.date_key)] = max(0, int(raw))
             except ValueError:
                 seen[(book.id, day.date_key)] = 0
+        raw_t = get_state(db, _time_state_key(book.id, day.date_key))
+        if raw_t != "":
+            try:
+                seen_time[(book.id, day.date_key)] = max(0.0, float(raw_t))
+            except ValueError:
+                seen_time[(book.id, day.date_key)] = 0.0
 
     never_seen: set[tuple[str, str]] = set()
     for day in days:
@@ -281,6 +313,7 @@ def ingest_book_days(
 
     deltas: list[HoshiDayDelta] = []
     updates: list[tuple[str, str, int]] = []
+    time_updates: list[tuple[str, str, float]] = []
     skipped_zero = 0
     skipped_no_increase = 0
     skipped_below_min = 0
@@ -291,16 +324,21 @@ def ingest_book_days(
             book_title = day.title or book_title
 
     # Always advance day watermarks so re-reads don't re-fire later
-    raw_stat_deltas: list[tuple[ReadingStatDay, int, int]] = []  # day, prev, delta
+    # tuple: (day, prev_chars, char_delta, time_delta)
+    raw_stat_deltas: list[tuple[ReadingStatDay, int, int, float]] = []
     for day in days:
         if day.characters_read <= 0:
             skipped_zero += 1
             continue
         key = (book.id, day.date_key)
         prev = seen.get(key, 0)
+        prev_t = seen_time.get(key, 0.0)
+        cur_t = max(0.0, float(day.reading_time or 0.0))
 
         if key in never_seen and not bootstrap:
             updates.append((book.id, day.date_key, day.characters_read))
+            if cur_t > 0:
+                time_updates.append((book.id, day.date_key, cur_t))
             continue
 
         if day.characters_read <= prev:
@@ -308,11 +346,14 @@ def ingest_book_days(
             continue
 
         delta = day.characters_read - prev
+        time_delta = max(0.0, cur_t - prev_t)
         updates.append((book.id, day.date_key, day.characters_read))
+        if cur_t > prev_t:
+            time_updates.append((book.id, day.date_key, cur_t))
         if delta < min_characters:
             skipped_below_min += 1
             continue
-        raw_stat_deltas.append((day, prev, delta))
+        raw_stat_deltas.append((day, prev, delta, time_delta))
 
     advance_credited_to: Optional[int] = None
 
@@ -344,7 +385,7 @@ def ingest_book_days(
             # Attribute advance to the most recent day that had a stat increase,
             # else today's calendar-ish key from latest day row.
             if raw_stat_deltas:
-                day, prev, _ = raw_stat_deltas[-1]
+                day, prev, _, _ = raw_stat_deltas[-1]
                 date_key = day.date_key
                 # Show position range in notes (not inflated day-stat range)
                 prev_show = int(credited or 0)
@@ -369,13 +410,17 @@ def ingest_book_days(
                 rtime = 0.0
 
             # Count raw stat increases that we refused as re-read noise
-            for _day, _prev, dlt in raw_stat_deltas:
+            for _day, _prev, dlt, _td in raw_stat_deltas:
                 if dlt > pos_advance:
                     skipped_reread += 1
             # If stats rose but we only take position advance, any extra is re-read
-            stat_sum = sum(d for _, _, d in raw_stat_deltas)
+            stat_sum = sum(d for _, _, d, _ in raw_stat_deltas)
+            raw_time_sum = sum(td for _, _, _, td in raw_stat_deltas)
             if stat_sum > pos_advance:
                 skipped_reread += max(1, len(raw_stat_deltas) - 1)
+                effective_time_delta = round(raw_time_sum * (pos_advance / stat_sum), 2)
+            else:
+                effective_time_delta = raw_time_sum
 
             deltas.append(
                 HoshiDayDelta(
@@ -389,6 +434,7 @@ def ingest_book_days(
                     last_statistic_modified=modified,
                     position_chars=position_chars,
                     book_total_chars=book_total_chars,
+                    reading_time_delta=effective_time_delta,
                 )
             )
             advance_credited_to = int(position_chars)
@@ -414,7 +460,7 @@ def ingest_book_days(
                     pass
     else:
         # No bookmark position: legacy day-stat deltas
-        for day, prev, delta in raw_stat_deltas:
+        for day, prev, delta, time_delta in raw_stat_deltas:
             deltas.append(
                 HoshiDayDelta(
                     folder_id=book.id,
@@ -427,6 +473,7 @@ def ingest_book_days(
                     last_statistic_modified=day.last_statistic_modified,
                     position_chars=position_chars,
                     book_total_chars=book_total_chars,
+                    reading_time_delta=time_delta,
                 )
             )
 
@@ -439,6 +486,7 @@ def ingest_book_days(
         unit=unit,
         tadoku_mode=tadoku_mode,
         advance_credited_position=advance_credited_to,
+        time_updates=time_updates,
     )
     # Position update when no credit fragment was created
     if not dry_run and not deltas and (
@@ -596,7 +644,9 @@ def poll_hoshi_adb(
             )
             for d in b.days
         ]
-        pairs.append((folder, days, None, None))
+        pos = getattr(b, "position_chars", None)
+        total = getattr(b, "book_total_chars", None)
+        pairs.append((folder, days, pos, total))
 
     return _ingest_book_list(db, pairs, dry_run=dry_run)
 
@@ -731,8 +781,20 @@ def ingest_stats_payload(
         except Exception as e:  # noqa: BLE001
             errors.append(f"{title}: {e}")
             continue
-        pos = item.get("position_chars") or item.get("explored_char_count")
-        total = item.get("book_total_chars") or item.get("character_count")
+        pos = (
+            item.get("position_chars")
+            if item.get("position_chars") is not None
+            else item.get("explored_char_count")
+        )
+        if pos is None:
+            pos = item.get("exploredCharCount")
+        total = (
+            item.get("book_total_chars")
+            if item.get("book_total_chars") is not None
+            else item.get("character_count")
+        )
+        if total is None:
+            total = item.get("characterCount")
         try:
             pos_i = int(pos) if pos is not None else None
         except (TypeError, ValueError):

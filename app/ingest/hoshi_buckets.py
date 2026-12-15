@@ -11,9 +11,11 @@ Formal immersion logs are created only when:
 from __future__ import annotations
 
 import logging
+import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -36,6 +38,9 @@ STATUS_DISCARDED = "discarded"
 PREF_LOG_MODE = "hoshi:pref:log_mode"
 PREF_MIN_SUBMIT = "hoshi:pref:min_submit_characters"
 PREF_IDLE_MINUTES = "hoshi:pref:auto_submit_idle_minutes"
+PREF_DAILY_ENABLED = "hoshi:pref:auto_log_at_time_enabled"
+PREF_DAILY_HOUR = "hoshi:pref:auto_log_at_hour"
+STATE_LAST_DAILY_LOG = "hoshi:last_daily_log"
 
 
 def _cfg():
@@ -97,6 +102,189 @@ def set_reading_prefs(
         "log_mode": get_log_mode(db),
         "min_submit_characters": get_global_min_submit(db),
         "auto_submit_idle_minutes": get_idle_minutes(db),
+    }
+
+
+def get_daily_enabled(db: Optional[Session] = None) -> bool:
+    if db is not None:
+        raw = (get_state(db, PREF_DAILY_ENABLED) or "").strip().lower()
+        if raw in ("1", "true", "yes", "on"):
+            return True
+        if raw in ("0", "false", "no", "off"):
+            return False
+    return bool(getattr(_cfg(), "auto_log_at_time_enabled", False))
+
+
+def get_daily_hour(db: Optional[Session] = None) -> int:
+    if db is not None:
+        raw = (get_state(db, PREF_DAILY_HOUR) or "").strip()
+        if raw:
+            try:
+                return max(0, min(23, int(raw)))
+            except ValueError:
+                pass
+    raw_cfg = getattr(_cfg(), "auto_log_at_hour", None)
+    if raw_cfg is not None:
+        try:
+            return max(0, min(23, int(raw_cfg)))
+        except (TypeError, ValueError):
+            pass
+    return 4
+
+
+def get_daily_timezone_name() -> str:
+    settings = get_settings()
+    candidates = (
+        getattr(settings.yaml_config.hoshi, "timezone", ""),
+        os.environ.get("TZ", ""),
+        getattr(settings.yaml_config.gsm, "timezone", ""),
+        "America/Los_Angeles",
+    )
+    for name in candidates:
+        s = (name or "").strip()
+        if s:
+            return s
+    return "UTC"
+
+
+def get_daily_settings(db: Session) -> dict[str, Any]:
+    last = (get_state(db, STATE_LAST_DAILY_LOG) or "").strip() or None
+    return {
+        "auto_log_at_time_enabled": get_daily_enabled(db),
+        "auto_log_at_hour": get_daily_hour(db),
+        "timezone": get_daily_timezone_name(),
+        "last_daily_log": last,
+    }
+
+
+def set_daily_settings(
+    db: Session,
+    *,
+    auto_log_at_time_enabled: Optional[bool] = None,
+    auto_log_at_hour: Optional[int] = None,
+) -> dict[str, Any]:
+    if auto_log_at_time_enabled is not None:
+        if isinstance(auto_log_at_time_enabled, str):
+            val = auto_log_at_time_enabled.strip().lower()
+            if val in ("1", "true", "yes", "on"):
+                enabled_b = True
+            elif val in ("0", "false", "no", "off"):
+                enabled_b = False
+            else:
+                raise ValueError("auto_log_at_time_enabled must be a boolean")
+        else:
+            enabled_b = bool(auto_log_at_time_enabled)
+        set_state(db, PREF_DAILY_ENABLED, "1" if enabled_b else "0")
+    if auto_log_at_hour is not None:
+        if isinstance(auto_log_at_hour, bool):
+            raise ValueError("auto_log_at_hour must be an integer 0..23")
+        try:
+            hour = int(auto_log_at_hour)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("auto_log_at_hour must be an integer 0..23") from exc
+        if hour < 0 or hour > 23:
+            raise ValueError("auto_log_at_hour must be between 0 and 23")
+        set_state(db, PREF_DAILY_HOUR, str(hour))
+    return get_daily_settings(db)
+
+
+def process_hoshi_daily_time_export(
+    db: Session,
+    *,
+    force: bool = False,
+    now: Optional[datetime] = None,
+) -> dict[str, Any]:
+    """
+    Resilient once-per-local-day Hoshi dump at or after the configured local hour.
+
+    Submits all buckets with pending characters (even below ``min_submit_characters``
+    and regardless of idle wait) so light reading days are never stranded.
+    Catches up whenever ``local_now.hour >= hour`` and today has not run yet.
+    """
+    cfg = _cfg()
+    if not force and not bool(getattr(cfg, "enabled", False)):
+        return {"ok": True, "skipped": True, "reason": "disabled"}
+
+    if not force and not get_daily_enabled(db):
+        return {"ok": True, "skipped": True, "reason": "auto_log_at_time_off"}
+
+    tz_name = get_daily_timezone_name()
+    try:
+        tz = ZoneInfo(tz_name)
+    except Exception:  # noqa: BLE001
+        tz = timezone.utc
+
+    if now is not None:
+        if now.tzinfo is None:
+            local_now = now.replace(tzinfo=tz)
+        else:
+            local_now = now.astimezone(tz)
+    else:
+        local_now = datetime.now(tz)
+
+    hour = get_daily_hour(db)
+    today = local_now.date().isoformat()
+
+    if not force:
+        if local_now.hour < hour:
+            return {
+                "ok": True,
+                "skipped": True,
+                "reason": "before_target_hour",
+                "local_hour": local_now.hour,
+                "target_hour": hour,
+                "timezone": str(tz),
+            }
+        last = (get_state(db, STATE_LAST_DAILY_LOG) or "").strip()
+        if last == today:
+            return {
+                "ok": True,
+                "skipped": True,
+                "reason": "already_ran_today",
+                "date": today,
+                "timezone": str(tz),
+            }
+
+    submitted: list[dict[str, Any]] = []
+    for bucket in list_buckets(db, pending_only=True):
+        if float(bucket.pending_chars or 0) <= 0:
+            continue
+        entry = submit_bucket(db, bucket.id, force=True)
+        if entry is not None:
+            submitted.append(
+                {
+                    "bucket_id": bucket.id,
+                    "title": bucket.title,
+                    "log_id": entry.id,
+                    "amount": float(entry.amount or 0),
+                }
+            )
+
+    set_state(db, STATE_LAST_DAILY_LOG, today)
+    chars_logged = sum(float(item["amount"]) for item in submitted)
+    if submitted:
+        logger.info(
+            "hoshi daily time-export: hour=%s tz=%s books=%s chars=%s",
+            hour,
+            tz,
+            len(submitted),
+            int(chars_logged),
+        )
+    return {
+        "ok": True,
+        "skipped": False,
+        "daily": True,
+        "local_date": today,
+        "timezone": str(tz),
+        "target_hour": hour,
+        "created": submitted,
+        "books": len(submitted),
+        "chars_logged": chars_logged,
+        "message": (
+            f"Daily Hoshi dump: {len(submitted)} book(s), {int(chars_logged)} chars"
+            if submitted
+            else "Daily Hoshi dump: nothing pending"
+        ),
     }
 
 
@@ -1159,6 +1347,20 @@ def bucket_to_dict(
     )
     progress_chars = int(pos) if pos is not None else int(round(logged + unlogged))
 
+    pending_secs = float(bucket.pending_seconds or 0)
+    logged_secs = float(bucket.total_logged_seconds or 0)
+    total_secs = pending_secs + logged_secs
+    pending_cph = (
+        round(unlogged * 3600.0 / pending_secs, 1)
+        if pending_secs > 0 and unlogged > 0
+        else None
+    )
+    total_cph = (
+        round((logged + unlogged) * 3600.0 / total_secs, 1)
+        if total_secs > 0 and (logged + unlogged) > 0
+        else None
+    )
+
     return {
         "id": bucket.id,
         "folder_id": bucket.folder_id,
@@ -1168,7 +1370,10 @@ def bucket_to_dict(
         "pending_chars": unlogged,
         "unlogged_chars": unlogged,
         "unlogged_score": round(unlogged_score, 3),
-        "pending_seconds": float(bucket.pending_seconds or 0),
+        "pending_seconds": pending_secs,
+        "pending_chars_per_hour": pending_cph,
+        "total_seconds": total_secs,
+        "total_chars_per_hour": total_cph,
         "session_count": int(bucket.session_count or 0),
         "last_session_chars": float(bucket.last_session_chars or 0),
         "last_session_at": (
@@ -1285,12 +1490,18 @@ def reading_dashboard(db: Session) -> dict[str, Any]:
     tadoku_awaiting_books = sum(
         1 for b in bucket_dicts if float(b.get("not_on_tadoku_chars") or 0) > 0
     )
+    total_pending_secs = sum(float(b.get("pending_seconds") or 0) for b in bucket_dicts)
+    total_logged_secs = sum(float(b.get("total_logged_seconds") or 0) for b in bucket_dicts)
     return {
         "log_mode": mode,
         "min_submit_characters": get_global_min_submit(db),
         "auto_submit_idle_minutes": get_idle_minutes(db),
+        "auto_log_at_time_enabled": get_daily_enabled(db),
+        "auto_log_at_hour": get_daily_hour(db),
         "content_type": cfg.content_type or "book",
         "unit": cfg.unit or "characters",
+        "total_pending_seconds": total_pending_secs,
+        "total_logged_seconds": total_logged_secs,
         # Primary user-facing totals
         "total_progress_chars": total_progress,
         "total_progress_label": f"{int(total_progress):,} chars",
