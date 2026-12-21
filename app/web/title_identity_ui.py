@@ -159,7 +159,8 @@ async function identifyTitle(id){
   }catch(err){tiNotify(err.message);return;}
   if(document.querySelector('dialog[data-title-identification]'))return;
   if(!settings.web_enabled){tiNotify('Title provider lookup is disabled — enable it in Settings.');return;}
-  const provider=settings.provider_by_type?.[entry.content_type]==='jiten'?'Jiten':'AniList';
+  const provider=entry.content_type==='game'?'Jiten, Steam, or Wikidata':(settings.provider_by_type?.[entry.content_type]==='jiten'?'Jiten':'AniList');
+  const refPlaceholder=entry.content_type==='game'?'Paste Jiten, Steam, or Wikidata URL or ID':'Paste known work URL or ID';
   const opener=document.activeElement;
   const dialog=document.createElement('dialog');
   dialog.dataset.titleIdentification='true';
@@ -175,7 +176,7 @@ async function identifyTitle(id){
       <p class="muted" style="margin:0 0 0.75rem">Search ${provider} to map this source title to its exact Japanese work title for unsent and future logs.</p>
       <form class="ti-dialog-form">
         <label>Search title <input name="query" maxlength="160" placeholder="Leave blank to search base title" /></label>
-        <label>${provider} link or ID (optional) <input name="provider_reference" maxlength="160" placeholder="Paste known work URL or ID" /></label>
+        <label>${provider} link or ID (optional) <input name="provider_reference" maxlength="160" placeholder="${refPlaceholder}" /></label>
         <label class="check-label"><input type="checkbox" name="ai" ${settings.local_ai_enabled?'':'disabled'} /> Use local AI suggestions ${settings.local_ai_enabled?'':'(disabled)'}</label>
         <div class="btn-row" style="margin-top:0.75rem">
           <button type="submit" class="primary">Search</button>

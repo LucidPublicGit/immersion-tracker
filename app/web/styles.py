@@ -2292,24 +2292,30 @@ th {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Clickable recent rows → tadoku.app/logs/{remote_id} */
-.recent-table tr.recent-row.is-link {
+/* Clickable recent & log rows → tadoku.app/logs/{remote_id} */
+.recent-table tr.recent-row.is-link,
+table.logs-table tr.is-link {
   cursor: pointer;
 }
-.recent-table tr.recent-row.is-link:hover td {
+.recent-table tr.recent-row.is-link:hover td,
+table.logs-table tr.is-link:hover td {
   background: var(--paper-2);
 }
-.recent-table tr.recent-row.is-link:focus-visible {
+.recent-table tr.recent-row.is-link:focus-visible,
+table.logs-table tr.is-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.recent-table a.tadoku-log-link {
+.recent-table a.tadoku-log-link,
+table.logs-table a.tadoku-log-link {
   color: var(--ink);
   text-decoration: none;
   font-weight: 650;
 }
 .recent-table tr.recent-row.is-link:hover a.tadoku-log-link,
-.recent-table a.tadoku-log-link:hover {
+.recent-table a.tadoku-log-link:hover,
+table.logs-table tr.is-link:hover a.tadoku-log-link,
+table.logs-table a.tadoku-log-link:hover {
   color: var(--accent);
   text-decoration: underline;
 }
@@ -2317,6 +2323,17 @@ th {
   display: inline-block;
   color: var(--muted);
   font-weight: 600;
+}
+table.logs-table a.tadoku-status-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.78rem;
+}
+table.logs-table a.tadoku-status-link:hover {
+  color: var(--accent);
 }
 
 .tips { margin: 0; padding-left: 1.1rem; color: var(--muted); font-size: 0.84rem; }

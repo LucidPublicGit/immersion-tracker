@@ -456,3 +456,142 @@ def test_saved_mapping_reused_by_subsequent_plex_webhook_offline(client, monkeyp
         payload = TadokuClient().to_local_payload(row)
         assert payload['title'] == f'{CANONICAL} S01E02' and payload['title_base'] == RAW
         assert TadokuClient()._description_for(row) == f'{CANONICAL} S01E02'
+
+
+def test_game_provider_references():
+    assert identity.parse_provider_reference('152017', 'game') == 152017
+    assert identity.parse_provider_reference('https://jiten.moe/decks/media/152017/detail', 'game') == 152017
+    assert identity.parse_provider_reference('https://store.steampowered.com/app/3375780/Trails_in_the_Sky_1st_Chapter/', 'game') == 'steam:3375780'
+    assert identity.parse_provider_reference('https://www.wikidata.org/wiki/Q54960673', 'game') == 'Q54960673'
+    assert identity.parse_provider_reference('q54960673', 'game') == 'Q54960673'
+    with pytest.raises(ValueError):
+        identity.parse_provider_reference('https://anilist.co/anime/1', 'game')
+
+
+@pytest.mark.asyncio
+async def test_game_falls_back_to_steam_and_wikidata_when_jiten_empty(monkeypatch):
+    import httpx
+
+    async def get(self, url, **kwargs):
+        params = kwargs.get('params') or {}
+        if 'api.jiten.moe' in url:
+            return httpx.Response(200, request=httpx.Request('GET', url), json={'suggestions': []})
+        if 'store.steampowered.com/api/storesearch' in url:
+            if params.get('l') == 'japanese':
+                return httpx.Response(200, request=httpx.Request('GET', url), json={'items': [
+                    {'type': 'app', 'id': 2679460, 'name': 'メタファー：リファンタジオ'},
+                    {'type': 'app', 'id': 3130330, 'name': 'メタファー：リファンタジオ ～プロローグ体験版～'},
+                ]})
+            return httpx.Response(200, request=httpx.Request('GET', url), json={'items': [
+                {'type': 'app', 'id': 2679460, 'name': 'Metaphor: ReFantazio'},
+                {'type': 'app', 'id': 3130330, 'name': 'Metaphor: ReFantazio - Prologue Demo'},
+            ]})
+        if 'wikidata.org/w/api.php' in url and params.get('action') == 'wbsearchentities':
+            return httpx.Response(200, request=httpx.Request('GET', url), json={'search': [
+                {'id': 'Q54960673'}, {'id': 'Q999999'},
+            ]})
+        if 'wikidata.org/w/api.php' in url and params.get('action') == 'wbgetentities':
+            return httpx.Response(200, request=httpx.Request('GET', url), json={'entities': {
+                'Q54960673': {
+                    'labels': {'ja': {'value': 'ファイアーエムブレム 風花雪月'}, 'en': {'value': 'Fire Emblem: Three Houses'}},
+                    'aliases': {},
+                    'claims': {'P31': [{'mainsnak': {'datavalue': {'type': 'wikibase-entityid', 'value': {'id': 'Q7889'}}}}]},
+                },
+                'Q999999': {
+                    'labels': {'ja': {'value': '架空のバンド'}, 'en': {'value': 'Some Band'}},
+                    'aliases': {},
+                    'claims': {'P31': [{'mainsnak': {'datavalue': {'type': 'wikibase-entityid', 'value': {'id': 'Q215380'}}}}]},
+                },
+            }})
+        raise AssertionError(f'Unexpected URL: {url}')
+
+    monkeypatch.setattr(httpx.AsyncClient, 'get', get)
+    rows = await identity.provider_candidates('Metaphor ReFantazio', 'game')
+    assert [r['provider'] for r in rows] == ['steam', 'wikidata']
+    assert rows[0]['title'] == 'メタファー：リファンタジオ'
+    assert rows[0]['aliases'] == ['Metaphor: ReFantazio']
+    assert rows[0]['provider_id'] == 'steam:2679460'
+    assert rows[1]['title'] == 'ファイアーエムブレム 風花雪月'
+    assert rows[1]['provider_id'] == 'Q54960673'
+
+
+@pytest.mark.asyncio
+async def test_game_direct_steam_and_wikidata_references_filter_non_games(monkeypatch):
+    import httpx
+
+    async def get(self, url, **kwargs):
+        params = kwargs.get('params') or {}
+        if 'store.steampowered.com/api/appdetails' in url:
+            appid = params['appids']
+            if appid == '3375780':
+                name = '空の軌跡 the 1st' if params.get('l') == 'japanese' else 'Trails in the Sky 1st Chapter'
+                return httpx.Response(200, request=httpx.Request('GET', url), json={
+                    appid: {'success': True, 'data': {'type': 'game', 'name': name}}
+                })
+            return httpx.Response(200, request=httpx.Request('GET', url), json={
+                appid: {'success': True, 'data': {'type': 'dlc', 'name': '空の軌跡 the 1st シーズンパス'}}
+            })
+        if 'wikidata.org/w/api.php' in url:
+            qid = params['ids']
+            p31 = 'Q7889' if qid == 'Q54960673' else 'Q215380'
+            return httpx.Response(200, request=httpx.Request('GET', url), json={'entities': {
+                qid: {
+                    'labels': {'ja': {'value': 'ファイアーエムブレム 風花雪月'}, 'en': {'value': 'Fire Emblem: Three Houses'}},
+                    'aliases': {},
+                    'claims': {'P31': [{'mainsnak': {'datavalue': {'type': 'wikibase-entityid', 'value': {'id': p31}}}}]},
+                }
+            }})
+        raise AssertionError(f'Unexpected URL: {url}')
+
+    monkeypatch.setattr(httpx.AsyncClient, 'get', get)
+    steam_ok = await identity.provider_candidates('Trails', 'game', 'steam:3375780')
+    assert len(steam_ok) == 1 and steam_ok[0]['title'] == '空の軌跡 the 1st' and steam_ok[0]['aliases'] == ['Trails in the Sky 1st Chapter']
+    assert await identity.provider_candidates('Trails', 'game', 'steam:4014990') == []
+    wiki_ok = await identity.provider_candidates('FE3H', 'game', 'Q54960673')
+    assert len(wiki_ok) == 1 and wiki_ok[0]['title'] == 'ファイアーエムブレム 風花雪月'
+    assert await identity.provider_candidates('Band', 'game', 'Q215380') == []
+
+
+def test_game_steam_confirmation_persists_and_exports_jp_title(client, monkeypatch):
+    monkeypatch.setenv('TITLE_LOOKUP_WEB_ENABLED', 'true')
+
+    async def lookup(query, kind, provider_id=None):
+        assert kind == 'game' and provider_id == 'steam:3375780'
+        return [{
+            'provider': 'steam',
+            'provider_label': 'Steam',
+            'provider_id': 'steam:3375780',
+            'title': '空の軌跡 the 1st',
+            'aliases': ['Trails in the Sky 1st Chapter'],
+            'format': 'Game',
+            'provider_url': 'https://store.steampowered.com/app/3375780/',
+            'staff': [],
+        }]
+
+    monkeypatch.setattr(identity, 'provider_candidates', lookup)
+    r_log = client.post('/api/logs', json={
+        'title': 'Trails in the Sky 1st',
+        'content_type': 'game',
+        'source': 'gsm',
+        'amount': 6083,
+        'unit': 'characters',
+        'source_ref': f'gsm-game-{time.time_ns()}',
+    })
+    assert r_log.status_code == 201, r_log.text
+    log = r_log.json()
+    res = client.post(
+        f"/api/logs/{log['id']}/title-preview",
+        json={'provider_reference': 'https://store.steampowered.com/app/3375780/Trails_in_the_Sky_1st_Chapter/'},
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body['lookup_mode'] == 'provider_id' and body['provider_id'] == 'steam:3375780'
+    saved = client.post(
+        f"/api/logs/{log['id']}/title-identity",
+        json={'token': body['token'], 'provider_id': 'steam:3375780'},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()['title_identity']['provider'] == 'steam'
+    assert saved.json()['title_identity']['title'] == '空の軌跡 the 1st'
+    assert saved.json()['tadoku_title'] == '空の軌跡 the 1st'
+    assert saved.json()['title'] == 'Trails in the Sky 1st'

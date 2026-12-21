@@ -398,7 +398,7 @@ SETTINGS_BODY = """
       <summary>How Provider lookup &amp; local matching work</summary>
       <div class="help-body">
         <ul class="tips">
-          <li><b>Provider lookup:</b> sends a search title to AniList (anime/manga) or Jiten (other supported media) to compare provider titles and aliases. Automatic queue suggestions use this step.</li>
+          <li><b>Provider lookup:</b> sends a search title to AniList (anime/manga), Jiten (other supported media), or Steam/Wikidata fallback (games) to compare provider titles and aliases. Automatic queue suggestions use this step.</li>
           <li><b>Optional local comparison:</b> when requested, the installed embedding encoder compares candidates locally without web access or chat inference.</li>
           <li><b>GSM matching:</b> compares source names with stored game names locally; accepted aliases apply to future uploads.</li>
           <li><b>Acceptance:</b> saves a source-title mapping for unsent and future exports without altering already-sent Tadoku logs.</li>
@@ -408,7 +408,7 @@ SETTINGS_BODY = """
     <form id="ai-settings-form">
       <label class="switch"><input type="checkbox" name="local_ai_enabled"> Enable local AI comparison</label>
       <label class="switch"><input type="checkbox" name="web_enabled"> Enable title provider lookup</label>
-      <p class="hint">Sends search title and medium to AniList or Jiten.</p>
+      <p class="hint">Sends search title and medium to AniList, Jiten, or Steam/Wikidata (for games).</p>
       <label class="switch"><input type="checkbox" name="auto_suggest_enabled"> Automatically suggest titles on the queue</label>
       <p class="hint">Up to eight distinct titles per session via provider APIs (does not load the local model).</p>
       <fieldset id="ai-model-fields">

@@ -856,6 +856,15 @@ async function runBulkAction(action){
     setMsg('Bulk action failed (network)', 'err');
   }
 }
+function tadokuLogPageUrl(remoteId){
+  const rid = String(remoteId || '').trim();
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rid)) return '';
+  return 'https://tadoku.app/logs/' + encodeURIComponent(rid);
+}
+function openTadokuLog(href){
+  if(!href) return;
+  window.open(href, '_blank', 'noopener,noreferrer');
+}
 function renderTable(){
   const tb = document.getElementById('logs-tbody');
   const meta = document.getElementById('logs-meta');
@@ -883,17 +892,26 @@ function renderTable(){
     const ep = epLabel(e);
     const tip = e.tadoku_title && e.tadoku_title!==tt ? e.tadoku_title : tt;
     const isSel = state.selectedIds.has(e.id);
-    return `<tr data-id="${e.id}" class="${isSel?'selected':''}">
+    const href = tadokuLogPageUrl(e.tadoku_remote_id);
+    const rowClasses = [isSel ? 'selected' : '', href ? 'is-link' : ''].filter(Boolean).join(' ');
+    const rowAttrs = href ? ` data-href="${escapeHtml(href)}"` : '';
+    const titleHtml = href
+      ? `<a class="tadoku-log-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(tip)} — open on tadoku.app">${escapeHtml(tt)}</a>`
+      : escapeHtml(tt);
+    const statusHtml = href
+      ? `<a class="tadoku-status-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" title="Open log on tadoku.app">${statusBadge(e.tadoku_status)} <span aria-hidden="true">↗</span></a>`
+      : statusBadge(e.tadoku_status);
+    return `<tr data-id="${e.id}" class="${rowClasses}"${rowAttrs}>
       <td class="col-check"><input type="checkbox" class="row-chk" data-id="${e.id}" aria-label="Select log #${e.id}"${isSel?' checked':''} onchange="toggleRowSelect(${e.id}, this.checked)"/></td>
       <td class="col-id col-hide-md" data-label="ID">#${e.id}</td>
       <td class="mono" data-label="When">${escapeHtml(fmtWhen(e.timestamp))}</td>
       <td data-label="Type">${escapeHtml(e.content_type||'')}</td>
-      <td class="col-title" title="${escapeHtml(tip)}">${escapeHtml(tt)}${e.title_identity?`<div class="muted">Saved work: <a href="${escapeHtml(e.title_identity.url)}" target="_blank" rel="noopener">${escapeHtml(e.title_identity.title)}</a> · exact title for future exports</div>`:''}</td>
+      <td class="col-title" title="${escapeHtml(tip)}">${titleHtml}${e.title_identity?`<div class="muted">Saved work: <a href="${escapeHtml(e.title_identity.url)}" target="_blank" rel="noopener">${escapeHtml(e.title_identity.title)}</a> · exact title for future exports</div>`:''}</td>
       <td class="ep" data-label="Pos">${escapeHtml(ep||'—')}</td>
       <td class="col-amt" data-label="Amount">${mokuroPagesHtml(e)}</td>
       <td class="col-hide-sm" data-label="Activity">${escapeHtml(e.activity||'')}</td>
       <td class="col-hide-sm" data-label="Source">${escapeHtml(e.source||'')}</td>
-      <td data-label="Status">${statusBadge(e.tadoku_status)}</td>
+      <td data-label="Status">${statusHtml}</td>
       <td class="muted col-hide-md" data-label="Mode">${escapeHtml(e.tadoku_mode||'')}</td>
       <td class="col-score col-hide-md" data-label="Score">${e.tadoku_score_estimate!=null?Number(e.tadoku_score_estimate).toFixed(2):'—'}</td>
       <td class="col-actions">
@@ -904,6 +922,12 @@ function renderTable(){
       </td>
     </tr>`;
   }).join('');
+  tb.querySelectorAll('tr.is-link').forEach(tr=>{
+    tr.addEventListener('click', (ev)=>{
+      if(ev && ev.target && ev.target.closest && ev.target.closest('a,button,input,label,.col-check,.log-del-btn')) return;
+      openTadokuLog(tr.dataset.href);
+    });
+  });
   paintBulkToolbar();
 }
 /** First click → Confirm?; second click deletes. */

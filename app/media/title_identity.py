@@ -18,6 +18,14 @@ from app.db.models import TitleIdentity
 from app.media.title_format import tadoku_title
 
 _PREVIEW_KEY = secrets.token_bytes(32)
+_HTTP_HEADERS = {'User-Agent': 'immersion-tracker/1.0 (https://github.com/LucidPublicGit/immersion-tracker)'}
+_JP_SCRIPT_RE = re.compile(r'[一-龯ぁ-んァ-ヶ]')
+_WIKIDATA_GAME_P31 = frozenset({'Q7889', 'Q4393107', 'Q65963104'})
+_STEAM_ADDON_RE = re.compile(
+    r'(?:体験版|サウンドトラック|シーズンパス|アートブック|コスチューム|アップグレード|雫セット|'
+    r'\b(?:demo|soundtrack|ost|season\s*pass|artbook|art\s*book|costume|dlc|upgrade|strategy\s*guide|bundle)\b)',
+    re.I,
+)
 JITEN_TYPES = {'show': {2}, 'drama': {2}, 'movie': {3}, 'book': {4, 5, 8},
                'novel': {4}, 'nonfiction': {5}, 'web_novel': {8},
                'visual_novel': {7}, 'vn': {7}, 'game': {6}}
@@ -127,6 +135,17 @@ def parse_provider_reference(reference, content_type):
     reference = reference.strip()
     if re.fullmatch(r'[1-9][0-9]{0,8}', reference):
         return int(reference)
+    if content_type == 'game':
+        match = re.fullmatch(r'https://jiten\.moe/decks/media/([1-9][0-9]{0,8})/detail/?', reference)
+        if match:
+            return int(match.group(1))
+        match = re.fullmatch(r'https://store\.steampowered\.com/app/([1-9][0-9]{0,9})(?:/[^?#\s]*)?(?:\?[^#\s]*)?', reference)
+        if match:
+            return f'steam:{match.group(1)}'
+        match = re.fullmatch(r'(?:https://(?:www\.)?wikidata\.org/(?:wiki|entity)/)?(Q[1-9][0-9]{0,11})(?:/[^?#\s]*)?', reference, re.I)
+        if match:
+            return match.group(1).upper()
+        raise ValueError('Use a Jiten, Steam, or Wikidata game link or ID.')
     if provider_for(content_type) == 'jiten':
         match = re.fullmatch(r'https://jiten\.moe/decks/media/([1-9][0-9]{0,8})/detail/?', reference)
         if match: return int(match.group(1))
@@ -138,6 +157,8 @@ def parse_provider_reference(reference, content_type):
 
 
 async def provider_candidates(query, content_type, provider_id=None):
+    if content_type == 'game':
+        return await game_candidates(query, provider_id)
     if content_type in JITEN_TYPES:
         return await jiten_candidates(query, content_type, provider_id)
     if content_type not in {'manga', 'anime'}:
@@ -173,6 +194,218 @@ async def provider_candidates(query, content_type, provider_id=None):
     return output
 
 
+async def game_candidates(query, provider_id=None):
+    if isinstance(provider_id, str):
+        if provider_id.startswith('steam:'):
+            return await steam_game_candidates(query, app_id=int(provider_id.split(':', 1)[1]))
+        if re.fullmatch(r'Q[1-9][0-9]{0,11}', provider_id):
+            return await wikidata_game_candidates(query, qid=provider_id)
+        return []
+    if provider_id is not None:
+        return await jiten_candidates(query, 'game', provider_id)
+    errors = []
+    try:
+        jiten_rows = await jiten_candidates(query, 'game')
+        if jiten_rows:
+            return jiten_rows
+    except (httpx.HTTPError, ValueError) as exc:
+        errors.append(exc)
+    merged = []
+    seen = set()
+    for fetcher in (steam_game_candidates, wikidata_game_candidates):
+        try:
+            rows = await fetcher(query)
+        except (httpx.HTTPError, ValueError) as exc:
+            errors.append(exc)
+            continue
+        for row in rows:
+            title_key = normalized(row['title'])
+            if title_key in seen:
+                continue
+            seen.add(title_key)
+            merged.append(row)
+            if len(merged) >= 5:
+                return merged
+    if not merged and len(errors) == 3:
+        raise errors[0]
+    return merged
+
+
+async def steam_game_candidates(query, app_id=None):
+    async with httpx.AsyncClient(timeout=10, follow_redirects=False, headers=_HTTP_HEADERS) as client:
+        if app_id is not None:
+            response = await client.get(
+                'https://store.steampowered.com/api/appdetails',
+                params={'appids': str(app_id), 'l': 'japanese', 'cc': 'jp'},
+            )
+            if response.status_code == 404:
+                return []
+            response.raise_for_status()
+            if len(response.content) > 512000:
+                raise ValueError('Provider response too large')
+            payload = response.json().get(str(app_id)) or {}
+            data = payload.get('data') or {}
+            title = data.get('name')
+            if (
+                not payload.get('success')
+                or data.get('type') != 'game'
+                or not isinstance(title, str)
+                or not title.strip()
+                or len(title) > 512
+                or not _JP_SCRIPT_RE.search(title)
+            ):
+                return []
+            aliases = []
+            try:
+                en_resp = await client.get(
+                    'https://store.steampowered.com/api/appdetails',
+                    params={'appids': str(app_id), 'l': 'english', 'cc': 'us'},
+                )
+                if en_resp.status_code == 200 and len(en_resp.content) <= 512000:
+                    en_data = (en_resp.json().get(str(app_id)) or {}).get('data') or {}
+                    en_name = en_data.get('name')
+                    if isinstance(en_name, str) and en_name.strip() and len(en_name) <= 512 and en_name.strip() != title.strip():
+                        aliases.append(en_name.strip())
+            except (httpx.HTTPError, ValueError):
+                pass
+            return [{
+                'provider': 'steam',
+                'provider_label': 'Steam',
+                'provider_id': f'steam:{app_id}',
+                'title': title.strip(),
+                'aliases': aliases,
+                'format': 'Game',
+                'provider_url': f'https://store.steampowered.com/app/{app_id}/',
+                'staff': [],
+            }]
+
+        response = await client.get(
+            'https://store.steampowered.com/api/storesearch/',
+            params={'term': query, 'l': 'japanese', 'cc': 'jp'},
+        )
+        response.raise_for_status()
+        if len(response.content) > 128000:
+            raise ValueError('Provider response too large')
+        items = (response.json().get('items') or [])[:10]
+        en_map = {}
+        if items:
+            try:
+                en_resp = await client.get(
+                    'https://store.steampowered.com/api/storesearch/',
+                    params={'term': query, 'l': 'english', 'cc': 'us'},
+                )
+                if en_resp.status_code == 200 and len(en_resp.content) <= 128000:
+                    for item in en_resp.json().get('items') or []:
+                        if type(item.get('id')) is int and isinstance(item.get('name'), str):
+                            en_map[item['id']] = item['name'].strip()
+            except (httpx.HTTPError, ValueError):
+                pass
+    output = []
+    for item in items:
+        key = item.get('id')
+        title = item.get('name')
+        if (
+            item.get('type') != 'app'
+            or type(key) is not int
+            or key <= 0
+            or not isinstance(title, str)
+            or not title.strip()
+            or len(title) > 512
+            or not _JP_SCRIPT_RE.search(title)
+        ):
+            continue
+        clean_title = title.strip()
+        en_name = en_map.get(key, '')
+        if _STEAM_ADDON_RE.search(clean_title) or (en_name and _STEAM_ADDON_RE.search(en_name)):
+            continue
+        aliases = [en_name] if en_name and len(en_name) <= 512 and en_name != clean_title else []
+        output.append({
+            'provider': 'steam',
+            'provider_label': 'Steam',
+            'provider_id': f'steam:{key}',
+            'title': clean_title,
+            'aliases': aliases,
+            'format': 'Game',
+            'provider_url': f'https://store.steampowered.com/app/{key}/',
+            'staff': [],
+        })
+        if len(output) >= 5:
+            break
+    return output
+
+
+async def wikidata_game_candidates(query, qid=None):
+    async with httpx.AsyncClient(timeout=10, follow_redirects=False, headers=_HTTP_HEADERS) as client:
+        if qid is None:
+            lang = 'ja' if _JP_SCRIPT_RE.search(query) else 'en'
+            search_resp = await client.get(
+                'https://www.wikidata.org/w/api.php',
+                params={'action': 'wbsearchentities', 'search': query, 'language': lang, 'format': 'json', 'limit': 6},
+            )
+            search_resp.raise_for_status()
+            if len(search_resp.content) > 128000:
+                raise ValueError('Provider response too large')
+            ids = [
+                h['id'] for h in (search_resp.json().get('search') or [])
+                if isinstance(h.get('id'), str) and re.fullmatch(r'Q[1-9][0-9]{0,11}', h['id'])
+            ][:6]
+            if not ids:
+                return []
+        else:
+            ids = [qid]
+        ent_resp = await client.get(
+            'https://www.wikidata.org/w/api.php',
+            params={'action': 'wbgetentities', 'ids': '|'.join(ids), 'props': 'labels|aliases|claims', 'languages': 'ja|en', 'format': 'json'},
+        )
+        if qid is not None and ent_resp.status_code == 404:
+            return []
+        ent_resp.raise_for_status()
+        if len(ent_resp.content) > 1_500_000:
+            raise ValueError('Provider response too large')
+        entities = ent_resp.json().get('entities') or {}
+    output = []
+    for ent_id in ids:
+        ent = entities.get(ent_id) or {}
+        if ent.get('missing') is not None:
+            continue
+        p31_ids = {
+            c.get('mainsnak', {}).get('datavalue', {}).get('value', {}).get('id')
+            for c in (ent.get('claims') or {}).get('P31', [])
+            if c.get('mainsnak', {}).get('datavalue', {}).get('type') == 'wikibase-entityid'
+        }
+        if not (p31_ids & _WIKIDATA_GAME_P31):
+            continue
+        title = ((ent.get('labels') or {}).get('ja') or {}).get('value')
+        if not isinstance(title, str) or not title.strip() or len(title) > 512 or not _JP_SCRIPT_RE.search(title):
+            continue
+        clean_title = title.strip()
+        raw_aliases = []
+        en_label = ((ent.get('labels') or {}).get('en') or {}).get('value')
+        if isinstance(en_label, str):
+            raw_aliases.append(en_label)
+        for lang_code in ('en', 'ja'):
+            for a in (ent.get('aliases') or {}).get(lang_code, []):
+                if isinstance(a.get('value'), str):
+                    raw_aliases.append(a['value'])
+        aliases = list(dict.fromkeys(
+            a.strip() for a in raw_aliases
+            if a.strip() and len(a.strip()) <= 512 and a.strip() != clean_title
+        ))[:4]
+        output.append({
+            'provider': 'wikidata',
+            'provider_label': 'Wikidata',
+            'provider_id': ent_id,
+            'title': clean_title,
+            'aliases': aliases,
+            'format': 'Game',
+            'provider_url': f'https://www.wikidata.org/wiki/{ent_id}',
+            'staff': [],
+        })
+        if len(output) >= 5:
+            break
+    return output
+
+
 async def jiten_candidates(query, content_type, provider_id=None):
     async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
         if provider_id is None:
@@ -188,7 +421,7 @@ async def jiten_candidates(query, content_type, provider_id=None):
     for row in rows:
         title = row.get('originalTitle'); key = row.get('deckId')
         if type(key) is not int or key <= 0 or row.get('mediaType') not in JITEN_TYPES[content_type] or (provider_id is not None and key != provider_id): continue
-        if not isinstance(title, str) or not title.strip() or len(title) > 512 or not re.search(r'[一-龯ぁ-んァ-ヶ]', title): continue
+        if not isinstance(title, str) or not title.strip() or len(title) > 512 or not _JP_SCRIPT_RE.search(title): continue
         aliases = [row.get('romajiTitle'), row.get('englishTitle')]
         output.append({'provider': 'jiten', 'provider_label': 'Jiten', 'provider_id': str(key), 'title': title.strip(),
                        'aliases': list(dict.fromkeys(a for a in aliases if isinstance(a, str) and a.strip() and len(a) <= 512)),
