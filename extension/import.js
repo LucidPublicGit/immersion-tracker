@@ -1,6 +1,7 @@
 /* global
   loadSettingsIntoCache, applyConfigToForm, updateDashboardLinks,
-  runtimeSend, wireNavButtons, setStatus, setServerChip, storageGet, storageSet,
+  runtimeSend, wireNavButtons, setStatus, setServerChip, checkServerHealth,
+  storageGet, storageSet,
   openHistoryPage, openSettingsPage, openImportPage, cachedSettings,
   grantConfiguredServer, validRuleChannelId, syncChannelRuleToServer,
   patchCachedServerYoutubeRules, addTokensToList, removeTokensFromList, trackerFetch
@@ -435,6 +436,7 @@ function updateTabChrome() {
   if (readyBtn) {
     readyBtn.classList.toggle("active", activeTab === "ready");
     readyBtn.setAttribute("aria-selected", activeTab === "ready" ? "true" : "false");
+    readyBtn.tabIndex = activeTab === "ready" ? 0 : -1;
   }
   if (unfinishedBtn) {
     unfinishedBtn.classList.toggle("active", activeTab === "unfinished");
@@ -442,6 +444,7 @@ function updateTabChrome() {
       "aria-selected",
       activeTab === "unfinished" ? "true" : "false"
     );
+    unfinishedBtn.tabIndex = activeTab === "unfinished" ? 0 : -1;
   }
   const rc = document.getElementById("readyCount");
   if (rc) rc.textContent = String(readyCandidates.length);
@@ -563,7 +566,9 @@ function setDecision(videoId, decision) {
     const group = li.querySelector(".import-decision");
     if (group) {
       group.querySelectorAll("button").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.decision === decision);
+        const isActive = btn.dataset.decision === decision;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-pressed", isActive ? "true" : "false");
       });
     }
   }
@@ -724,11 +729,16 @@ function renderList() {
     minRow.style.marginTop = "0.3rem";
     minRow.style.fontSize = "11px";
 
+    const partialInputId =
+      "partialMin-" + String(c.videoId || "").replace(/[^A-Za-z0-9_-]/g, "");
     const minLabel = document.createElement("label");
     minLabel.textContent = "Log min:";
+    minLabel.htmlFor = partialInputId;
+    minLabel.setAttribute("for", partialInputId);
     minLabel.style.opacity = "0.8";
 
     const minInput = document.createElement("input");
+    minInput.id = partialInputId;
     minInput.type = "number";
     minInput.className = "import-partial-input";
     minInput.min = "0.5";
@@ -869,10 +879,11 @@ function renderList() {
     for (const [dec, label] of decisions) {
       const btn = document.createElement("button");
       btn.type = "button";
+      const isSelected = c.decision === dec;
       btn.className =
-        "mini secondary" + (c.decision === dec ? " active" : "");
+        "mini secondary" + (isSelected ? " active" : "");
       btn.dataset.decision = dec;
-      btn.title =
+      const ariaName =
         dec === "approve"
           ? "Approve"
           : dec === "reject"
@@ -880,6 +891,11 @@ function renderList() {
               ? "Reject and hide permanently"
               : "Reject"
             : "Skip";
+      btn.title = ariaName;
+      if (compact) {
+        btn.setAttribute("aria-label", ariaName);
+      }
+      btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
       btn.textContent = label;
       btn.addEventListener("click", () => {
         if (compact && dec === "reject") {
@@ -900,11 +916,15 @@ function renderList() {
 }
 
 async function refreshServerChip() {
+  const base = (cachedSettings.serverUrl || "http://127.0.0.1:8000").replace(/\/$/, "");
+  if (typeof checkServerHealth === "function") {
+    await checkServerHealth(base);
+    return;
+  }
   try {
-    const base = (cachedSettings.serverUrl || "http://127.0.0.1:8000").replace(/\/$/, "");
     const r = await trackerFetch(base + "/api/health");
-    if (r.ok) setServerChip("ok", "Server OK");
-    else setServerChip("err", "Server " + r.status);
+    if (r.ok) setServerChip("ok", "Online");
+    else setServerChip("err", "HTTP " + r.status);
   } catch (_) {
     setServerChip("err", "Offline");
   }
@@ -936,6 +956,9 @@ function ensureRewatchScanToggle() {
   const cb = document.createElement("input");
   cb.type = "checkbox";
   cb.id = "includeLoggedRewatch";
+  cb.addEventListener("change", () => {
+    persistImportSettings();
+  });
   label.appendChild(cb);
   label.appendChild(document.createTextNode(" Include already-logged (rewatch)"));
   applyEl.parentElement.parentElement.appendChild(label);
@@ -954,6 +977,7 @@ async function persistImportSettings() {
     await storageSet({
       historyLookbackDays: readLookbackDays(),
       historyApplyFilters: readApplyFilters(),
+      historyIncludeLoggedRewatch: readIncludeLogged(),
     });
   } catch (_) {}
 }
@@ -1170,14 +1194,6 @@ async function scan() {
   }
 }
 
-function escapeHtml(s) {
-  return String(s || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 async function batchLog() {
   if (logging) return;
   // Compact popup only logs from the ready list
@@ -1229,9 +1245,13 @@ async function batchLog() {
 
     const logged = res.logged || 0;
     const dupes = res.duplicates || 0;
+    const queued =
+      res.queued ||
+      (res.results || []).filter((r) => r.queued || r.reason === "queued_offline").length;
     const failed = res.failed || 0;
     const parts = [];
     if (logged) parts.push(logged + " logged");
+    if (queued) parts.push(queued + " queued offline for auto-retry");
     if (dupes) parts.push(dupes + " already known");
     if (failed) parts.push(failed + " failed");
     if (rejected.length) parts.push(rejected.length + " rejected saved");
@@ -1240,7 +1260,7 @@ async function batchLog() {
 
     const doneIds = new Set(
       (res.results || [])
-        .filter((r) => r.ok || r.reason === "duplicate")
+        .filter((r) => r.ok || r.queued || r.reason === "duplicate" || r.reason === "queued_offline")
         .map((r) => r.videoId)
     );
     for (const r of rejected) doneIds.add(r.videoId);
@@ -1340,6 +1360,7 @@ async function loadImportUi() {
     const stored = await storageGet({
       historyLookbackDays: 7,
       historyApplyFilters: true,
+      historyIncludeLoggedRewatch: false,
       [COLLAPSED_KEY]: true,
     });
     const days = Number(stored.historyLookbackDays) || 7;
@@ -1351,6 +1372,10 @@ async function loadImportUi() {
     const af = document.getElementById("applyFilters");
     if (af) {
       af.checked = stored.historyApplyFilters !== false;
+    }
+    const il = document.getElementById("includeLoggedRewatch");
+    if (il) {
+      il.checked = stored.historyIncludeLoggedRewatch === true;
     }
     savedCollapsed = stored[COLLAPSED_KEY] === true;
   } catch (_) {}
@@ -1423,6 +1448,29 @@ function wireImportUi() {
   if (tabReady) tabReady.addEventListener("click", () => setActiveTab("ready"));
   const tabUnf = document.getElementById("tabUnfinished");
   if (tabUnf) tabUnf.addEventListener("click", () => setActiveTab("unfinished"));
+  const importTabs = [tabReady, tabUnf].filter(Boolean);
+  for (const tabBtn of importTabs) {
+    tabBtn.addEventListener("keydown", (e) => {
+      if (
+        e.key !== "ArrowLeft" &&
+        e.key !== "ArrowRight" &&
+        e.key !== "Home" &&
+        e.key !== "End"
+      ) {
+        return;
+      }
+      e.preventDefault();
+      let idx = importTabs.indexOf(tabBtn);
+      if (e.key === "ArrowRight") idx = (idx + 1) % importTabs.length;
+      else if (e.key === "ArrowLeft") idx = (idx - 1 + importTabs.length) % importTabs.length;
+      else if (e.key === "Home") idx = 0;
+      else if (e.key === "End") idx = importTabs.length - 1;
+      const nextBtn = importTabs[idx];
+      const nextTab = nextBtn === tabUnf ? "unfinished" : "ready";
+      setActiveTab(nextTab);
+      if (nextBtn && typeof nextBtn.focus === "function") nextBtn.focus();
+    });
+  }
   const openYt = document.getElementById("openYtHistory");
   if (openYt) {
     openYt.addEventListener("click", () => {

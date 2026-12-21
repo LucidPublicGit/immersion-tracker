@@ -18,7 +18,7 @@
     try {
       if (/%[0-9A-Fa-f]{2}/.test(v)) v = decodeURIComponent(v);
     } catch (_) {}
-    if (v.startsWith("UC") && v.length >= 22) return v;
+    if (/^uc[\w-]{20,}$/i.test(v)) return v.toLowerCase();
     const fold = (s) =>
       s
         .split("")
@@ -61,7 +61,7 @@
 
   function handleBody(token) {
     const t = normAccountToken(token);
-    if (!t || t.startsWith("UC")) return "";
+    if (!t || /^uc[\w-]{20,}$/i.test(t)) return "";
     return t.startsWith("@") ? t.slice(1) : t;
   }
 

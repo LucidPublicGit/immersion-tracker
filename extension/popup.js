@@ -2,7 +2,7 @@
   loadSettingsIntoCache, applyConfigToForm, updateDashboardLinks,
   refreshServerAndHistory, refreshPageStatus, syncThresholdUi, thresholdFromStorage,
   cachedSettings, wireNavButtons, onToggleChannel, onToggleVideo, forceQueueThisTab,
-  retryAllPending, runtimeSend, openSettingsPage, openHistoryPage
+  retryAllPending, runtimeSend
 */
 
 window.__activityRenderOpts = {
@@ -12,6 +12,15 @@ window.__activityRenderOpts = {
 
 let watchPollTimer = null;
 
+function stopWatchPoll() {
+  if (watchPollTimer) {
+    clearInterval(watchPollTimer);
+    watchPollTimer = null;
+  }
+}
+
+window.addEventListener("pagehide", stopWatchPoll);
+
 async function load() {
   const merged = await loadSettingsIntoCache();
   applyConfigToForm(merged);
@@ -19,8 +28,11 @@ async function load() {
   updateDashboardLinks();
   refreshServerAndHistory();
   refreshPageStatus();
-  if (watchPollTimer) clearInterval(watchPollTimer);
-  watchPollTimer = setInterval(refreshPageStatus, 2000);
+  stopWatchPoll();
+  watchPollTimer = setInterval(() => {
+    if (document.hidden) return;
+    refreshPageStatus();
+  }, 2000);
   // Restore lookback/filters + last history scan into the embedded Log from history section
   if (window.__immersionImport && typeof window.__immersionImport.load === "function") {
     await window.__immersionImport.load();
@@ -48,14 +60,5 @@ if (queueBannerRetry) {
 }
 
 wireNavButtons();
-
-const openSettingsBottom = document.getElementById("openSettingsBottom");
-if (openSettingsBottom) {
-  openSettingsBottom.addEventListener("click", () => openSettingsPage());
-}
-const openHistoryBottom = document.getElementById("openHistoryBottom");
-if (openHistoryBottom) {
-  openHistoryBottom.addEventListener("click", () => openHistoryPage());
-}
 
 load();

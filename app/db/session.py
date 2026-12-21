@@ -20,6 +20,7 @@ def get_engine():
         connect_args = {}
         if url.startswith("sqlite"):
             connect_args["check_same_thread"] = False
+            connect_args["timeout"] = 5
         _engine = create_engine(url, connect_args=connect_args)
         if url.startswith("sqlite"):
 
@@ -27,6 +28,9 @@ def get_engine():
             def set_sqlite_pragma(dbapi_conn, _connection_record):
                 cursor = dbapi_conn.cursor()
                 cursor.execute("PRAGMA foreign_keys=ON")
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA busy_timeout=5000")
+                cursor.execute("PRAGMA synchronous=NORMAL")
                 cursor.close()
 
         _SessionLocal = sessionmaker(bind=_engine, autoflush=False, autocommit=False)
@@ -93,10 +97,22 @@ def _migrate_sqlite(engine) -> None:
                 )
 
 
+def get_session_factory() -> sessionmaker:
+    """Return the cached sessionmaker bound to the active engine."""
+    global _SessionLocal
+    engine = get_engine()
+    if _SessionLocal is None or _SessionLocal.kw.get("bind") is not engine:
+        _SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    return _SessionLocal
+
+
+def create_session() -> Session:
+    """Create a new SQLAlchemy Session reusing the cached sessionmaker."""
+    return get_session_factory()()
+
+
 def get_db() -> Generator[Session, None, None]:
-    get_engine()
-    assert _SessionLocal is not None
-    db = _SessionLocal()
+    db = create_session()
     try:
         yield db
     finally:

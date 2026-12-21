@@ -1,17 +1,23 @@
 from __future__ import annotations
 
+import atexit
 import os
+import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-# Isolate test DB before app imports engine
-TEST_DB = Path(__file__).resolve().parent / "test_immersion.db"
+# Isolate test DB in a fresh temporary directory before app imports engine
+_TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="immersion_test_db_"))
+atexit.register(shutil.rmtree, _TEST_DB_DIR, True)
+TEST_DB = _TEST_DB_DIR / "test_immersion.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB.as_posix()}"
 os.environ["CONFIG_PATH"] = str(
-    Path(__file__).resolve().parent.parent / "config" / "settings.yaml"
+    Path(__file__).resolve().parent.parent / "config" / "settings.example.yaml"
 )
+os.environ["LOCAL_AI_SETTINGS_PATH"] = str(_TEST_DB_DIR / "local-ai-settings.json")
 os.environ["WEBHOOK_SECRET"] = ""
 
 # Never live-post to tadoku.app from the test suite.
@@ -38,6 +44,10 @@ def _never_live_tadoku(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("TADOKU_USERNAME", "")
     monkeypatch.setenv("TADOKU_PASSWORD", "")
     monkeypatch.setenv("IMMERSION_TADOKU_DRY_RUN", "1")
+    monkeypatch.setenv(
+        "LOCAL_AI_SETTINGS_PATH",
+        str(tmp_path_factory.mktemp("local_ai_settings") / "local-ai-settings.json"),
+    )
 
     export = tmp_path_factory.mktemp("tadoku_export")
 

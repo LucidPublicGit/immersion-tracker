@@ -647,7 +647,7 @@ test("Test server requests host permission synchronously before any await (Firef
   await p1;
   assert.equal(grantCalls, 1);
   assert.equal(fetchCalls, 1);
-  assert.deepEqual(chip, { kind: "ok", text: "online" });
+  assert.deepEqual(chip, { kind: "ok", text: "Online" });
   assert.equal(statusKind, "ok");
 
   // Case 2: host permission denied -> does not fetch, reports denied

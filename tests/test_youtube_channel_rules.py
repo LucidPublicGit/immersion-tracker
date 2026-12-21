@@ -525,8 +525,9 @@ def test_auth_boundaries_basic_auth_and_webhook_secret(client, monkeypatch):
         assert r_wh.status_code == 200
         assert "UCextBlock" in r_wh.json()["rules"]["channel_blocklist"]
 
-        # /api/youtube/extension-config remains accessible for extension sync
-        r_ext = c.get("/api/youtube/extension-config")
+        # /api/youtube/extension-config requires X-Webhook-Secret (exempt from Basic Auth)
+        assert c.get("/api/youtube/extension-config").status_code == 401
+        r_ext = c.get("/api/youtube/extension-config", headers=webhook_hdrs)
         assert r_ext.status_code == 200
         ext_data = r_ext.json()
         assert "UCextBlock" in ext_data["channel_blocklist"]

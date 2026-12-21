@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import uuid
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import or_, update
@@ -16,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 # In-flight claim so approve + process_ready cannot both POST to tadoku.app
 _CLAIM_PREFIX = "submitting:"
+# Claims older than this TTL are treated as crashed/orphaned and may be reclaimed.
+STALE_CLAIM_TTL_SECONDS = 300
 
 # Mokuro stores the volume length as "; total=N". Auto waits for "; completed".
 _PAGE_TOTAL_RE = re.compile(r"(?:^|[;\s])total=(\d+)\b")
@@ -144,26 +148,77 @@ def _restore_pushed_if_remote(db: Session, entry: LogEntry) -> LogEntry:
     return entry
 
 
-def _try_claim_for_submit(db: Session, entry_id: int) -> Optional[LogEntry]:
+def _make_claim_token(now_ts: Optional[int] = None) -> str:
+    ts = int(time.time()) if now_ts is None else int(now_ts)
+    return f"{_CLAIM_PREFIX}{ts}:{uuid.uuid4().hex[:16]}"
+
+
+def _parse_claim_timestamp(remote_id: Optional[str]) -> Optional[int]:
+    rid = (remote_id or "").strip()
+    if not rid.startswith(_CLAIM_PREFIX):
+        return None
+    rest = rid[len(_CLAIM_PREFIX) :]
+    if ":" not in rest:
+        return None
+    ts_part, _ = rest.split(":", 1)
+    if ts_part.isdigit():
+        return int(ts_part)
+    return None
+
+
+def _dt_to_epoch(dt: Optional[datetime]) -> Optional[float]:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def _is_claim_stale(
+    entry: LogEntry,
+    *,
+    now_ts: Optional[float] = None,
+    ttl_seconds: Optional[int] = None,
+) -> bool:
+    rid = (entry.tadoku_remote_id or "").strip()
+    if not rid.startswith(_CLAIM_PREFIX):
+        return False
+    ttl = STALE_CLAIM_TTL_SECONDS if ttl_seconds is None else ttl_seconds
+    now = time.time() if now_ts is None else float(now_ts)
+    claim_ts = _parse_claim_timestamp(rid)
+    if claim_ts is not None:
+        return (now - claim_ts) >= ttl
+    # Backwards compatibility for legacy `submitting:<uuid>` claims:
+    # fall back to updated_at timestamp.
+    updated_ts = _dt_to_epoch(entry.updated_at)
+    if updated_ts is None:
+        return True
+    return (now - updated_ts) >= ttl
+
+
+def _try_claim_for_submit(
+    db: Session,
+    entry_id: int,
+    *,
+    ttl_seconds: Optional[int] = None,
+) -> Optional[LogEntry]:
     """
     Atomically claim a log for one submit attempt.
     Returns the entry if this caller owns the claim; None if another worker
-    already submitted or claimed it.
+    already submitted or holds a fresh claim. Stale claims past TTL are
+    reclaimed via an atomic compare-and-swap on the previous claim token.
     """
-    claim = f"{_CLAIM_PREFIX}{uuid.uuid4().hex[:16]}"
+    claim = _make_claim_token()
+    eligible_statuses = [
+        TadokuStatus.PENDING.value,
+        TadokuStatus.READY.value,
+        TadokuStatus.FAILED.value,
+    ]
     # Only claim rows that are not finished and have no real remote id
     stmt = (
         update(LogEntry)
         .where(LogEntry.id == entry_id)
-        .where(
-            LogEntry.tadoku_status.in_(
-                [
-                    TadokuStatus.PENDING.value,
-                    TadokuStatus.READY.value,
-                    TadokuStatus.FAILED.value,
-                ]
-            )
-        )
+        .where(LogEntry.tadoku_status.in_(eligible_statuses))
         .where(
             or_(
                 LogEntry.tadoku_remote_id.is_(None),
@@ -180,8 +235,38 @@ def _try_claim_for_submit(db: Session, entry_id: int) -> Optional[LogEntry]:
     db.commit()
     if not result.rowcount:
         entry = db.get(LogEntry, entry_id)
-        if entry:
-            _restore_pushed_if_remote(db, entry)
+        if not entry:
+            return None
+        _restore_pushed_if_remote(db, entry)
+        stale_claim = entry.tadoku_remote_id or ""
+        if (
+            entry.tadoku_status in eligible_statuses
+            and stale_claim.startswith(_CLAIM_PREFIX)
+            and _is_claim_stale(entry, ttl_seconds=ttl_seconds)
+        ):
+            reclaim_stmt = (
+                update(LogEntry)
+                .where(LogEntry.id == entry_id)
+                .where(LogEntry.tadoku_status.in_(eligible_statuses))
+                .where(LogEntry.tadoku_remote_id == stale_claim)
+                .values(
+                    tadoku_status=TadokuStatus.READY.value,
+                    tadoku_remote_id=claim,
+                    updated_at=utcnow(),
+                )
+            )
+            reclaim_result = db.execute(reclaim_stmt)
+            db.commit()
+            if reclaim_result.rowcount:
+                logger.warning(
+                    "reclaimed stale tadoku submit claim for log_id=%s old_claim=%s new_claim=%s",
+                    entry_id,
+                    stale_claim,
+                    claim,
+                )
+                entry = db.get(LogEntry, entry_id)
+                if entry and entry.tadoku_remote_id == claim:
+                    return entry
         return None
 
     entry = db.get(LogEntry, entry_id)
@@ -243,7 +328,29 @@ def _submit_entry(
         entry = claimed
         claim = entry.tadoku_remote_id
 
-    ok, remote_id, err = client.submit(entry)
+    try:
+        ok, remote_id, err = client.submit(entry)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception(
+            "unexpected exception submitting log_id=%s to tadoku", entry.id
+        )
+        err_msg = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        refreshed = db.get(LogEntry, entry.id)
+        if refreshed is not None:
+            _clear_claim_on_failure(db, refreshed, claim)
+            refreshed.tadoku_status = TadokuStatus.FAILED.value
+            refreshed.notes = (refreshed.notes or "") + f"\n[tadoku] {err_msg}"
+            refreshed.updated_at = utcnow()
+            db.commit()
+            db.refresh(refreshed)
+            _mark_sheets_dirty_safe(db)
+            return False, refreshed.tadoku_remote_id, err_msg
+        return False, None, err_msg
+
     if ok:
         entry.tadoku_status = TadokuStatus.PUSHED.value
         entry.tadoku_remote_id = remote_id
@@ -454,9 +561,10 @@ def process_ready(db: Session, client: Optional[TadokuClient] = None) -> dict:
                 }
             )
             continue
-        # Skip rows claimed by another in-flight submit
+        # Skip rows claimed by another active in-flight submit; allow stale
+        # claims past TTL to flow into _submit_entry for atomic reclamation.
         rid = entry.tadoku_remote_id or ""
-        if rid.startswith(_CLAIM_PREFIX):
+        if rid.startswith(_CLAIM_PREFIX) and not _is_claim_stale(entry):
             skipped += 1
             results.append({"id": entry.id, "status": "claim_held", "remote_id": rid})
             continue

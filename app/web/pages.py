@@ -17,7 +17,7 @@ from app.web.reading_ui import (
     reading_fold_html,
     reading_page as _reading_page_html,
 )
-from app.web.styles import SHARED_CSS, nav_html
+from app.web.styles import ASSET_VERSION, nav_html
 
 
 def _tool_urls() -> dict[str, str]:
@@ -165,6 +165,8 @@ def _shell(title: str, body: str, active: str = "", extra_css: str = "") -> str:
         '&family=IBM+Plex+Sans:wght@400;600;700'
         '&display=swap" rel="stylesheet"/>'
     )
+    inline_css = f"{banner_css}{extra_css}"
+    inline_style_tag = f"\n  <style>{inline_css}</style>" if inline_css else ""
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -177,7 +179,8 @@ def _shell(title: str, body: str, active: str = "", extra_css: str = "") -> str:
   <link rel="icon" type="image/png" sizes="16x16" href="/static/brand/favicon-16.png"/>
   <link rel="apple-touch-icon" href="/static/brand/icon-128.png"/>
   {fonts}
-  <style>{SHARED_CSS}{banner_css}{extra_css}</style>
+  <link rel="stylesheet" href="/static/app.css?v={ASSET_VERSION}"/>
+  <script src="/static/shell.js?v={ASSET_VERSION}"></script>{inline_style_tag}
 </head>
 <body>
 {nav}
@@ -777,6 +780,174 @@ a.rollup-card:hover {
   padding: 0.35rem 0;
 }
 
+/* Consistency & Pace insights */
+.consistency-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.consistency-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.16rem 0.54rem;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-2);
+  color: var(--ink-soft);
+}
+.pace-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.16rem 0.54rem;
+  border-radius: 999px;
+}
+.pace-pill.up { background: var(--green-bg); color: var(--green); }
+.pace-pill.down { background: var(--amber-bg); color: var(--amber); }
+.pace-pill.steady { background: rgba(148, 163, 184, 0.14); color: var(--muted); }
+.consistency-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 0.85rem;
+  align-items: stretch;
+}
+@media (max-width: 820px) {
+  .consistency-grid { grid-template-columns: 1fr; }
+}
+.consistency-summary {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+.consistency-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+@media (max-width: 520px) {
+  .consistency-stats { grid-template-columns: 1fr; }
+}
+.consistency-stat {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--paper-2);
+  padding: 0.5rem 0.62rem;
+}
+.consistency-stat .ck {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.consistency-stat .cv {
+  font-family: var(--mono);
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink);
+  margin-top: 0.12rem;
+}
+.consistency-stat .cs {
+  font-family: var(--mono);
+  font-size: 0.69rem;
+  color: var(--faint);
+  margin-top: 0.08rem;
+}
+.consistency-note {
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-inner);
+  padding: 0.52rem 0.72rem;
+}
+.consistency-dow-wrap {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--paper-2);
+  padding: 0.58rem 0.72rem;
+}
+.consistency-dow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.consistency-dow-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  font-family: var(--mono);
+  font-size: 0.69rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.dow-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.38rem;
+  align-items: end;
+  padding-top: 0.25rem;
+}
+.dow-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.24rem;
+}
+.dow-val {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  color: var(--faint);
+  line-height: 1;
+}
+.dow-bar-track {
+  width: 100%;
+  max-width: 28px;
+  height: 54px;
+  border-radius: 5px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+.dow-bar-fill {
+  width: 100%;
+  border-radius: 3px 3px 0 0;
+  background: rgba(45, 212, 191, 0.48);
+  transition: height 0.22s ease;
+}
+.dow-col.best .dow-bar-fill { background: var(--accent); }
+.dow-col.best .dow-val { color: var(--accent); font-weight: 700; }
+.dow-col.slump .dow-bar-fill { background: rgba(251, 191, 36, 0.45); }
+.dow-lbl {
+  font-family: var(--mono);
+  font-size: 0.69rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.dow-col.best .dow-lbl { color: var(--ink); }
+
 /* Two-column row: Immersion Mix + Currently Immersing */
 .dash-two-col {
   display: grid;
@@ -890,19 +1061,49 @@ a.rollup-card:hover {
 }
 .active-work-row {
   display: flex;
-  flex-direction: column;
-  gap: 0.24rem;
+  align-items: center;
+  gap: 0.55rem;
   padding: 0.52rem 0.65rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-inner);
   background: var(--paper-2);
-  text-decoration: none;
   color: inherit;
   transition: border-color 0.15s ease;
 }
 .active-work-row:hover {
   border-color: var(--accent);
+}
+.active-work-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.24rem;
   text-decoration: none;
+  color: inherit;
+}
+.active-work-link:hover {
+  text-decoration: none;
+}
+.active-work-log-btn {
+  flex: 0 0 auto;
+  padding: 0.3rem 0.6rem;
+  min-height: 2rem;
+  border: 1px solid rgba(45, 212, 191, 0.45);
+  border-radius: var(--radius-inner);
+  background: rgba(45, 212, 191, 0.12);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.active-work-log-btn:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
 }
 .active-work-top {
   display: flex;
@@ -1069,6 +1270,21 @@ a.rollup-card:hover {
   color: var(--muted);
 }
 .goals-modal-msg.err { color: var(--red); }
+.timeline-error-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.8rem;
+  margin: 0.65rem 0;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  border-radius: var(--radius);
+  background: var(--red-bg);
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+.timeline-error-banner[hidden] { display: none; }
 """
 
     body_html = f"""
@@ -1131,20 +1347,33 @@ a.rollup-card:hover {
     </div>
   </section>
 
+  <section class="dash-section consistency-panel" id="dash-consistency-section" aria-label="Consistency and pace insights">
+    <div class="dash-section-head">
+      <h2>Consistency &amp; Pace</h2>
+      <div class="consistency-badges" id="consistency-badges">
+        <span class="consistency-pill" id="consistency-rate-pill">—/30 days</span>
+        <span class="pace-pill steady" id="consistency-pace-pill">● Steady</span>
+      </div>
+    </div>
+    <div class="consistency-grid" id="dash-consistency-body">
+      <div class="dash-empty-note">Loading consistency insights…</div>
+    </div>
+  </section>
+
   <div class="dash-two-col">
     <section class="dash-section mix-panel" id="dash-mix-section" aria-label="Immersion mix">
       <div class="dash-section-head">
         <h2>Immersion Mix</h2>
         <div class="mix-controls">
           <div class="mix-chip-group" id="mix-window-chips" role="group" aria-label="Mix window">
-            <button type="button" class="mix-chip" data-win="7d">7d</button>
-            <button type="button" class="mix-chip active" data-win="30d">30d</button>
-            <button type="button" class="mix-chip" data-win="year">Year</button>
-            <button type="button" class="mix-chip" data-win="all">All</button>
+            <button type="button" class="mix-chip" data-win="7d" aria-pressed="false">7d</button>
+            <button type="button" class="mix-chip active" data-win="30d" aria-pressed="true">30d</button>
+            <button type="button" class="mix-chip" data-win="year" aria-pressed="false">Year</button>
+            <button type="button" class="mix-chip" data-win="all" aria-pressed="false">All</button>
           </div>
           <div class="mix-chip-group" id="mix-mode-chips" role="group" aria-label="Mix grouping">
-            <button type="button" class="mix-chip active" data-mode="content_type">By type</button>
-            <button type="button" class="mix-chip" data-mode="source">By source</button>
+            <button type="button" class="mix-chip active" data-mode="content_type" aria-pressed="true">By type</button>
+            <button type="button" class="mix-chip" data-mode="source" aria-pressed="false">By source</button>
           </div>
         </div>
       </div>
@@ -1200,6 +1429,7 @@ a.rollup-card:hover {
         <div class="timeline-year-btns" id="timeline-year-switcher" role="group" aria-label="Select timeline year"></div>
         <span class="dash-head-meta" id="timeline-tz-hint">click any day cell to view logs</span>
       </div>
+      <div class="timeline-error-banner" id="timeline-error" role="alert" hidden></div>
       <details class="immersion-chart-fold" id="immersion-heat-fold" open>
         <summary>
           <span class="chev">▶</span>
@@ -1319,12 +1549,7 @@ a.rollup-card:hover {
 
     home_js = """
 function escHtml(v) {
-  return String(v == null ? '' : v)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+  return typeof window.litEsc === 'function' ? window.litEsc(v) : String(v == null ? '' : v);
 }
 
 function fmtNum(n, d) {
@@ -1522,10 +1747,14 @@ function loadMixPrefs() {
 
 function syncMixChipButtons() {
   document.querySelectorAll('#mix-window-chips .mix-chip').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.win === summaryState.mixWindow);
+    const active = btn.dataset.win === summaryState.mixWindow;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
   document.querySelectorAll('#mix-mode-chips .mix-chip').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.mode === summaryState.mixMode);
+    const active = btn.dataset.mode === summaryState.mixMode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
 }
 
@@ -1705,7 +1934,7 @@ function renderActiveWorks(s) {
     list.innerHTML = '<div class="dash-empty-note">No works logged in the last 30 days.</div>';
     return;
   }
-  list.innerHTML = works.map(w => {
+  list.innerHTML = works.map((w, idx) => {
     const href = w.series_key
       ? `/logs?series_key=${encodeURIComponent(w.series_key)}`
       : `/logs?q=${encodeURIComponent(w.display_title)}`;
@@ -1729,19 +1958,144 @@ function renderActiveWorks(s) {
       }
     }
     return `
-      <a class="active-work-row" href="${href}">
-        <div class="active-work-top">
-          <span class="active-work-title" title="${escHtml(w.display_title)}">${escHtml(w.display_title)}</span>
-          <span class="active-work-type">${escHtml(String(w.content_type || '').replace(/_/g, ' '))}</span>
-        </div>
-        <div class="active-work-meta">
-          <span>${escHtml(volBits.join(' · '))}</span>
-          <span>last ${escHtml(w.last_logged_date || '')}</span>
-        </div>
-        ${hoshiHtml}
-      </a>
+      <div class="active-work-row">
+        <a class="active-work-link" href="${href}">
+          <div class="active-work-top">
+            <span class="active-work-title" title="${escHtml(w.display_title)}">${escHtml(w.display_title)}</span>
+            <span class="active-work-type">${escHtml(String(w.content_type || '').replace(/_/g, ' '))}</span>
+          </div>
+          <div class="active-work-meta">
+            <span>${escHtml(volBits.join(' · '))}</span>
+            <span>last ${escHtml(w.last_logged_date || '')}</span>
+          </div>
+          ${hoshiHtml}
+        </a>
+        <button type="button" class="active-work-log-btn" data-work-idx="${idx}" aria-label="Log another session for ${escHtml(w.display_title)}" title="Continue immersing: log another session">+ Log</button>
+      </div>
     `;
   }).join('');
+  list.querySelectorAll('.active-work-log-btn').forEach(btn => {
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const w = works[Number(btn.dataset.workIdx)];
+      if (!w || typeof window.openQuickLog !== 'function') return;
+      const prefill = {
+        title: w.display_title || '',
+        content_type: w.content_type || 'anime',
+        series_key: w.series_key || '',
+      };
+      if (w.season_number != null) prefill.season_number = w.season_number;
+      if (w.next_episode != null) prefill.episode_number = w.next_episode;
+      else if (w.episode_number != null) prefill.episode_number = Number(w.episode_number) + 1;
+      window.openQuickLog(prefill);
+    });
+  });
+}
+
+function renderConsistencyInsights(s) {
+  const body = document.getElementById('dash-consistency-body');
+  const ratePill = document.getElementById('consistency-rate-pill');
+  const pacePill = document.getElementById('consistency-pace-pill');
+  if (!body) return;
+  const c = s && s.consistency ? s.consistency : null;
+  if (!c) {
+    body.innerHTML = '<div class="dash-empty-note">Consistency insights unavailable.</div>';
+    return;
+  }
+
+  const winDays = Number(c.window_days || 30);
+  const active30 = Number(c.active_days_30d || 0);
+  const active7 = Number(c.active_days_7d || 0);
+  const rate30 = Number(c.active_rate_30d || 0);
+  const pace7 = Number(c.pace_7d_avg || 0);
+  const pace30 = Number(c.pace_30d_avg || 0);
+  const delta = c.pace_delta_pct;
+
+  if (ratePill) {
+    ratePill.textContent = `${active30}/${winDays} days · ${fmtNum(rate30, 0)}%`;
+  }
+  if (pacePill) {
+    let cls = 'steady';
+    let txt = '● Steady';
+    if (delta == null) {
+      cls = 'steady';
+      txt = '● Building baseline';
+    } else if (delta >= 5) {
+      cls = 'up';
+      txt = `▲ +${fmtNum(delta, 0)}% vs 30d`;
+    } else if (delta <= -5) {
+      cls = 'down';
+      txt = `▼ ${fmtNum(delta, 0)}% vs 30d`;
+    } else {
+      cls = 'steady';
+      txt = `● Steady (${delta >= 0 ? '+' : ''}${fmtNum(delta, 0)}%)`;
+    }
+    pacePill.className = `pace-pill ${cls}`;
+    pacePill.textContent = txt;
+  }
+
+  const dow = Array.isArray(c.day_of_week) ? c.day_of_week : [];
+  const maxAvg = dow.reduce((m, item) => Math.max(m, Number(item.avg_points || 0)), 0);
+  const ariaParts = dow.map(item => `${item.day} ${fmtNum(item.avg_points || 0, 1)} pts`);
+  let ariaSummary = ariaParts.length
+    ? `Day-of-week average points over the last 28 days: ${ariaParts.join(', ')}.`
+    : 'Day-of-week pattern over the last 28 days: no activity yet.';
+  if (c.best_day) ariaSummary += ` Highest on ${c.best_day}.`;
+  if (c.slump_day) ariaSummary += ` Lightest on ${c.slump_day}.`;
+
+  const dowTags = [];
+  if (c.best_day) dowTags.push(`Best: ${c.best_day}`);
+  if (c.slump_day) dowTags.push(`Lightest: ${c.slump_day}`);
+
+  const barsHtml = dow.map(item => {
+    const avg = Number(item.avg_points || 0);
+    const pct = maxAvg > 0 ? Math.max(avg > 0 ? 8 : 0, Math.round((avg / maxAvg) * 100)) : 0;
+    const isBest = c.best_day && item.day === c.best_day;
+    const isSlump = c.slump_day && item.day === c.slump_day;
+    const colCls = isBest ? 'dow-col best' : (isSlump ? 'dow-col slump' : 'dow-col');
+    const tip = `${item.day}: ${fmtNum(avg, 1)} pts/day avg · active ${item.active_weeks || 0}/${item.total_weeks || 4} weeks`;
+    const valTxt = avg > 0 ? fmtNum(avg, avg >= 10 ? 0 : 1) : '0';
+    return `
+      <div class="${colCls}" title="${escHtml(tip)}">
+        <span class="dow-val">${escHtml(valTxt)}</span>
+        <div class="dow-bar-track"><div class="dow-bar-fill" style="height:${pct}%"></div></div>
+        <span class="dow-lbl">${escHtml(item.day)}</span>
+      </div>
+    `;
+  }).join('');
+
+  body.innerHTML = `
+    <div class="consistency-summary">
+      <div class="consistency-stats">
+        <div class="consistency-stat">
+          <div class="ck">30d Active</div>
+          <div class="cv">${active30}/${winDays}d</div>
+          <div class="cs">${fmtNum(rate30, 1)}% active rate</div>
+        </div>
+        <div class="consistency-stat">
+          <div class="ck">Last 7d</div>
+          <div class="cv">${active7}/7d</div>
+          <div class="cs">${fmtNum(pace7, 1)} pts/day avg</div>
+        </div>
+        <div class="consistency-stat">
+          <div class="ck">30d Baseline</div>
+          <div class="cv">${fmtNum(pace30, 1)} pts/d</div>
+          <div class="cs">${delta == null ? 'no baseline yet' : `${delta >= 0 ? '+' : ''}${fmtNum(delta, 1)}% 7d delta`}</div>
+        </div>
+      </div>
+      <div class="consistency-note" id="consistency-recovery-note">${escHtml(c.recovery_note || '')}</div>
+    </div>
+    <div class="consistency-dow-wrap">
+      <div class="consistency-dow-head">
+        <span>Day-of-Week Pattern (28d avg)</span>
+        <span class="consistency-dow-tags">${escHtml(dowTags.join(' · ') || '4-week sample')}</span>
+      </div>
+      <div class="dow-bars" id="consistency-dow-bars" role="img" aria-label="${escHtml(ariaSummary)}">
+        ${barsHtml}
+      </div>
+    </div>
+  `;
 }
 
 async function refreshDashboardSummary() {
@@ -1752,11 +2106,29 @@ async function refreshDashboardSummary() {
     summaryState.data = data;
     renderRollupsAndStreak(data);
     renderGoalsProgress(data);
+    renderConsistencyInsights(data);
     renderImmersionMix();
     renderActiveWorks(data);
   } catch (e) {
     const g = document.getElementById('dash-goals-bars');
     if (g && !summaryState.data) g.innerHTML = '<div class="dash-empty-note">Summary unavailable</div>';
+    const c = document.getElementById('dash-consistency-body');
+    if (c && !summaryState.data) {
+      c.innerHTML = `
+        <div class="timeline-error-banner" id="summary-error" role="alert">
+          <span>Consistency insights unavailable.</span>
+          <button type="button" class="secondary" id="btn-summary-retry">Retry</button>
+        </div>
+      `;
+      const retryBtn = document.getElementById('btn-summary-retry');
+      if (retryBtn) {
+        retryBtn.addEventListener('click', () => {
+          retryBtn.disabled = true;
+          retryBtn.textContent = 'Retrying…';
+          refreshDashboardSummary();
+        });
+      }
+    }
   }
 }
 
@@ -1775,10 +2147,15 @@ function parseGoalInputValue(id) {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+let _goalsModalReturnFocus = null;
+
 async function openGoalsModal() {
   const modal = document.getElementById('goals-modal');
   const msg = document.getElementById('goals-modal-msg');
   if (!modal) return;
+  _goalsModalReturnFocus = (document.activeElement instanceof HTMLElement && document.activeElement !== document.body)
+    ? document.activeElement
+    : document.getElementById('btn-edit-goals');
   if (msg) { msg.textContent = ''; msg.classList.remove('err'); }
 
   let targets = summaryState.data && summaryState.data.goals && summaryState.data.goals.targets;
@@ -1797,13 +2174,18 @@ async function openGoalsModal() {
   setGoalInputValue('goal-monthly-characters', targets.monthly_characters);
   setGoalInputValue('goal-timezone', targets.timezone || (summaryState.data && summaryState.data.timezone) || '');
   modal.hidden = false;
-  const first = document.getElementById('goal-daily-minutes');
+  const first = document.getElementById('goal-daily-minutes') || document.getElementById('goals-modal-close');
   if (first) first.focus();
 }
 
 function closeGoalsModal() {
   const modal = document.getElementById('goals-modal');
   if (modal) modal.hidden = true;
+  const returnEl = _goalsModalReturnFocus || document.getElementById('btn-edit-goals');
+  _goalsModalReturnFocus = null;
+  if (returnEl && typeof returnEl.focus === 'function' && returnEl.isConnected) {
+    returnEl.focus();
+  }
 }
 
 function bindGoalsAndMixUI() {
@@ -1836,7 +2218,12 @@ function bindGoalsAndMixUI() {
     });
   }
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && modal && !modal.hidden) closeGoalsModal();
+    if (!modal || modal.hidden) return;
+    if (ev.key === 'Escape') {
+      closeGoalsModal();
+    } else if (ev.key === 'Tab' && typeof window.litTrapFocus === 'function') {
+      window.litTrapFocus(modal, ev);
+    }
   });
   if (form) {
     form.addEventListener('submit', async (ev) => {
@@ -1906,9 +2293,11 @@ const chartState = {
   selectedYear: null,
   enabled: { hours: true, characters: true, pages: true, comic_pages: true },
   loaded: false,
+  error: null,
 };
 const heatState = {
   metric: 'score',
+  activeDate: null,
 };
 
 function loadChartPrefs() {
@@ -1973,6 +2362,7 @@ function renderTimelineYearSwitcher() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'year-chip' + (y === curYear ? ' active' : '');
+    btn.setAttribute('aria-pressed', y === curYear ? 'true' : 'false');
     btn.dataset.year = String(y);
     btn.textContent = String(y);
     btn.addEventListener('click', async () => {
@@ -1999,6 +2389,7 @@ function renderSeriesChips() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'series-chip ' + (on ? 'on' : 'off');
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     btn.dataset.key = s.key;
     btn.innerHTML = `<span class="dot" style="background:${s.color}"></span>${s.label}`;
     if (total > 0) btn.title = s.fmt(total) + ' in ' + ((chartState.data && chartState.data.year) || '');
@@ -2036,29 +2427,53 @@ function updateTimelineSubs(data) {
   }
 }
 
+function renderTimelineError() {
+  const box = document.getElementById('timeline-error');
+  if (!box) return;
+  if (!chartState.error) {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  const yearLabel = chartState.selectedYear ? ` for ${escHtml(chartState.selectedYear)}` : '';
+  box.innerHTML = `
+    <span>Could not load timeline${yearLabel} (${escHtml(chartState.error)}).</span>
+    <button type="button" class="secondary" id="btn-timeline-retry">Retry</button>
+  `;
+  box.hidden = false;
+  const retryBtn = document.getElementById('btn-timeline-retry');
+  if (retryBtn) {
+    retryBtn.addEventListener('click', async () => {
+      retryBtn.disabled = true;
+      retryBtn.textContent = 'Retrying…';
+      chartState.error = null;
+      await refreshImmersionVisuals(true);
+    });
+  }
+}
+
 async function ensureTimeline(force) {
   if (!force && chartState.loaded && chartState.data) return chartState.data;
   try {
     const qs = chartState.selectedYear ? ('?year=' + encodeURIComponent(chartState.selectedYear)) : '';
     const r = await fetch('/api/metrics/timeline' + qs);
-    if (!r.ok) throw new Error('timeline ' + r.status);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
     chartState.data = await r.json();
     chartState.selectedYear = chartState.data.year;
     chartState.loaded = true;
+    chartState.error = null;
+    renderTimelineError();
     updateTimelineSubs(chartState.data);
     renderTimelineYearSwitcher();
     renderSeriesChips();
     renderHeatMetricChips();
     return chartState.data;
   } catch (e) {
-    const fallbackYear = chartState.selectedYear || new Date().getFullYear();
-    chartState.loaded = true;
-    chartState.data = { year: fallbackYear, timezone: 'UTC', available_years: [fallbackYear], days: [], totals: {} };
-    updateTimelineSubs(chartState.data);
-    renderTimelineYearSwitcher();
-    renderSeriesChips();
-    renderHeatMetricChips();
-    return chartState.data;
+    chartState.loaded = false;
+    chartState.data = null;
+    chartState.error = (e && e.message) ? String(e.message) : 'Network error';
+    renderTimelineError();
+    return null;
   }
 }
 
@@ -2076,6 +2491,7 @@ function renderHeatMetricChips() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'series-chip ' + (on ? 'on' : 'off');
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     btn.dataset.key = m.key;
     btn.innerHTML = `<span class="dot" style="background:${on ? '#2dd4bf' : '#313f59'}"></span>${m.label}`;
     btn.addEventListener('click', () => {
@@ -2115,6 +2531,13 @@ function drawImmersionHeatmap() {
   if (!host) return;
   const fold = document.getElementById('immersion-heat-fold');
   if (fold && !fold.open) return;
+
+  if (chartState.error) {
+    if (empty) empty.classList.remove('show');
+    host.innerHTML = '';
+    if (tip) tip.style.display = 'none';
+    return;
+  }
 
   const data = chartState.data;
   const year = (data && data.year) || new Date().getFullYear();
@@ -2209,7 +2632,7 @@ function drawImmersionHeatmap() {
       }
       const level = heatLevel(c.value, max);
       const title = c.date + (c.value > 0 ? ': ' + metric.fmt(c.value) : ': none') + ' — click to view logs';
-      return `<button type="button" class="heat-cell l${level}" data-date="${c.date}" data-value="${c.value}" title="${title}" aria-label="${title}"></button>`;
+      return `<button type="button" class="heat-cell l${level}" data-date="${c.date}" data-value="${c.value}" tabindex="-1" title="${title}" aria-label="${title}"></button>`;
     }).join('');
     return `<div class="heat-week">${cellsHtml}</div>`;
   }).join('');
@@ -2231,7 +2654,45 @@ function drawImmersionHeatmap() {
     wrapEl._scrolledLatest = true;
   }
 
-  host.querySelectorAll('.heat-cell[data-date]').forEach(el => {
+  const dayCells = Array.from(host.querySelectorAll('.heat-cell[data-date]'));
+  const setActiveHeatCell = (targetEl, shouldFocus) => {
+    if (!targetEl) return;
+    dayCells.forEach(c => c.setAttribute('tabindex', c === targetEl ? '0' : '-1'));
+    heatState.activeDate = targetEl.dataset.date || null;
+    if (shouldFocus) targetEl.focus();
+  };
+  if (dayCells.length) {
+    const initialCell = (heatState.activeDate && dayCells.find(c => c.dataset.date === heatState.activeDate))
+      || dayCells[dayCells.length - 1];
+    setActiveHeatCell(initialCell, false);
+  }
+  if (!host._rovingBound) {
+    host._rovingBound = true;
+    host.addEventListener('keydown', (ev) => {
+      const target = ev.target && ev.target.closest ? ev.target.closest('.heat-cell[data-date]') : null;
+      if (!target) return;
+      const all = Array.from(host.querySelectorAll('.heat-cell[data-date]'));
+      const idx = all.indexOf(target);
+      if (idx < 0) return;
+      let nextIdx = -1;
+      if (ev.key === 'ArrowDown') nextIdx = Math.min(all.length - 1, idx + 1);
+      else if (ev.key === 'ArrowUp') nextIdx = Math.max(0, idx - 1);
+      else if (ev.key === 'ArrowRight') nextIdx = Math.min(all.length - 1, idx + 7);
+      else if (ev.key === 'ArrowLeft') nextIdx = Math.max(0, idx - 7);
+      else if (ev.key === 'Home') nextIdx = 0;
+      else if (ev.key === 'End') nextIdx = all.length - 1;
+      else return;
+      ev.preventDefault();
+      all.forEach((c, i) => c.setAttribute('tabindex', i === nextIdx ? '0' : '-1'));
+      const nextEl = all[nextIdx];
+      if (nextEl) {
+        heatState.activeDate = nextEl.dataset.date || null;
+        nextEl.focus();
+      }
+    });
+  }
+
+  dayCells.forEach(el => {
     const showTip = () => {
       if (!tip) return;
       const ds = el.dataset.date;
@@ -2265,7 +2726,10 @@ function drawImmersionHeatmap() {
     };
     const hideTip = () => { if (tip) tip.style.display = 'none'; };
     el.addEventListener('mouseenter', showTip);
-    el.addEventListener('focus', showTip);
+    el.addEventListener('focus', () => {
+      setActiveHeatCell(el, false);
+      showTip();
+    });
     el.addEventListener('click', () => {
       const ds = el.dataset.date;
       if (ds) window.location.href = '/logs?date=' + encodeURIComponent(ds);
@@ -2318,6 +2782,15 @@ function drawImmersionChart() {
   if (!canvas) return;
   const fold = document.getElementById('immersion-chart-fold');
   if (fold && !fold.open) return;
+
+  if (chartState.error) {
+    if (empty) empty.classList.remove('show');
+    canvas._plot = null;
+    if (tip) tip.style.display = 'none';
+    const ctx = canvas.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
 
   const data = chartState.data;
   const year = (data && data.year) || new Date().getFullYear();
@@ -2755,7 +3228,7 @@ const CAT_TYPES=['anime','show','movie','youtube','book','audiobook','manga','vi
 const CAT_UNITS=['','minutes','minutes_high_density','pages','two_column_pages','comic_pages','characters','sentences'];
 let _catalogCache = [];
 let _catSort = {{ key: 'series_key', dir: 'asc' }};
-function escapeHtml(s){{return String(s??'').replace(/[&<>"']/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));}}
+function escapeHtml(s){{return typeof window.litEsc==='function'?window.litEsc(s):String(s??'');}}
 function msg(t, kind){{
   const el=document.getElementById('msg');
   el.textContent=t||'';

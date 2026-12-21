@@ -37,10 +37,12 @@ function setPageTab(tab, opts) {
   if (activityBtn) {
     activityBtn.classList.toggle("active", name === "activity");
     activityBtn.setAttribute("aria-selected", name === "activity" ? "true" : "false");
+    activityBtn.tabIndex = name === "activity" ? 0 : -1;
   }
   if (importBtn) {
     importBtn.classList.toggle("active", name === "import");
     importBtn.setAttribute("aria-selected", name === "import" ? "true" : "false");
+    importBtn.tabIndex = name === "import" ? 0 : -1;
   }
   if (panelActivity) panelActivity.hidden = name !== "activity";
   if (panelImport) panelImport.hidden = name !== "import";
@@ -111,6 +113,30 @@ if (pageTabActivity) {
 const pageTabImport = document.getElementById("pageTabImport");
 if (pageTabImport) {
   pageTabImport.addEventListener("click", () => setPageTab("import"));
+}
+
+const pageTabs = [pageTabActivity, pageTabImport].filter(Boolean);
+for (const tabBtn of pageTabs) {
+  tabBtn.addEventListener("keydown", (e) => {
+    if (
+      e.key !== "ArrowLeft" &&
+      e.key !== "ArrowRight" &&
+      e.key !== "Home" &&
+      e.key !== "End"
+    ) {
+      return;
+    }
+    e.preventDefault();
+    let idx = pageTabs.indexOf(tabBtn);
+    if (e.key === "ArrowRight") idx = (idx + 1) % pageTabs.length;
+    else if (e.key === "ArrowLeft") idx = (idx - 1 + pageTabs.length) % pageTabs.length;
+    else if (e.key === "Home") idx = 0;
+    else if (e.key === "End") idx = pageTabs.length - 1;
+    const nextBtn = pageTabs[idx];
+    const nextTab = nextBtn === pageTabImport ? "import" : "activity";
+    setPageTab(nextTab);
+    if (nextBtn && typeof nextBtn.focus === "function") nextBtn.focus();
+  });
 }
 
 window.addEventListener("hashchange", () => {

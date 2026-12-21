@@ -106,11 +106,13 @@ const defaults = {
   videoBlocklist: "",
   preferJapanese: true,
   languageUnknownPolicy: "log",
+  skipMusic: false,
   blockShorts: true,
   blockLive: true,
   minDurationSeconds: 60,
   /** Min content seconds of watch progress required (with ≥ threshold %). Default 5 min. */
   minWatchedSeconds: 300,
+  serverYoutubeRules: null,
   historyClearedAt: "",
   historyClearedMaxId: 0,
   /** Default lookback window for Log from history (days). */
@@ -142,6 +144,10 @@ var historyClearedMaxId = 0;
 var secretDirty = false;
 var settingsSaveTimer = null;
 var applyingForm = false;
+var _healthCheckPromise = null;
+var _healthCheckAt = 0;
+var _healthCheckBase = "";
+var _healthCheckResult = null;
 
 /** Optional hooks set by each page. */
 const pageHooks = {
@@ -332,6 +338,46 @@ function setServerChip(state, text) {
   el.textContent = text;
 }
 
+/**
+ * Shared /api/health probe with short deduplication window so popup/history
+ * pages sharing shared.js + import.js do not fire duplicate health requests.
+ */
+async function checkServerHealth(baseOverride, opts) {
+  const base = (baseOverride || baseUrlFromForm()).replace(/\/$/, "");
+  const force = !!(opts && opts.force);
+  const now = Date.now();
+  if (!force && _healthCheckPromise && _healthCheckBase === base) {
+    return _healthCheckPromise;
+  }
+  if (!force && _healthCheckResult && _healthCheckBase === base && now - _healthCheckAt < 3000) {
+    setServerChip(_healthCheckResult.state, _healthCheckResult.text);
+    return _healthCheckResult;
+  }
+  setServerChip("warn", "…");
+  _healthCheckBase = base;
+  _healthCheckPromise = (async () => {
+    try {
+      const health = await trackerFetch(base + "/api/health", { method: "GET" });
+      const res = health.ok
+        ? { ok: true, status: health.status, state: "ok", text: "Online" }
+        : { ok: false, status: health.status, state: "err", text: "HTTP " + health.status };
+      _healthCheckAt = Date.now();
+      _healthCheckResult = res;
+      setServerChip(res.state, res.text);
+      return res;
+    } catch (_) {
+      const res = { ok: false, status: 0, state: "err", text: "Offline" };
+      _healthCheckAt = Date.now();
+      _healthCheckResult = res;
+      setServerChip(res.state, res.text);
+      return res;
+    } finally {
+      _healthCheckPromise = null;
+    }
+  })();
+  return _healthCheckPromise;
+}
+
 function baseUrlFromSettings() {
   return (cachedSettings.serverUrl || defaults.serverUrl).replace(/\/$/, "");
 }
@@ -409,7 +455,7 @@ function normToken(value) {
   try {
     if (/%[0-9A-Fa-f]{2}/.test(v)) v = decodeURIComponent(v);
   } catch (_) {}
-  if (v.startsWith("UC") && v.length >= 22) return v;
+  if (/^uc[\w-]{20,}$/i.test(v)) return v.toLowerCase();
   const fold = (s) => s.replace(/[A-Za-z]+/g, (m) => m.toLowerCase());
   if (v.startsWith("@")) return "@" + fold(v.slice(1));
   if (!v.includes("/") && !v.includes(" ")) return "@" + fold(v);
@@ -417,12 +463,22 @@ function normToken(value) {
 }
 
 function addTokensToList(raw, values) {
-  const set = new Set(parseLines(raw).map(normToken));
-  for (const v of values) {
-    const t = normToken(v);
-    if (t) set.add(t);
+  const map = new Map();
+  for (const line of parseLines(raw)) {
+    const key = normToken(line);
+    if (key && !map.has(key)) {
+      map.set(key, /^uc[\w-]{20,}$/i.test(line) ? line : key);
+    }
   }
-  return joinLines(Array.from(set));
+  for (const v of values) {
+    const trimmed = String(v || "").trim();
+    const key = normToken(trimmed);
+    if (!key) continue;
+    if (!map.has(key) || (trimmed.startsWith("UC") && !map.get(key).startsWith("UC"))) {
+      map.set(key, /^uc[\w-]{20,}$/i.test(trimmed) ? trimmed : key);
+    }
+  }
+  return joinLines(Array.from(map.values()));
 }
 
 function removeTokensFromList(raw, values) {
@@ -485,8 +541,16 @@ function updateSecretUi() {
   const has = !!(cachedSettings.webhookSecret && String(cachedSettings.webhookSecret).length);
   if (hint) {
     if (has) {
-      hint.innerHTML =
-        "Saved in <strong>this browser</strong> (storage.local). Leave the field blank to keep it — it will not be cleared on Save or reload.";
+      hint.textContent = "";
+      hint.appendChild(document.createTextNode("Saved in "));
+      const strong = document.createElement("strong");
+      strong.textContent = "this browser";
+      hint.appendChild(strong);
+      hint.appendChild(
+        document.createTextNode(
+          " (storage.local). Leave the field blank to keep it — it will not be cleared on Save or reload."
+        )
+      );
       hint.classList.add("ok-hint");
     } else {
       hint.textContent =
@@ -545,7 +609,7 @@ function readFormConfig(opts) {
   let webhookSecret = cachedSettings.webhookSecret || "";
   if (opts && opts.clearSecret) {
     webhookSecret = "";
-  } else if (secretDirty) {
+  } else if (secretDirty && fieldSecret) {
     webhookSecret = fieldSecret;
   } else if (fieldSecret) {
     webhookSecret = fieldSecret;
@@ -558,6 +622,7 @@ function readFormConfig(opts) {
   const videoEl = document.getElementById("videoBlocklist");
   const preferEl = document.getElementById("preferJapanese");
   const langEl = document.getElementById("languageUnknownPolicy");
+  const skipMusicEl = document.getElementById("skipMusic");
   const shortsEl = document.getElementById("blockShorts");
   const liveEl = document.getElementById("blockLive");
   const serverEl = document.getElementById("serverUrl");
@@ -582,6 +647,11 @@ function readFormConfig(opts) {
     languageUnknownPolicy: langEl
       ? langEl.value || "log"
       : cachedSettings.languageUnknownPolicy || "log",
+    skipMusic: skipMusicEl
+      ? skipMusicEl.disabled
+        ? cachedSettings.skipMusic === true
+        : skipMusicEl.checked
+      : cachedSettings.skipMusic === true,
     blockShorts: shortsEl ? shortsEl.checked : cachedSettings.blockShorts !== false,
     blockLive: liveEl ? liveEl.checked : cachedSettings.blockLive !== false,
     minDurationSeconds: Number.isFinite(minDur) ? Math.max(0, minDur) : 60,
@@ -610,10 +680,9 @@ function applyConfigToForm(cfg) {
   try {
     const serverEl = document.getElementById("serverUrl");
     if (serverEl) serverEl.value = cfg.serverUrl || defaults.serverUrl;
-    const sec = cfg.webhookSecret || "";
     const secretEl = document.getElementById("webhookSecret");
     if (secretEl) {
-      secretEl.value = sec;
+      secretEl.value = "";
       secretDirty = false;
     }
     syncThresholdUi(thresholdFromStorage(cfg.threshold));
@@ -633,6 +702,20 @@ function applyConfigToForm(cfg) {
     if (preferEl) preferEl.checked = cfg.preferJapanese !== false;
     const langEl = document.getElementById("languageUnknownPolicy");
     if (langEl) langEl.value = cfg.languageUnknownPolicy === "skip" ? "skip" : "log";
+    const skipMusicEl = document.getElementById("skipMusic");
+    if (skipMusicEl) {
+      const serverSkipMusic = !!(
+        cfg.serverYoutubeRules && cfg.serverYoutubeRules.skip_music === true
+      );
+      skipMusicEl.checked = serverSkipMusic || cfg.skipMusic === true;
+      skipMusicEl.disabled = serverSkipMusic;
+      const skipMusicHint = document.getElementById("skipMusicHint");
+      if (skipMusicHint) {
+        skipMusicHint.textContent = serverSkipMusic
+          ? "Enforced by server settings (skip_music: true)."
+          : "Skips videos categorized as Music by YouTube.";
+      }
+    }
     const shortsEl = document.getElementById("blockShorts");
     if (shortsEl) shortsEl.checked = cfg.blockShorts !== false;
     const liveEl = document.getElementById("blockLive");
@@ -734,10 +817,12 @@ function isYoutubeUrl(url) {
   return !!url && /https?:\/\/(www\.|m\.)?youtube\.com\//i.test(url);
 }
 
-async function findYoutubeTabs() {
+async function findYoutubeTabsWithContext() {
   const active = await tabsQuery({ active: true, currentWindow: true });
   const activeTab = active && active[0];
-  if (activeTab && isYoutubeUrl(activeTab.url)) return [activeTab];
+  if (activeTab && isYoutubeUrl(activeTab.url)) {
+    return { tabs: [activeTab], isBackgroundTab: false };
+  }
 
   let list = await tabsQuery({
     currentWindow: true,
@@ -746,7 +831,23 @@ async function findYoutubeTabs() {
   if (!list || !list.length) {
     list = await tabsQuery({ url: ["*://*.youtube.com/*", "*://youtube.com/*"] });
   }
-  return list || [];
+  return { tabs: list || [], isBackgroundTab: !!(list && list.length) };
+}
+
+async function findYoutubeTabs() {
+  const ctx = await findYoutubeTabsWithContext();
+  return ctx.tabs;
+}
+
+function updateWatchTabTargetUi(isBackgroundTab) {
+  const heading = document.getElementById("watchTabHeading");
+  if (heading) {
+    heading.textContent = isBackgroundTab ? "Background YouTube tab" : "This tab";
+  }
+  const btn = document.getElementById("forceQueueTab");
+  if (btn) {
+    btn.textContent = isBackgroundTab ? "Queue background tab now" : "Queue this tab now";
+  }
 }
 
 function chip(text, cls) {
@@ -898,7 +999,7 @@ function renderWatch(watch, thrPct) {
   const chips = document.getElementById("watchChips");
   if (!bar || !pctEl || !chips) return;
 
-  chips.innerHTML = "";
+  chips.textContent = "";
   lastWatch = watch && watch.videoId ? watch : null;
 
   if (!watch || !watch.videoId) {
@@ -1023,8 +1124,9 @@ async function refreshPageStatus() {
         ? parseInt(document.getElementById("thresholdPct").value, 10)
         : cachedSettings.threshold
     ) || 90;
-  const tabs = await findYoutubeTabs();
+  const { tabs, isBackgroundTab } = await findYoutubeTabsWithContext();
   if (!tabs.length) {
+    updateWatchTabTargetUi(false);
     renderWatch(null, thrPct);
     return;
   }
@@ -1032,10 +1134,12 @@ async function refreshPageStatus() {
     if (!tab.id) continue;
     const res = await tabsSendMessage(tab.id, { type: "GET_PAGE_STATUS" });
     if (res && res.ok && res.watch) {
+      updateWatchTabTargetUi(isBackgroundTab);
       renderWatch(res.watch, thrPct);
       return;
     }
   }
+  updateWatchTabTargetUi(isBackgroundTab);
   renderWatch(null, thrPct);
 }
 
@@ -1239,7 +1343,7 @@ function renderActivity(opts) {
   if (!ul) return;
   const limit = opts && opts.limit != null ? opts.limit : 14;
   const emptyMsg = (opts && opts.emptyMsg) || null;
-  ul.innerHTML = "";
+  ul.textContent = "";
   updateQueueBanner();
 
   const rows = buildActivityRows();
@@ -1309,22 +1413,12 @@ async function retryAllPending() {
 async function refreshServerAndHistory() {
   const base = baseUrlFromForm();
   updateDashboardLinks();
-  setServerChip("warn", "…");
 
   await loadLocalActivity();
   renderActivity(window.__activityRenderOpts || {});
 
-  try {
-    const health = await trackerFetch(base + "/api/health", { method: "GET" });
-    if (!health.ok) {
-      setServerChip("err", "HTTP " + health.status);
-      lastLogsCache = [];
-      renderActivity(window.__activityRenderOpts || {});
-      return;
-    }
-    setServerChip("ok", "online");
-  } catch (e) {
-    setServerChip("err", "offline");
+  const health = await checkServerHealth(base);
+  if (!health.ok) {
     lastLogsCache = [];
     renderActivity(window.__activityRenderOpts || {});
     return;
@@ -1334,7 +1428,16 @@ async function refreshServerAndHistory() {
     const r = await trackerFetch(base + "/api/logs?source=youtube&limit=50", { method: "GET" });
     if (!r.ok) {
       lastLogsCache = [];
-      renderActivity(window.__activityRenderOpts || {});
+      if (r.status === 401) {
+        setStatus("Server logs require sign-in (HTTP 401) — showing local activity only.", "");
+        renderActivity(
+          Object.assign({}, window.__activityRenderOpts || {}, {
+            emptyMsg: "Server logs require sign-in (HTTP 401). Local activity still appears here.",
+          })
+        );
+      } else {
+        renderActivity(window.__activityRenderOpts || {});
+      }
       return;
     }
     const body = await r.json();
@@ -1674,8 +1777,32 @@ async function onToggleVideo() {
 }
 
 async function forceQueueThisTab() {
+  // Firefox requires host permission requests on the original click stack before any await.
+  let permissionPromise = Promise.resolve(true);
+  if (typeof grantConfiguredServer === "function") {
+    try {
+      permissionPromise = grantConfiguredServer();
+    } catch (e) {
+      setStatus("Invalid server URL: " + (e && e.message ? e.message : e), "err");
+      return;
+    }
+  }
   setStatus("Queueing this tab…");
-  const tabs = await findYoutubeTabs();
+  let granted = false;
+  try {
+    granted = !!(await permissionPromise);
+  } catch (_) {
+    granted = false;
+  }
+  if (!granted) {
+    setStatus(
+      "Host permission denied. Allow the prompt to reach this tracker server.",
+      "err"
+    );
+    return;
+  }
+  const { tabs, isBackgroundTab } = await findYoutubeTabsWithContext();
+  updateWatchTabTargetUi(isBackgroundTab);
   if (!tabs.length || !tabs[0].id) {
     setStatus("Open a YouTube watch tab first.", "err");
     return;

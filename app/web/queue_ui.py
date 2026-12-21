@@ -4,7 +4,7 @@ from app.web.title_identity_ui import TITLE_IDENTITY_JS
 
 # Single source of truth for queue list + approve/skip actions.
 QUEUE_JS = TITLE_IDENTITY_JS + r"""
-function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function escapeHtml(s){if(typeof window!=='undefined'&&typeof window.litEsc==='function')return window.litEsc(s);return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function epLabel(e){
   const ct=(e.content_type||'').toLowerCase();
   const s=e.season, ep=e.episode;
@@ -300,6 +300,24 @@ function ensureTadokuDrawerStyles(){
     .yt-ch-btn:hover:not(:disabled){color:var(--ink,#eef2f7);border-color:var(--accent,#60a5fa)}
     .yt-ch-btn.yt-block-btn:hover:not(:disabled){color:var(--red,#fb7185);border-color:rgba(251,113,133,0.55);background:var(--red-bg,rgba(244,63,94,0.12))}
     .yt-ch-btn.yt-trust-btn.is-trusted{color:var(--green,#34d399);border-color:rgba(52,211,153,0.45);background:var(--green-bg,rgba(16,185,129,0.12))}
+    .queue-table tr.kbd-active{outline:2px solid var(--accent,#60a5fa);outline-offset:-2px}
+    .queue-table tr.kbd-active td{background:color-mix(in srgb,var(--blue-bg,rgba(56,189,248,0.18)) 85%,transparent)}
+    .queue-table tr.kbd-active td:first-child{box-shadow:inset 3px 0 0 var(--accent,#60a5fa)}
+    .q-loading{display:flex;align-items:center;gap:0.5rem;margin:0.5rem 0;padding:0.65rem 0.85rem;border:1px solid var(--line,#232d40);border-radius:var(--radius,10px);background:var(--panel,#141a26);color:var(--muted,#a0b2cb);font-size:0.84rem}
+    .q-loading[hidden]{display:none}
+    .q-error-banner{display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;padding:0.75rem 0.9rem;border:1px solid rgba(251,113,133,0.5);border-radius:var(--radius,10px);background:var(--red-bg,rgba(244,63,94,0.14));color:var(--ink,#eef2f7)}
+    .q-error-body{display:grid;gap:0.2rem}
+    .q-error-detail{font-size:0.82rem;color:var(--muted,#a0b2cb)}
+    .q-truncation-notice{margin-top:0.65rem;padding:0.55rem 0.8rem;border:1px solid var(--line,#232d40);border-radius:var(--radius,10px);background:var(--panel,#141a26);color:var(--muted,#a0b2cb);font-size:0.8rem}
+    .q-shortcuts-btn{font-size:0.74rem;padding:0.22rem 0.52rem}
+    .q-shortcuts-popover{margin-top:0.45rem;padding:0.65rem 0.8rem;border:1px solid var(--line-strong,#313f59);border-radius:8px;background:var(--panel-2,#1b2333);color:var(--ink,#eef2f7);font-size:0.8rem}
+    .q-shortcuts-popover[hidden]{display:none}
+    .q-shortcuts-head{display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.45rem}
+    .q-shortcuts-head strong{font-size:0.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#a0b2cb)}
+    .q-shortcuts-close{padding:0.12rem 0.42rem;font-size:0.78rem;line-height:1.2}
+    .q-shortcuts-list{display:flex;flex-wrap:wrap;gap:0.45rem 1rem;margin:0;padding:0;list-style:none}
+    .q-shortcuts-list li{display:inline-flex;align-items:center;gap:0.35rem}
+    .q-shortcuts-list kbd{display:inline-block;padding:0.1rem 0.38rem;border:1px solid var(--line-strong,#313f59);border-radius:4px;background:var(--panel,#141a26);color:var(--ink,#eef2f7);font-family:var(--mono,monospace);font-size:0.74rem;font-weight:600}
     @media (max-width:700px){
       .inline-edit-field.span-2{grid-column:span 1}
       .queue-table tr.inline-edit-row td{display:block;padding:0.55rem}
@@ -881,6 +899,10 @@ function openGsmMatches(){
 }
 let _lastQueueDigest='';
 let _queueAllEntries=[];
+const QUEUE_FETCH_LIMIT=200;
+let _queueLoadedOnce=false;
+let _queueTruncated=false;
+let _queueTotalCount=null;
 const QUEUE_CONTENT_TYPES=['anime','show','movie','youtube','book','audiobook','manga','visual_novel','game','podcast','study'];
 const QUEUE_UNITS=['minutes','minutes_high_density','pages','two_column_pages','comic_pages','characters','sentences'];
 const QUEUE_TYPE_ACTIVITY={
@@ -903,6 +925,9 @@ const _queueUiState={
   statusFilter:'all',
   sourceFilter:'',
   searchQuery:'',
+  activeRowId:null,
+  activeRowIndex:-1,
+  shortcutsHelpOpen:false,
 };
 function isApproveAllFinishedEligible(e){
   if(!e) return false;
@@ -986,6 +1011,24 @@ function ensureQueueTriageControls(){
       <button type="button" class="approve" id="btn-approve-all-finished" disabled>Approve all finished (0)</button>
       <button type="button" class="danger" id="btn-retry-all-failed" hidden disabled>Retry all failed (0)</button>
       <span id="q-filter-summary" class="faint q-filter-summary"></span>
+      <button type="button" class="secondary q-shortcuts-btn" id="btn-queue-shortcuts"
+        aria-haspopup="dialog" aria-expanded="false" aria-controls="q-shortcuts-dialog"
+        title="Keyboard shortcuts (?)">? Shortcuts</button>
+    </div>
+    <div id="q-shortcuts-dialog" class="q-shortcuts-popover" role="dialog" aria-modal="false" aria-labelledby="q-shortcuts-title" hidden>
+      <div class="q-shortcuts-head">
+        <strong id="q-shortcuts-title">Keyboard shortcuts</strong>
+        <button type="button" class="secondary q-shortcuts-close" id="btn-queue-shortcuts-close" aria-label="Close shortcuts help">×</button>
+      </div>
+      <ul class="q-shortcuts-list">
+        <li><kbd>j</kbd> / <kbd>↓</kbd> <span>Next item</span></li>
+        <li><kbd>k</kbd> / <kbd>↑</kbd> <span>Previous item</span></li>
+        <li><kbd>a</kbd> <span>Approve</span></li>
+        <li><kbd>s</kbd> <span>Skip</span></li>
+        <li><kbd>e</kbd> <span>Edit</span></li>
+        <li><kbd>Esc</kbd> <span>Cancel / Clear</span></li>
+        <li><kbd>?</kbd> <span>Toggle help</span></li>
+      </ul>
     </div>`;
   root.parentNode.insertBefore(bar, root);
   bar.querySelectorAll('.q-chip[data-q-status]').forEach(btn=>{
@@ -1014,7 +1057,184 @@ function ensureQueueTriageControls(){
   bar.querySelector('#btn-q-clear-filters')?.addEventListener('click',resetQueueFilters);
   bar.querySelector('#btn-approve-all-finished')?.addEventListener('click',function(){ approveAllFinished(this); });
   bar.querySelector('#btn-retry-all-failed')?.addEventListener('click',function(){ retryAllFailed(this); });
+  bar.querySelector('#btn-queue-shortcuts')?.addEventListener('click',()=>{ toggleQueueShortcutsHelp(); });
+  bar.querySelector('#btn-queue-shortcuts-close')?.addEventListener('click',()=>{ toggleQueueShortcutsHelp(false); });
   return bar;
+}
+function isEditableTarget(el){
+  if(!el) return false;
+  const tag=String(el.tagName||'').toUpperCase();
+  if(tag==='INPUT' || tag==='TEXTAREA' || tag==='SELECT') return true;
+  if(el.isContentEditable) return true;
+  if(typeof el.getAttribute==='function'){
+    const ce=el.getAttribute('contenteditable');
+    if(ce==='' || ce==='true' || ce==='plaintext-only') return true;
+  }
+  if(typeof el.closest==='function'){
+    if(el.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"]')) return true;
+  }
+  return false;
+}
+function isQueueShortcutBlocked(ev){
+  if(!ev || ev.defaultPrevented) return true;
+  if(ev.metaKey || ev.ctrlKey || ev.altKey) return true;
+  if(typeof document!=='undefined' && typeof document.querySelector==='function'){
+    if(document.querySelector('dialog[open]')) return true;
+  }
+  const target=ev.target || (typeof document!=='undefined'?document.activeElement:null);
+  if(isEditableTarget(target)) return true;
+  const ae=typeof document!=='undefined'?document.activeElement:null;
+  if(ae && ae!==target && isEditableTarget(ae)) return true;
+  return false;
+}
+function getQueueTriageRows(){
+  const root=document.getElementById('groups');
+  if(!root || typeof root.querySelectorAll!=='function') return [];
+  return Array.from(root.querySelectorAll('tr[data-log-id]'));
+}
+function applyActiveQueueRow(opts){
+  const scroll=!(opts&&opts.scroll===false);
+  const rows=getQueueTriageRows();
+  if(!rows.length){
+    _queueUiState.activeRowId=null;
+    _queueUiState.activeRowIndex=-1;
+    return null;
+  }
+  let target=null;
+  let idx=-1;
+  if(_queueUiState.activeRowId!=null){
+    idx=rows.findIndex(r=>Number(r.dataset&&r.dataset.logId)===Number(_queueUiState.activeRowId));
+    if(idx>=0){
+      target=rows[idx];
+    }else if(_queueUiState.activeRowIndex>=0){
+      idx=Math.min(_queueUiState.activeRowIndex, rows.length-1);
+      target=rows[idx];
+      _queueUiState.activeRowId=Number(target.dataset&&target.dataset.logId);
+    }else{
+      _queueUiState.activeRowId=null;
+    }
+  }
+  _queueUiState.activeRowIndex=idx;
+  for(const r of rows){
+    const isOn=(r===target);
+    if(r.classList && typeof r.classList.toggle==='function'){
+      r.classList.toggle('kbd-active', isOn);
+    }
+    if(typeof r.setAttribute==='function'){
+      if(isOn) r.setAttribute('aria-selected','true');
+      else if(typeof r.removeAttribute==='function') r.removeAttribute('aria-selected');
+    }
+  }
+  if(target && scroll && typeof target.scrollIntoView==='function'){
+    try{ target.scrollIntoView({behavior:'smooth', block:'nearest'}); }catch(e){
+      try{ target.scrollIntoView(); }catch(e2){}
+    }
+  }
+  return target;
+}
+function moveQueueSelection(delta){
+  const rows=getQueueTriageRows();
+  if(!rows.length) return null;
+  const curIdx=_queueUiState.activeRowId!=null
+    ?rows.findIndex(r=>Number(r.dataset&&r.dataset.logId)===Number(_queueUiState.activeRowId))
+    :-1;
+  let nextIdx;
+  if(curIdx<0){
+    nextIdx=delta>=0?0:(rows.length-1);
+  }else{
+    nextIdx=Math.max(0, Math.min(rows.length-1, curIdx+delta));
+  }
+  const target=rows[nextIdx];
+  _queueUiState.activeRowId=Number(target.dataset&&target.dataset.logId);
+  _queueUiState.activeRowIndex=nextIdx;
+  return applyActiveQueueRow({scroll:true});
+}
+function clearQueueSelection(){
+  _queueUiState.activeRowId=null;
+  _queueUiState.activeRowIndex=-1;
+  applyActiveQueueRow({scroll:false});
+}
+function toggleQueueShortcutsHelp(force){
+  ensureQueueTriageControls();
+  const dlg=document.getElementById('q-shortcuts-dialog');
+  const btn=document.getElementById('btn-queue-shortcuts');
+  const next=typeof force==='boolean'?force:!_queueUiState.shortcutsHelpOpen;
+  _queueUiState.shortcutsHelpOpen=next;
+  if(dlg) dlg.hidden=!next;
+  if(btn && typeof btn.setAttribute==='function'){
+    btn.setAttribute('aria-expanded', next?'true':'false');
+  }
+  if(next){
+    const closeBtn=document.getElementById('btn-queue-shortcuts-close');
+    if(closeBtn && typeof closeBtn.focus==='function') closeBtn.focus();
+  }
+  return next;
+}
+function handleQueueKeydown(ev){
+  if(!document.getElementById('groups')) return;
+  if(isQueueShortcutBlocked(ev)) return;
+  const key=ev.key;
+  const isHelp=(key==='?' || (key==='/' && ev.shiftKey));
+  if(isHelp){
+    ev.preventDefault();
+    toggleQueueShortcutsHelp();
+    return;
+  }
+  if(key==='Escape'){
+    if(_queueUiState.shortcutsHelpOpen){
+      ev.preventDefault();
+      toggleQueueShortcutsHelp(false);
+      return;
+    }
+    if(_queueUiState.editingRowId!=null){
+      ev.preventDefault();
+      closeInlineEdit();
+      return;
+    }
+    if(_queueUiState.activeRowId!=null){
+      ev.preventDefault();
+      clearQueueSelection();
+    }
+    return;
+  }
+  if(_queueUiState.editingRowId!=null){
+    if(key==='e' || key==='E'){
+      ev.preventDefault();
+      closeInlineEdit();
+    }
+    return;
+  }
+  if(key==='j' || key==='ArrowDown'){
+    if(getQueueTriageRows().length){
+      ev.preventDefault();
+      moveQueueSelection(1);
+    }
+    return;
+  }
+  if(key==='k' || key==='ArrowUp'){
+    if(getQueueTriageRows().length){
+      ev.preventDefault();
+      moveQueueSelection(-1);
+    }
+    return;
+  }
+  if(key==='a' || key==='s' || key==='e'){
+    const activeRow=applyActiveQueueRow({scroll:false});
+    if(!activeRow) return;
+    const id=Number(activeRow.dataset&&activeRow.dataset.logId);
+    if(!Number.isFinite(id)) return;
+    ev.preventDefault();
+    if(key==='a') act(id,'approve');
+    else if(key==='s') act(id,'skip');
+    else if(key==='e') toggleInlineEdit(id);
+  }
+}
+let _queueKeyboardBound=false;
+function bindQueueKeyboardTriage(){
+  if(_queueKeyboardBound) return;
+  if(typeof document==='undefined' || typeof document.addEventListener!=='function') return;
+  _queueKeyboardBound=true;
+  document.addEventListener('keydown', handleQueueKeydown);
 }
 function resetQueueFilters(){
   _queueUiState.statusFilter='all';
@@ -1369,10 +1589,12 @@ function renderQueueView(){
   root.innerHTML='';
   if(!all.length){
     root.innerHTML='<div class="empty-q empty-state">Nothing to review. New Plex/YouTube/Hoshi items will appear here.</div>';
+    applyActiveQueueRow({scroll:false});
     return;
   }
   if(!keys.length){
     root.innerHTML='<div class="empty-q empty-state">No queue items match the current filters. <button type="button" class="secondary" style="margin-left:0.5rem" onclick="resetQueueFilters()">Clear filters</button></div>';
+    applyActiveQueueRow({scroll:false});
     return;
   }
   for(const k of keys){
@@ -1499,6 +1721,17 @@ function renderQueueView(){
     }
     root.appendChild(div);
   }
+  if(_queueTruncated){
+    const notice=document.createElement('div');
+    notice.id='q-truncation-notice';
+    notice.className='q-truncation-notice';
+    notice.setAttribute('role','status');
+    notice.textContent=(_queueTotalCount!=null && _queueTotalCount>all.length)
+      ?`Showing first ${all.length} of ${_queueTotalCount} queued items — approve or skip items to load more.`
+      :`Showing first ${QUEUE_FETCH_LIMIT} queued items — approve or skip items to load more.`;
+    root.appendChild(notice);
+  }
+  applyActiveQueueRow({scroll:false});
 }
 const _ytTrustedSessionChannels=new Set();
 function ytChannelId(e){
@@ -1596,26 +1829,96 @@ async function ytChannelRuleAction(btn){
     rowBtns.forEach(b=>{b.disabled=false;});
   }
 }
+function setQueueLoadingIndicator(show){
+  const root=document.getElementById('groups');
+  if(!root || !root.parentNode) return;
+  let el=document.getElementById('q-loading');
+  if(show){
+    ensureTadokuDrawerStyles();
+    if(!el){
+      el=document.createElement('div');
+      el.id='q-loading';
+      el.className='q-loading';
+      el.setAttribute('role','status');
+      el.setAttribute('aria-live','polite');
+      el.textContent='Loading queued items…';
+      root.parentNode.insertBefore(el, root);
+    }
+    el.hidden=false;
+  }else if(el){
+    el.hidden=true;
+  }
+}
+function renderQueueError(errMsg){
+  const root=document.getElementById('groups');
+  if(!root) return;
+  ensureTadokuDrawerStyles();
+  const detail=String(errMsg||'Could not load queue');
+  const sub=document.getElementById('q-sub');
+  if(sub) sub.textContent='failed to load';
+  root.innerHTML=`<div class="q-error-banner" role="alert">
+    <div class="q-error-body">
+      <strong>Could not load Inbox queue</strong>
+      <div class="q-error-detail">${escapeHtml(detail)}</div>
+    </div>
+    <button type="button" class="secondary q-retry-btn" id="btn-queue-retry">Retry</button>
+  </div>`;
+  const retryBtn=root.querySelector('#btn-queue-retry');
+  if(retryBtn && typeof retryBtn.addEventListener==='function'){
+    retryBtn.addEventListener('click',()=>{ loadQueue({background:false}); });
+  }
+  setMsg('Failed to load queue: '+detail);
+}
 async function loadQueue(opts){
   const root=document.getElementById('groups');
   if(!root) return;
   const bg=!!(opts&&opts.background);
   if(bg && queueInteractionActive(root)) return;
-  const r=await fetch('/api/queue?limit=200');
-  const data=await r.json();
-  // Re-check after async fetch so opening an inline editor mid-request is never clobbered.
-  if(bg && queueInteractionActive(root)) return;
-  const digest=JSON.stringify(data);
-  if(bg && digest===_lastQueueDigest) return;
-  _lastQueueDigest=digest;
-  _queueAllEntries=Array.isArray(data)?data:[];
-  _queueEntriesById=new Map();
-  for(const e of _queueAllEntries){
-    _queueEntriesById.set(Number(e.id), e);
+  const hasErr=!!(root.querySelector && root.querySelector('.q-error-banner'));
+  const showLoading=!bg && (!_queueLoadedOnce || hasErr);
+  if(showLoading) setQueueLoadingIndicator(true);
+  try{
+    const r=await fetch(`/api/queue?limit=${QUEUE_FETCH_LIMIT}`);
+    if(!r.ok){
+      let detail=`HTTP ${r.status}${r.statusText?' '+r.statusText:''}`;
+      try{
+        const errBody=await r.json();
+        if(errBody && errBody.detail) detail=`${detail}: ${errBody.detail}`;
+      }catch(_){}
+      throw new Error(detail);
+    }
+    const data=await r.json();
+    // Re-check after async fetch so opening an inline editor mid-request is never clobbered.
+    if(bg && queueInteractionActive(root)) return;
+    const items=Array.isArray(data)?data:(Array.isArray(data&&data.items)?data.items:null);
+    if(!items) throw new Error('Invalid queue response');
+    const totalCount=(data && !Array.isArray(data) && data.total!=null && Number.isFinite(Number(data.total)))
+      ?Number(data.total)
+      :null;
+    const digest=JSON.stringify(items);
+    if(bg && _queueLoadedOnce && digest===_lastQueueDigest) return;
+    _queueLoadedOnce=true;
+    _lastQueueDigest=digest;
+    _queueAllEntries=items;
+    _queueTotalCount=totalCount;
+    _queueTruncated=(items.length>=QUEUE_FETCH_LIMIT) || (totalCount!=null && totalCount>items.length);
+    _queueEntriesById=new Map();
+    for(const e of _queueAllEntries){
+      _queueEntriesById.set(Number(e.id), e);
+    }
+    renderQueueView();
+    autoSuggestQueueTitles(_queueAllEntries);
+    hydrateQueueCovers(_queueAllEntries);
+  }catch(err){
+    const errMsg=(err&&err.message)?err.message:String(err||'Network error');
+    if(!bg || !_queueLoadedOnce){
+      renderQueueError(errMsg);
+    }else{
+      setMsg('Background queue refresh failed: '+errMsg);
+    }
+  }finally{
+    if(showLoading) setQueueLoadingIndicator(false);
   }
-  renderQueueView();
-  autoSuggestQueueTitles(_queueAllEntries);
-  hydrateQueueCovers(_queueAllEntries);
 }
 let queueCoverFetched=false;
 async function hydrateQueueCovers(entries){
@@ -3038,4 +3341,5 @@ bindFoldOpenPref('recent-logs-fold', 'immersion.recentLogs.open');
 bindFoldOpenPref('gsm-fold', 'immersion.gsm.open');
 bindFoldOpenPref('abs-fold', 'immersion.abs.open');
 bindFoldOpenPref('reading-fold', 'immersion.reading.open');
+bindQueueKeyboardTriage();
 """

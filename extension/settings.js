@@ -561,28 +561,43 @@ async function load() {
   await loadToastSetting();
   updateDashboardLinks();
   const base = baseUrlFromForm();
-  setServerChip("warn", "…");
-  try {
-    const health = await trackerFetch(base + "/api/health", { method: "GET" });
-    if (health.ok) {
-      setServerChip("ok", "online");
-      // Auto-fill empty viewer/channel allowlists from server
-      const pull = await runtimeSend({
-        type: "PULL_SERVER_YOUTUBE_CONFIG",
-        opts: { force: false },
-      });
-      if (pull && pull.ok && pull.applied && pull.applied.length) {
-        const again = await loadSettingsIntoCache();
-        applyConfigToForm(again);
-        setStatus("Auto-filled from server: " + pull.applied.join(", "), "ok");
-      }
-    } else setServerChip("err", "HTTP " + health.status);
-  } catch (_) {
-    setServerChip("err", "offline");
+  const health =
+    typeof checkServerHealth === "function"
+      ? await checkServerHealth(base, { force: true })
+      : await (async () => {
+          setServerChip("warn", "…");
+          try {
+            const r = await trackerFetch(base + "/api/health", { method: "GET" });
+            if (r.ok) {
+              setServerChip("ok", "Online");
+              return { ok: true, status: r.status };
+            }
+            setServerChip("err", "HTTP " + r.status);
+            return { ok: false, status: r.status };
+          } catch (_) {
+            setServerChip("err", "Offline");
+            return { ok: false, status: 0 };
+          }
+        })();
+  if (health && health.ok) {
+    // Auto-fill empty viewer/channel allowlists from server
+    const pull = await runtimeSend({
+      type: "PULL_SERVER_YOUTUBE_CONFIG",
+      opts: { force: false },
+    });
+    if (pull && pull.ok && pull.applied && pull.applied.length) {
+      const again = await loadSettingsIntoCache();
+      applyConfigToForm(again);
+      setStatus("Auto-filled from server: " + pull.applied.join(", "), "ok");
+    }
   }
 }
 
+let permissionPromptInFlight = false;
+let savingInFlight = false;
+
 function flushSettingsOnHide() {
+  if (permissionPromptInFlight || savingInFlight) return;
   if (settingsSaveTimer) {
     clearTimeout(settingsSaveTimer);
     settingsSaveTimer = null;
@@ -611,18 +626,18 @@ document.getElementById("serverUrl").addEventListener("input", schedulePersistSe
 const secretInput = document.getElementById("webhookSecret");
 if (secretInput) {
   secretInput.addEventListener("input", () => {
-    secretDirty = true;
+    secretDirty = !!secretInput.value;
     schedulePersistSettings();
   });
   secretInput.addEventListener("change", () => {
-    secretDirty = true;
+    secretDirty = !!secretInput.value;
     schedulePersistSettings();
   });
 }
 const clearSecretBtn = document.getElementById("clearSecret");
 if (clearSecretBtn) {
   clearSecretBtn.addEventListener("click", async () => {
-    secretDirty = true;
+    secretDirty = false;
     document.getElementById("webhookSecret").value = "";
     try {
       await persistSettings({ clearSecret: true });
@@ -642,6 +657,7 @@ const AUTO_SAVE_IDS = [
   "videoBlocklist",
   "preferJapanese",
   "languageUnknownPolicy",
+  "skipMusic",
   "blockShorts",
   "blockLive",
   "minDurationSeconds",
@@ -659,9 +675,12 @@ for (const id of AUTO_SAVE_IDS) {
 }
 
 document.getElementById("save").addEventListener("click", async () => {
+  savingInFlight = true;
+  permissionPromptInFlight = true;
   try {
     // Request permission before any await so Firefox retains the click gesture.
     const granted = await requestHostIfNeeded(validatedServerUrl(readFormConfig().serverUrl));
+    permissionPromptInFlight = false;
     const data = await persistSettings();
     if (!granted) {
       setStatus(
@@ -676,21 +695,28 @@ document.getElementById("save").addEventListener("click", async () => {
         "ok"
       );
     }
-    if (!document.getElementById("webhookSecret").value && data.webhookSecret) {
+    const secEl = document.getElementById("webhookSecret");
+    if (secEl && data.webhookSecret) {
+      secEl.value = "";
       secretDirty = false;
     }
     updateSecretUi();
   } catch (e) {
     setStatus("Save failed: " + e, "err");
+  } finally {
+    permissionPromptInFlight = false;
+    savingInFlight = false;
   }
 });
 
 document.getElementById("test").addEventListener("click", async () => {
   // Request host permission synchronously before any await so Firefox retains the click gesture.
+  permissionPromptInFlight = true;
   let permissionPromise;
   try {
     permissionPromise = grantConfiguredServer();
   } catch (e) {
+    permissionPromptInFlight = false;
     setServerChip("err", "invalid");
     setStatus("Invalid server URL: " + (e && e.message ? e.message : e), "err");
     return;
@@ -700,6 +726,7 @@ document.getElementById("test").addEventListener("click", async () => {
   setServerChip("warn", "…");
   try {
     const granted = await permissionPromise;
+    permissionPromptInFlight = false;
     if (!granted) {
       setServerChip("err", "denied");
       setStatus(
@@ -710,7 +737,7 @@ document.getElementById("test").addEventListener("click", async () => {
     }
     const health = await trackerFetch(base + "/api/health", { method: "GET" });
     if (health.ok) {
-      setServerChip("ok", "online");
+      setServerChip("ok", "Online");
       await pullServerAllowlists({ force: false });
       setStatus("Server OK. Allowlists synced if empty.", "ok");
     } else {
@@ -718,8 +745,10 @@ document.getElementById("test").addEventListener("click", async () => {
       setStatus("Cannot reach server.", "err");
     }
   } catch (_) {
-    setServerChip("err", "offline");
+    setServerChip("err", "Offline");
     setStatus("Cannot reach server.", "err");
+  } finally {
+    permissionPromptInFlight = false;
   }
 });
 

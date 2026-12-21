@@ -12,9 +12,11 @@ from typing import Iterator, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import operators
+from sqlalchemy.sql.elements import UnaryExpression
 
 from app.api.schemas import (
     DuplicateListOut,
@@ -243,19 +245,75 @@ def _export_row_dict(entry: LogEntry) -> dict:
     }
 
 
-def _iter_rows_batched(ordered_query: SAQuery, batch_size: int = 500) -> Iterator[LogEntry]:
-    offset = 0
+EXPORT_BATCH_SIZE = 500
+
+
+def _is_descending_query(ordered_query: SAQuery) -> bool:
+    clauses = getattr(ordered_query, "_order_by_clauses", ()) or ()
+    if not clauses:
+        return True
+    first = clauses[0]
+    if isinstance(first, UnaryExpression):
+        return first.modifier is operators.desc_op
+    return False
+
+
+def _iter_rows_batched(
+    ordered_query: SAQuery,
+    batch_size: Optional[int] = None,
+    *,
+    descending: Optional[bool] = None,
+) -> Iterator[LogEntry]:
+    """Keyset-paginate an ordered LogEntry query on (timestamp, id) without OFFSET."""
+    size = max(1, int(EXPORT_BATCH_SIZE if batch_size is None else batch_size))
+    is_desc = _is_descending_query(ordered_query) if descending is None else bool(descending)
+    cursor: Optional[tuple[datetime, int]] = None
+
     while True:
-        batch = ordered_query.offset(offset).limit(batch_size).all()
+        page_query = ordered_query
+        if cursor is not None:
+            last_ts, last_id = cursor
+            if is_desc:
+                page_query = page_query.filter(
+                    or_(
+                        LogEntry.timestamp < last_ts,
+                        and_(LogEntry.timestamp == last_ts, LogEntry.id < last_id),
+                    )
+                )
+            else:
+                page_query = page_query.filter(
+                    or_(
+                        LogEntry.timestamp > last_ts,
+                        and_(LogEntry.timestamp == last_ts, LogEntry.id > last_id),
+                    )
+                )
+        batch = page_query.limit(size).all()
         if not batch:
             break
         yield from batch
-        if len(batch) < batch_size:
+        if len(batch) < size:
             break
-        offset += batch_size
+        last = batch[-1]
+        cursor = (last.timestamp, last.id)
 
 
-def _stream_csv(ordered_query: SAQuery) -> Iterator[str]:
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n")
+
+
+def _sanitize_csv_cell(value: object) -> object:
+    """Neutralize spreadsheet formula injection on exported CSV string cells."""
+    if value is None:
+        return ""
+    if isinstance(value, str) and value:
+        stripped = value.lstrip(" \t\r\n")
+        if value[0] in _CSV_FORMULA_PREFIXES or (
+            stripped and stripped[0] in _CSV_FORMULA_PREFIXES
+        ):
+            return "'" + value
+    return value
+
+
+def _stream_csv(ordered_query: SAQuery, *, descending: bool = True) -> Iterator[str]:
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(EXPORT_COLUMNS)
@@ -263,18 +321,18 @@ def _stream_csv(ordered_query: SAQuery) -> Iterator[str]:
     buf.seek(0)
     buf.truncate(0)
 
-    for entry in _iter_rows_batched(ordered_query):
+    for entry in _iter_rows_batched(ordered_query, descending=descending):
         row = _export_row_dict(entry)
-        writer.writerow(["" if row[col] is None else row[col] for col in EXPORT_COLUMNS])
+        writer.writerow([_sanitize_csv_cell(row[col]) for col in EXPORT_COLUMNS])
         yield buf.getvalue()
         buf.seek(0)
         buf.truncate(0)
 
 
-def _stream_json(ordered_query: SAQuery) -> Iterator[str]:
+def _stream_json(ordered_query: SAQuery, *, descending: bool = True) -> Iterator[str]:
     yield "["
     first = True
-    for entry in _iter_rows_batched(ordered_query):
+    for entry in _iter_rows_batched(ordered_query, descending=descending):
         prefix = "" if first else ",\n"
         first = False
         yield prefix + json.dumps(_export_row_dict(entry), ensure_ascii=False)
@@ -331,14 +389,14 @@ def export_logs(
 
     if fmt == "csv":
         return StreamingResponse(
-            _stream_csv(ordered),
+            _stream_csv(ordered, descending=True),
             media_type="text/csv; charset=utf-8",
             headers={
                 "Content-Disposition": f'attachment; filename="{filename}"',
             },
         )
     return StreamingResponse(
-        _stream_json(ordered),
+        _stream_json(ordered, descending=True),
         media_type="application/json; charset=utf-8",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',

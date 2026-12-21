@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from pydantic import Field
 
-from app.api.deps import verify_webhook_secret
+from app.api.deps import verify_webhook_secret, verify_webhook_secret_header_only
 from app.api.schemas import (
     BatchIds,
     CatalogCreate,
@@ -113,57 +113,208 @@ def _meta_cover_src(meta) -> Optional[str]:
     return None
 
 
-def _cover_url_for_entry(db: Optional[Session], entry) -> Optional[str]:
-    """Fast, local-only cover/thumbnail URL for a log entry."""
-    import re
-    from app.media.metadata_cache import get_cached
+def _chunks(items: list[str], size: int = 500):
+    for i in range(0, len(items), size):
+        yield items[i : i + size]
 
-    if entry.source == "youtube" or entry.content_type == "youtube":
-        vid = (entry.source_ref or "").split(":")[0].strip()
-        if re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
-            return f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"
-        return None
-    if db is None:
-        return None
+
+def _cover_candidate_keys(entry) -> list[str]:
     keys_to_try: list[str] = []
     if entry.series_key:
-        keys_to_try.append(entry.series_key.strip())
+        k = entry.series_key.strip()
+        if k:
+            keys_to_try.append(k)
     ctype = (entry.content_type or "anime").strip()
     for q in _clean_cover_queries(entry.title or ""):
         k = _slug_series_key(ctype, q)
         if k and k not in keys_to_try:
             keys_to_try.append(k)
-    for key in keys_to_try:
+    return keys_to_try
+
+
+def _youtube_cover_url(entry) -> Optional[str]:
+    import re
+
+    vid = (entry.source_ref or "").split(":")[0].strip()
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
+        return f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"
+    return None
+
+
+def _cover_url_for_entry(db: Optional[Session], entry) -> Optional[str]:
+    """Fast, local-only cover/thumbnail URL for a log entry."""
+    from app.media.metadata_cache import get_cached
+
+    if entry.source == "youtube" or entry.content_type == "youtube":
+        return _youtube_cover_url(entry)
+    if db is None:
+        return None
+    for key in _cover_candidate_keys(entry):
         src = _meta_cover_src(get_cached(db, key))
         if src:
             return src
     return None
 
 
-def _log_out(entry) -> LogOut:
-    from app.media.title_identity import export_title, mapping_for
+def _export_title_with_identity(entry, identity) -> str:
+    import re
 
-    data = LogOut.model_validate(entry)
-    data.tadoku_title = export_title(entry)
-    if entry.source == 'mokuro' and entry.source_ref:
-        from sqlalchemy.orm import object_session
-        from app.ingest.mokuro import _pushed_volume_pages
+    from app.media.title_format import tadoku_title
 
-        parts = entry.source_ref.split(':')
-        db = object_session(entry)
-        if db is not None and len(parts) == 3 and parts[0] == 'mokuro':
-            pushed = _pushed_volume_pages(db, parts[1])
-            # Keep this row separate even when viewing an already-pushed log.
-            own = float(entry.amount or 0) if entry.tadoku_status == 'pushed' else 0
-            data.mokuro_logged_pages = max(0, pushed - own)
-    identity = mapping_for(entry)
-    if identity:
-        data.title_identity = {'title': identity.canonical_title, 'provider': identity.provider,
-                               'provider_id': identity.provider_id, 'url': identity.provider_url,
-                               'original_title': identity.original_title}
+    base = identity.canonical_title if identity else entry.title
+    episode = entry.episode
+    if episode is None and (entry.source or "").strip().lower() == "mokuro":
+        from app.ingest.mokuro import _volume_num
+
+        match = re.search(r"(?:^|;\s*)volume=([^;]+)", entry.notes or "")
+        if match:
+            episode = _volume_num(match.group(1))
+    return tadoku_title(base, season=entry.season, episode=episode, content_type=entry.content_type)
+
+
+def _batch_mokuro_pushed_pages(db: Session, volume_ids: list[str]) -> dict[str, float]:
+    if not volume_ids:
+        return {}
+    rest = func.substr(LogEntry.source_ref, 8)  # strip "mokuro:"
+    colon_pos = func.instr(rest, ":")
+    vol_key = func.substr(rest, 1, colon_pos - 1)
+    totals: dict[str, float] = {}
+    for chunk in _chunks(volume_ids, 500):
+        rows = (
+            db.query(
+                vol_key,
+                func.coalesce(func.sum(LogEntry.amount), 0.0),
+            )
+            .filter(
+                LogEntry.source == "mokuro",
+                LogEntry.tadoku_status == "pushed",
+                LogEntry.source_ref.like("mokuro:%:%"),
+                colon_pos >= 1,
+                vol_key.in_(chunk),
+            )
+            .group_by(vol_key)
+            .all()
+        )
+        for vid, total in rows:
+            if vid is not None:
+                totals[vid] = float(total or 0.0)
+    return totals
+
+
+def _logs_out(db: Optional[Session], entries: list[LogEntry]) -> list[LogOut]:
+    if not entries:
+        return []
     from sqlalchemy.orm import object_session
-    data.cover_url = _cover_url_for_entry(object_session(entry), entry)
-    return data
+
+    from app.db.models import MediaMetadata, TitleIdentity
+    from app.media.title_identity import source_key
+
+    if db is None:
+        for e in entries:
+            db = object_session(e)
+            if db is not None:
+                break
+
+    # 1. Batch-fetch TitleIdentity mappings for all entries in the page.
+    entry_skeys = [source_key(e) for e in entries]
+    identities_by_key: dict[str, TitleIdentity] = {}
+    if db is not None:
+        unique_skeys = list(dict.fromkeys(entry_skeys))
+        for chunk in _chunks(unique_skeys, 500):
+            for row in (
+                db.query(TitleIdentity)
+                .filter(TitleIdentity.source_key.in_(chunk))
+                .all()
+            ):
+                identities_by_key[row.source_key] = row
+
+    # 2. Batch-fetch MediaMetadata cover cache entries for non-YouTube rows.
+    entry_cover_keys: list[list[str]] = []
+    all_cover_keys: list[str] = []
+    seen_cover_keys: set[str] = set()
+    for e in entries:
+        if e.source == "youtube" or e.content_type == "youtube":
+            entry_cover_keys.append([])
+        else:
+            keys = _cover_candidate_keys(e)
+            entry_cover_keys.append(keys)
+            for k in keys:
+                if k not in seen_cover_keys:
+                    seen_cover_keys.add(k)
+                    all_cover_keys.append(k)
+
+    meta_by_key: dict[str, MediaMetadata] = {}
+    if db is not None and all_cover_keys:
+        for chunk in _chunks(all_cover_keys, 500):
+            for row in (
+                db.query(MediaMetadata)
+                .filter(MediaMetadata.series_key.in_(chunk))
+                .all()
+            ):
+                meta_by_key[row.series_key] = row
+
+    # 3. Batch-fetch Mokuro pushed page totals grouped by volume_id.
+    mokuro_vol_by_idx: dict[int, str] = {}
+    unique_mokuro_vols: list[str] = []
+    seen_mokuro_vols: set[str] = set()
+    for idx, e in enumerate(entries):
+        if e.source == "mokuro" and e.source_ref:
+            parts = e.source_ref.split(":")
+            if len(parts) == 3 and parts[0] == "mokuro":
+                vol_id = parts[1]
+                mokuro_vol_by_idx[idx] = vol_id
+                if vol_id not in seen_mokuro_vols:
+                    seen_mokuro_vols.add(vol_id)
+                    unique_mokuro_vols.append(vol_id)
+
+    pushed_by_vol = (
+        _batch_mokuro_pushed_pages(db, unique_mokuro_vols)
+        if db is not None and unique_mokuro_vols
+        else {}
+    )
+
+    out: list[LogOut] = []
+    for idx, entry in enumerate(entries):
+        data = LogOut.model_validate(entry)
+        identity = identities_by_key.get(entry_skeys[idx])
+        data.tadoku_title = _export_title_with_identity(entry, identity)
+
+        if db is not None and idx in mokuro_vol_by_idx:
+            pushed = pushed_by_vol.get(mokuro_vol_by_idx[idx], 0.0)
+            # Keep this row separate even when viewing an already-pushed log.
+            own = float(entry.amount or 0) if entry.tadoku_status == "pushed" else 0.0
+            data.mokuro_logged_pages = max(0.0, pushed - own)
+
+        if identity:
+            data.title_identity = {
+                "title": identity.canonical_title,
+                "provider": identity.provider,
+                "provider_id": identity.provider_id,
+                "url": identity.provider_url,
+                "original_title": identity.original_title,
+            }
+
+        if entry.source == "youtube" or entry.content_type == "youtube":
+            data.cover_url = _youtube_cover_url(entry)
+        elif db is not None:
+            cover = None
+            for k in entry_cover_keys[idx]:
+                src = _meta_cover_src(meta_by_key.get(k))
+                if src:
+                    cover = src
+                    break
+            data.cover_url = cover
+        else:
+            data.cover_url = None
+
+        out.append(data)
+    return out
+
+
+def _log_out(entry) -> LogOut:
+    from sqlalchemy.orm import object_session
+
+    return _logs_out(object_session(entry), [entry])[0]
 
 
 @router.post("/logs", response_model=LogOut, status_code=201)
@@ -251,7 +402,7 @@ def list_logs(
         .limit(limit)
         .all()
     )
-    return [_log_out(e) for e in rows]
+    return _logs_out(db, rows)
 
 
 @router.get("/logs/{log_id}", response_model=LogOut)
@@ -367,12 +518,12 @@ def get_queue(
         description="Include already-submitted (pushed) logs (debug only; queue UI never uses this)",
     ),
 ):
-    return [
-        _log_out(e)
-        for e in tadoku_queue.list_queue(
+    return _logs_out(
+        db,
+        tadoku_queue.list_queue(
             db, status=status, limit=limit, include_pushed=include_pushed
-        )
-    ]
+        ),
+    )
 
 
 @router.post("/queue/covers")
@@ -431,7 +582,7 @@ def get_recent_tadoku_logs(
     Recently submitted (pushed) logs from the local database only.
     Ordered by updated_at desc (submit time). Does not query tadoku.app.
     """
-    return [_log_out(e) for e in tadoku_queue.list_recent_pushed(db, limit=limit)]
+    return _logs_out(db, tadoku_queue.list_recent_pushed(db, limit=limit))
 
 
 @router.post("/logs/batch/approve")
@@ -692,29 +843,83 @@ def webhook_youtube(
 def youtube_check_ids(
     body: YouTubeVideoIdsIn,
     db: Session = Depends(get_db),
+    _: None = Depends(verify_webhook_secret_header_only),
 ):
     """
     Return which of the given video_ids already have a YouTube log (once-ever).
     Used by the extension history-import review list.
     """
-    known: dict[str, int] = {}
-    unknown: list[str] = []
+    vids: list[str] = []
     seen: set[str] = set()
     for raw in body.video_ids:
         vid = (raw or "").strip()
         if not vid or vid in seen:
             continue
         seen.add(vid)
-        existing = find_existing_youtube_log(db, vid)
-        if existing:
-            known[vid] = existing.id
+        vids.append(vid)
+
+    if not vids:
+        return {"known": {}, "unknown": [], "checked": 0}
+
+    # 1. Exact matches (source_ref == video_id) take precedence (lowest id).
+    exact_by_vid: dict[str, int] = {}
+    for chunk in _chunks(vids, 500):
+        for log_id, ref in (
+            db.query(LogEntry.id, LogEntry.source_ref)
+            .filter(
+                LogEntry.source == "youtube",
+                LogEntry.source_ref.in_(chunk),
+            )
+            .order_by(LogEntry.id.asc())
+            .all()
+        ):
+            if ref:
+                exact_by_vid.setdefault(ref, log_id)
+
+    # 2. Legacy matches (source_ref == "video_id:YYYY-MM-DD" or "video_id:..."), lowest id.
+    remaining = [v for v in vids if v not in exact_by_vid]
+    legacy_by_vid: dict[str, int] = {}
+    if remaining:
+        simple_remaining = [v for v in remaining if ":" not in v]
+        colon_remaining = [v for v in remaining if ":" in v]
+        if simple_remaining:
+            colon_pos = func.instr(LogEntry.source_ref, ":")
+            prefix_expr = func.substr(LogEntry.source_ref, 1, colon_pos - 1)
+            for chunk in _chunks(simple_remaining, 500):
+                for prefix, min_id in (
+                    db.query(prefix_expr, func.min(LogEntry.id))
+                    .filter(
+                        LogEntry.source == "youtube",
+                        colon_pos > 1,
+                        prefix_expr.in_(chunk),
+                    )
+                    .group_by(prefix_expr)
+                    .all()
+                ):
+                    if prefix and min_id is not None:
+                        legacy_by_vid[prefix] = int(min_id)
+        for vid in colon_remaining:
+            existing = find_existing_youtube_log(db, vid)
+            if existing:
+                legacy_by_vid[vid] = existing.id
+
+    known: dict[str, int] = {}
+    unknown: list[str] = []
+    for vid in vids:
+        if vid in exact_by_vid:
+            known[vid] = exact_by_vid[vid]
+        elif vid in legacy_by_vid:
+            known[vid] = legacy_by_vid[vid]
         else:
             unknown.append(vid)
-    return {"known": known, "unknown": unknown, "checked": len(seen)}
+    return {"known": known, "unknown": unknown, "checked": len(vids)}
 
 
 @router.get("/youtube/extension-config")
-def youtube_extension_config(db: Session = Depends(get_db)):
+def youtube_extension_config(
+    db: Session = Depends(get_db),
+    _: None = Depends(verify_webhook_secret_header_only),
+):
     """
     Non-secret YouTube filter defaults (merged DB runtime rules + YAML) for the browser extension.
     Used to auto-populate viewer/channel lists, trusted & learned JP channels, and language filters.

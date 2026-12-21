@@ -955,13 +955,13 @@ function bootWorker() {
 }
 
 (async () => {
-  // First boot: creates both alarms
+  // First boot: creates periodic alarms + one-shot startup catch-up alarm
   bootWorker();
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
 
-  if (createCalls.length !== 2) {
-    throw new Error("Expected 2 alarm creations on first boot, got " + JSON.stringify(createCalls));
+  if (createCalls.length !== 3) {
+    throw new Error("Expected 3 alarm creations on first boot, got " + JSON.stringify(createCalls));
   }
   const origAutoScheduled = activeAlarms.get("it-history-autoscan").scheduledTime;
 
@@ -970,7 +970,7 @@ function bootWorker() {
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
 
-  if (createCalls.length !== 2) {
+  if (createCalls.length !== 3) {
     throw new Error("Second boot recreated matching alarms: " + JSON.stringify(createCalls));
   }
   if (activeAlarms.get("it-history-autoscan").scheduledTime !== origAutoScheduled) {
@@ -988,7 +988,7 @@ function bootWorker() {
       resolve
     );
   });
-  if (createCalls.length !== 3 || activeAlarms.get("it-history-autoscan").periodInMinutes !== 180) {
+  if (createCalls.length !== 4 || activeAlarms.get("it-history-autoscan").periodInMinutes !== 180) {
     throw new Error("Expected autoscan alarm recreated with 180m: " + JSON.stringify(createCalls));
   }
 

@@ -5,10 +5,10 @@ import os
 from datetime import datetime, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.db.session import get_engine
+from app.db.session import create_session
 from app.ingest.registry import POLL_INTEGRATIONS, is_enabled, poll_seconds
 from app.sheets.state import is_sheets_dirty, mark_sheets_dirty
 from app.sheets.sync import (
@@ -110,9 +110,7 @@ def _job_poll_integration(name: str) -> None:
 
 
 def _db_session() -> Session:
-    engine = get_engine()
-    SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
-    return SessionLocal()
+    return create_session()
 
 
 def job_sheet_pull() -> None:
@@ -306,8 +304,13 @@ def job_process_auto_tadoku() -> None:
                 mark_sheets_dirty(db)
         failed_count = int(result.get("failed") or 0)
         if failed_count > 0:
-            errors = result.get("errors") or []
-            sample = str(errors[0]) if errors else f"{failed_count} log(s) failed to submit"
+            errors: list[str] = [str(e) for e in (result.get("errors") or []) if e]
+            for item in result.get("results") or []:
+                if isinstance(item, dict) and item.get("error"):
+                    err_msg = str(item["error"])
+                    if err_msg not in errors:
+                        errors.append(err_msg)
+            sample = errors[0] if errors else f"{failed_count} log(s) failed to submit"
             auth_expired = False
             try:
                 from app.tadoku.session import get_cached_session_health
@@ -317,9 +320,11 @@ def job_process_auto_tadoku() -> None:
                     auth_expired = True
             except Exception:  # noqa: BLE001
                 pass
+            auth_tokens = ("401", "expired", "cookie", "sign in", "login", "auth")
             if auth_expired or any(
-                tok in sample.lower()
-                for tok in ("401", "expired", "cookie", "sign in", "login", "auth")
+                tok in err.lower()
+                for err in (errors or [sample])
+                for tok in auth_tokens
             ):
                 _alert_ops_failure(
                     db,

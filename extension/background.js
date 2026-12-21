@@ -45,6 +45,9 @@ try {
   const RETRY_MS = 45_000;
   const RETRY_ALARM = "it-retry-queue";
   const HISTORY_AUTOSCAN_ALARM = "it-history-autoscan";
+  const STARTUP_CATCHUP_ALARM = "it-startup-catchup";
+  const STARTUP_CATCHUP_ATTEMPT_KEY = "lastStartupCatchUpAttemptAt";
+  const STARTUP_CATCHUP_COOLDOWN_MS = 15 * 60 * 1000;
   const HISTORY_AUTOSCAN_STATE_KEY = "ytHistoryAutoScanState";
   const HISTORY_FORWARDED_KEY = "ytHistoryForwardedIds";
   const MAX_HISTORY_FORWARDED = 5000;
@@ -82,37 +85,43 @@ try {
     return api.storage && api.storage.local ? api.storage.local : null;
   }
 
-  function storageGet(keys) {
-    const area = storageArea();
-    if (!area) {
-      return Promise.resolve(typeof keys === "object" && !Array.isArray(keys) ? keys : {});
-    }
-    try {
-      const result = area.get(keys);
-      if (result && typeof result.then === "function") return result;
-      return new Promise((resolve) => area.get(keys, resolve));
-    } catch (_) {
-      return new Promise((resolve) => area.get(keys, resolve));
-    }
-  }
+  const storageGet =
+    typeof globalThis.storageGet === "function"
+      ? globalThis.storageGet
+      : function storageGetFallback(keys) {
+          const area = storageArea();
+          if (!area) {
+            return Promise.resolve(typeof keys === "object" && !Array.isArray(keys) ? keys : {});
+          }
+          try {
+            const result = area.get(keys);
+            if (result && typeof result.then === "function") return result;
+            return new Promise((resolve) => area.get(keys, resolve));
+          } catch (_) {
+            return new Promise((resolve) => area.get(keys, resolve));
+          }
+        };
 
-  function storageSet(data) {
-    const area = storageArea();
-    if (!area) return Promise.reject(new Error("no storage"));
-    try {
-      const result = area.set(data);
-      if (result && typeof result.then === "function") return result;
-      return new Promise((resolve, reject) => {
-        area.set(data, () => {
-          const err = api.runtime && api.runtime.lastError;
-          if (err) reject(new Error(err.message));
-          else resolve();
-        });
-      });
-    } catch (e) {
-      return Promise.reject(e);
-    }
-  }
+  const storageSet =
+    typeof globalThis.storageSet === "function"
+      ? globalThis.storageSet
+      : function storageSetFallback(data) {
+          const area = storageArea();
+          if (!area) return Promise.reject(new Error("no storage"));
+          try {
+            const result = area.set(data);
+            if (result && typeof result.then === "function") return result;
+            return new Promise((resolve, reject) => {
+              area.set(data, () => {
+                const err = api.runtime && api.runtime.lastError;
+                if (err) reject(new Error(err.message));
+                else resolve();
+              });
+            });
+          } catch (e) {
+            return Promise.reject(e);
+          }
+        };
 
   function dayKey(iso) {
     try {
@@ -456,7 +465,6 @@ try {
       scheduleStartupCatchUp(20_000);
     });
   }
-  setTimeout(applyBrandIcons, 500);
 
   // --- progress + complete ---
 
@@ -2640,7 +2648,7 @@ try {
    * chunks are still reported as `unknown` so the manual review UI keeps working, but
    * automatic forwarding MUST abort when `ok` is false.
    */
-  async function checkServerKnownIds(serverUrl, videoIds) {
+  async function checkServerKnownIds(serverUrl, videoIds, webhookSecret) {
     const ids = Array.isArray(videoIds) ? videoIds : [];
     if (!ids.length) return { ok: true, known: {}, unknown: [] };
     let base;
@@ -2654,6 +2662,13 @@ try {
         unknown: ids.slice(),
       };
     }
+    let secret = typeof webhookSecret === "string" ? webhookSecret : "";
+    if (!secret) {
+      try {
+        const stored = await storageGet({ webhookSecret: "" });
+        secret = String((stored && stored.webhookSecret) || "");
+      } catch (_) {}
+    }
     // Chunk to stay under API max 500
     const known = {};
     const unknown = [];
@@ -2663,9 +2678,11 @@ try {
     for (let i = 0; i < ids.length; i += chunkSize) {
       const chunk = ids.slice(i, i + chunkSize);
       try {
+        const headers = { "Content-Type": "application/json" };
+        if (secret) headers["X-Webhook-Secret"] = secret;
         const r = await trackerFetch(base + "/api/youtube/check-ids", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({ video_ids: chunk }),
         });
         if (!r || !r.ok) {
@@ -2941,6 +2958,7 @@ try {
     const force = !!(opts && opts.force);
     const stored = await storageGet({
       serverUrl: "http://127.0.0.1:8000",
+      webhookSecret: "",
       allowedViewers: "",
       channelAllowlist: "",
       channelBlocklist: "",
@@ -2951,8 +2969,13 @@ try {
     const base = validatedServerUrl(stored.serverUrl);
     let body;
     try {
+      const headers = {};
+      if (stored && stored.webhookSecret) {
+        headers["X-Webhook-Secret"] = stored.webhookSecret;
+      }
       const r = await trackerFetch(base + "/api/youtube/extension-config", {
         method: "GET",
+        headers,
         cache: "no-store",
       });
       if (!r.ok) return { ok: false, error: "http_" + r.status };
@@ -3750,7 +3773,8 @@ try {
 
     const serverCheck = await checkServerKnownIds(
       cfg.serverUrl,
-      timed.map((v) => v.videoId)
+      timed.map((v) => v.videoId),
+      cfg.webhookSecret
     );
     const serverKnown = serverCheck.known || {};
     const serverCheckOk = serverCheck.ok !== false;
@@ -4526,14 +4550,26 @@ try {
           (out.entry && (out.entry.serverReason || out.entry.status)) ||
           out.error ||
           "";
-        if (accepted || reason === "duplicate" || (out.entry && isTerminalOk(out.entry.status))) {
+        const terminalOk = !!(
+          accepted ||
+          reason === "duplicate" ||
+          (out.entry && isTerminalOk(out.entry.status))
+        );
+        const queuedOffline =
+          !terminalOk &&
+          !!out.entry &&
+          (out.entry.serverReason === "network_error" ||
+            out.entry.status === "pending" ||
+            out.entry.status === "ready");
+        if (terminalOk) {
           await markVideoLogged(videoId);
         }
         results.push({
           videoId,
-          ok: !!(accepted || reason === "duplicate" || (out.entry && isTerminalOk(out.entry.status))),
+          ok: terminalOk || queuedOffline,
           accepted: !!accepted,
-          reason,
+          queued: queuedOffline,
+          reason: queuedOffline ? "queued_offline" : reason,
           logId: (out.body && out.body.log_id) || (out.entry && out.entry.logId) || null,
           already: !!out.already,
         });
@@ -4548,11 +4584,13 @@ try {
 
     const logged = results.filter((r) => r.ok && r.accepted).length;
     const dupes = results.filter((r) => r.reason === "duplicate" || r.already).length;
+    const queued = results.filter((r) => r.queued).length;
     const failed = results.filter((r) => !r.ok).length;
     return {
       ok: failed === 0,
       logged,
       duplicates: dupes,
+      queued,
       failed,
       results,
     };
@@ -4715,10 +4753,15 @@ try {
       historyAutoForwardEnabled: false,
       historyAutoScanHours: 6,
       [HISTORY_AUTOSCAN_STATE_KEY]: null,
+      [STARTUP_CATCHUP_ATTEMPT_KEY]: 0,
     });
     if (s.enabled === false) return { ran: false, reason: "extension_disabled" };
     if (s.historyAutoScanEnabled !== true && s.historyAutoForwardEnabled !== true) {
       return { ran: false, reason: "disabled" };
+    }
+    const lastAttempt = Number(s[STARTUP_CATCHUP_ATTEMPT_KEY]) || 0;
+    if (lastAttempt > 0 && Date.now() - lastAttempt < STARTUP_CATCHUP_COOLDOWN_MS) {
+      return { ran: false, reason: "attempt_cooldown" };
     }
     const hours = Math.max(1, Math.min(72, Number(s.historyAutoScanHours) || 6));
     const state = s[HISTORY_AUTOSCAN_STATE_KEY];
@@ -4726,6 +4769,7 @@ try {
     if (Number.isFinite(last) && Date.now() - last < hours * 3600000) {
       return { ran: false, reason: "recent" };
     }
+    await storageSet({ [STARTUP_CATCHUP_ATTEMPT_KEY]: Date.now() }).catch(() => {});
     const result = await runScheduledHistoryScan({ manual: false, reason: "startup_catchup" });
     return { ran: true, result };
   }
@@ -4733,13 +4777,30 @@ try {
   function scheduleStartupCatchUp(delayMs) {
     if (startupCatchUpScheduled) return;
     startupCatchUpScheduled = true;
-    try {
-      setTimeout(() => {
-        maybeStartupCatchUp().catch((e) =>
-          console.warn("[immersion-tracker] startup history catch-up failed", e)
-        );
-      }, delayMs);
-    } catch (_) {}
+    const delay = Math.max(1000, Number(delayMs) || 20_000);
+    (async () => {
+      try {
+        const s = await storageGet({ [STARTUP_CATCHUP_ATTEMPT_KEY]: 0 });
+        const lastAttempt = Number(s[STARTUP_CATCHUP_ATTEMPT_KEY]) || 0;
+        if (lastAttempt > 0 && Date.now() - lastAttempt < STARTUP_CATCHUP_COOLDOWN_MS) {
+          return;
+        }
+        if (api.alarms && typeof api.alarms.create === "function") {
+          const existing = await getAlarmSafe(STARTUP_CATCHUP_ALARM);
+          if (!existing) {
+            api.alarms.create(STARTUP_CATCHUP_ALARM, {
+              when: Date.now() + delay,
+            });
+          }
+          return;
+        }
+        setTimeout(() => {
+          maybeStartupCatchUp().catch((e) =>
+            console.warn("[immersion-tracker] startup history catch-up failed", e)
+          );
+        }, delay);
+      } catch (_) {}
+    })();
   }
 
   // --- messaging ---
@@ -4959,6 +5020,10 @@ try {
       } else if (alarm.name === HISTORY_AUTOSCAN_ALARM) {
         runScheduledHistoryScan({ manual: false }).catch((e) =>
           console.warn("[immersion-tracker] alarm history autoscan failed", e)
+        );
+      } else if (alarm.name === STARTUP_CATCHUP_ALARM) {
+        maybeStartupCatchUp().catch((e) =>
+          console.warn("[immersion-tracker] startup history catch-up failed", e)
         );
       }
     });

@@ -541,6 +541,7 @@
     extractOriginalAudioLanguage,
     extractSpokenSignalsFromPlayer,
     analyzeScript,
+    normChannelToken,
     classifyVideoLanguage,
     needsLanguageEnrichment,
     enrichmentPriority,

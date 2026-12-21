@@ -10,6 +10,7 @@ from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.schemas import (
@@ -50,6 +51,32 @@ _GOAL_FIELDS = (
 )
 _EXCLUDED_ACTIVE_STATUSES = frozenset({"finished", "dropped", "ignored"})
 _MAX_ACTIVE_WORKS = 8
+_WEEKDAY_LABELS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+class DayOfWeekPaceOut(BaseModel):
+    day: str
+    avg_points: float = 0.0
+    active_weeks: int = 0
+    total_weeks: int = 4
+
+
+class ConsistencySummaryOut(BaseModel):
+    active_days_30d: int = 0
+    window_days: int = 30
+    active_rate_30d: float = 0.0
+    active_days_7d: int = 0
+    pace_7d_avg: float = 0.0
+    pace_30d_avg: float = 0.0
+    pace_delta_pct: Optional[float] = None
+    day_of_week: list[DayOfWeekPaceOut] = Field(default_factory=list)
+    best_day: Optional[str] = None
+    slump_day: Optional[str] = None
+    recovery_note: str = ""
+
+
+class DashboardSummaryWithConsistencyOut(DashboardSummaryOut):
+    consistency: ConsistencySummaryOut = Field(default_factory=ConsistencySummaryOut)
 
 
 @dataclass
@@ -430,12 +457,156 @@ def _match_hoshi_bucket(
     return None
 
 
+def _compute_consistency(
+    *,
+    daily_points: dict[date, float],
+    active_dates_30d: set[date],
+    today_local: date,
+    streaks: StreakSummaryOut,
+) -> ConsistencySummaryOut:
+    window_days = 30
+    cutoff_7d = today_local - timedelta(days=6)
+    cutoff_28d = today_local - timedelta(days=27)
+    cutoff_30d = today_local - timedelta(days=29)
+
+    active_days_30d = len(active_dates_30d)
+    active_rate_30d = round((active_days_30d / float(window_days)) * 100.0, 1)
+    active_days_7d = sum(1 for d in active_dates_30d if cutoff_7d <= d <= today_local)
+
+    total_7d_pts = sum(
+        pts for d, pts in daily_points.items() if cutoff_7d <= d <= today_local
+    )
+    total_30d_pts = sum(
+        pts for d, pts in daily_points.items() if cutoff_30d <= d <= today_local
+    )
+    raw_pace_7d = total_7d_pts / 7.0
+    raw_pace_30d = total_30d_pts / float(window_days)
+    pace_7d_avg = round(raw_pace_7d, 1)
+    pace_30d_avg = round(raw_pace_30d, 1)
+
+    if raw_pace_30d >= 0.05:
+        pace_delta_pct: Optional[float] = round(
+            ((raw_pace_7d - raw_pace_30d) / raw_pace_30d) * 100.0, 1
+        )
+    else:
+        pace_delta_pct = None
+
+    # Last 28 days = exactly 4 occurrences per weekday (Mon=0..Sun=6)
+    window_28d_dates = [today_local - timedelta(days=offset) for offset in range(28)]
+    active_dates_28d = {d for d in active_dates_30d if cutoff_28d <= d <= today_local}
+    day_of_week: list[DayOfWeekPaceOut] = []
+    for wd in range(7):
+        wd_dates = [d for d in window_28d_dates if d.weekday() == wd]
+        total_weeks = len(wd_dates)
+        active_weeks = sum(1 for d in wd_dates if d in active_dates_28d)
+        wd_pts = sum(daily_points.get(d, 0.0) for d in wd_dates)
+        avg_pts = round(wd_pts / float(total_weeks), 1) if total_weeks > 0 else 0.0
+        day_of_week.append(
+            DayOfWeekPaceOut(
+                day=_WEEKDAY_LABELS[wd],
+                avg_points=avg_pts,
+                active_weeks=active_weeks,
+                total_weeks=total_weeks,
+            )
+        )
+
+    max_avg = max((item.avg_points for item in day_of_week), default=0.0)
+    min_avg = min((item.avg_points for item in day_of_week), default=0.0)
+
+    best_day: Optional[str] = None
+    if max_avg > 0.0:
+        best_item = max(
+            day_of_week,
+            key=lambda item: (item.avg_points, item.active_weeks),
+        )
+        best_day = best_item.day
+
+    slump_day: Optional[str] = None
+    if (
+        len(active_dates_28d) >= 2
+        and max_avg > 0.0
+        and max_avg > min_avg
+        and ((max_avg - min_avg) / max_avg) >= 0.15
+    ):
+        slump_candidates = [item for item in day_of_week if item.day != best_day]
+        if slump_candidates:
+            slump_item = min(
+                slump_candidates,
+                key=lambda item: (item.avg_points, item.active_weeks),
+            )
+            slump_day = slump_item.day
+
+    # Non-punitive, data-grounded coaching / recovery line
+    if active_days_30d == 0:
+        recovery_note = (
+            "Start with a light 10–15 min session today to build your baseline."
+        )
+    elif streaks.current_days == 0:
+        if active_days_30d >= 5:
+            recovery_note = (
+                f"Missed a day? You've still been active {active_days_30d} of the last 30 days "
+                f"({active_rate_30d:.0f}%) — a quick 10-min session restarts momentum."
+            )
+        else:
+            day_word = "day" if active_days_30d == 1 else "days"
+            recovery_note = (
+                f"You've logged {active_days_30d} active {day_word} in the last 30 days — "
+                "a light 10-min session today builds your rhythm."
+            )
+    elif not streaks.active_today:
+        if pace_delta_pct is not None and pace_delta_pct >= 10.0:
+            recovery_note = (
+                f"7-day pace is +{pace_delta_pct:.0f}% above your 30-day baseline — "
+                f"a quick session today keeps your {streaks.current_days}-day rhythm going."
+            )
+        else:
+            recovery_note = (
+                f"Active {active_days_30d} of the last 30 days ({active_rate_30d:.0f}%) — "
+                f"a quick session today extends your {streaks.current_days}-day rhythm."
+            )
+    else:
+        if pace_delta_pct is not None and pace_delta_pct >= 10.0:
+            recovery_note = (
+                f"7-day pace is +{pace_delta_pct:.0f}% above your 30-day baseline "
+                f"({active_days_30d}/30 active days)."
+            )
+        elif pace_delta_pct is not None and pace_delta_pct <= -15.0:
+            recovery_note = (
+                f"Lighter week ({pace_delta_pct:.0f}% vs 30-day baseline), and you're still active "
+                f"{active_days_30d}/30 days — steady beats burnout."
+            )
+        elif active_days_30d >= 24:
+            recovery_note = (
+                f"Strong regularity: active {active_days_30d} of the last 30 days "
+                f"({active_rate_30d:.0f}%), right on your 30-day baseline."
+            )
+        else:
+            recovery_note = (
+                f"Logged today · active {active_days_30d} of the last 30 days "
+                f"({active_rate_30d:.0f}%)."
+            )
+
+    return ConsistencySummaryOut(
+        active_days_30d=active_days_30d,
+        window_days=window_days,
+        active_rate_30d=active_rate_30d,
+        active_days_7d=active_days_7d,
+        pace_7d_avg=pace_7d_avg,
+        pace_30d_avg=pace_30d_avg,
+        pace_delta_pct=pace_delta_pct,
+        day_of_week=day_of_week,
+        best_day=best_day,
+        slump_day=slump_day,
+        recovery_note=recovery_note,
+    )
+
+
 def compute_dashboard_summary(
     db: Session,
     *,
     tz_name: Optional[str] = None,
     now: Optional[datetime] = None,
-) -> DashboardSummaryOut:
+) -> DashboardSummaryWithConsistencyOut:
     resolved_tz, tz_obj = resolve_timezone(tz_name, db=db)
     today_local = local_today(tz_obj, now=now)
     cutoff_7d = today_local - timedelta(days=6)
@@ -484,6 +655,8 @@ def compute_dashboard_summary(
     }
 
     active_dates: set[date] = set()
+    active_dates_30d: set[date] = set()
+    daily_points_30d: dict[date, float] = {}
     works_by_key: dict[str, _WorkAcc] = {}
 
     rows = (
@@ -506,7 +679,10 @@ def compute_dashboard_summary(
             continue
         ts_utc = _as_utc(ts)
         local_day = to_local_date(ts_utc, tz_obj)
-        active_dates.add(local_day)
+        pts_val = float(score or 0.0)
+        amt_val = float(amount or 0.0)
+        if amt_val > 0.0 or pts_val > 0.0:
+            active_dates.add(local_day)
 
         ct_key = (content_type or "other").strip().lower() or "other"
         src_key = (source or "manual").strip().lower() or "manual"
@@ -521,6 +697,10 @@ def compute_dashboard_summary(
             last_7d_acc.add(unit, amount, score)
         if in_30d:
             last_30d_acc.add(unit, amount, score)
+            if amt_val > 0.0 or pts_val > 0.0:
+                active_dates_30d.add(local_day)
+            if pts_val > 0.0:
+                daily_points_30d[local_day] = daily_points_30d.get(local_day, 0.0) + pts_val
         if local_day.year == today_local.year and local_day.month == today_local.month:
             this_month_acc.add(unit, amount, score)
         if contest_window is not None:
@@ -610,6 +790,12 @@ def compute_dashboard_summary(
         )
 
     streaks = _compute_streaks(active_dates, today_local)
+    consistency = _compute_consistency(
+        daily_points=daily_points_30d,
+        active_dates_30d=active_dates_30d,
+        today_local=today_local,
+        streaks=streaks,
+    )
     targets = load_goals(db, tz_name=resolved_tz)
     goals_summary = _compute_goals_progress(
         targets, today_bucket, this_month_bucket, today_local
@@ -699,7 +885,7 @@ def compute_dashboard_summary(
             )
         )
 
-    return DashboardSummaryOut(
+    return DashboardSummaryWithConsistencyOut(
         timezone=resolved_tz,
         today_date=today_local.isoformat(),
         today=today_bucket,
@@ -711,6 +897,7 @@ def compute_dashboard_summary(
         goals=goals_summary,
         mix=mix_out,
         active_works=active_works_out,
+        consistency=consistency,
     )
 
 
@@ -729,7 +916,7 @@ def put_goals(body: GoalsUpdate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/dashboard/summary", response_model=DashboardSummaryOut)
+@router.get("/dashboard/summary", response_model=DashboardSummaryWithConsistencyOut)
 def get_dashboard_summary(
     db: Session = Depends(get_db),
     tz: Optional[str] = Query(

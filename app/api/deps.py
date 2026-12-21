@@ -24,18 +24,29 @@ def verify_webhook_secret(
         # Dev mode: open webhooks when no secret configured
         return
     provided = x_webhook_secret or secret
-    if not provided or provided != expected:
+    if not provided or not _const_eq(provided, expected):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing webhook secret (header X-Webhook-Secret or ?secret=)",
         )
 
 
+def verify_webhook_secret_header_only(
+    x_webhook_secret: str | None = Header(default=None, alias="X-Webhook-Secret"),
+) -> None:
+    expected = get_settings().webhook_secret
+    if not expected:
+        # Dev mode: open endpoints when no secret configured
+        return
+    if not x_webhook_secret or not _const_eq(x_webhook_secret, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing webhook secret (header X-Webhook-Secret)",
+        )
+
+
 def _const_eq(a: str, b: str) -> bool:
-    aa, bb = a.encode("utf-8"), b.encode("utf-8")
-    if len(aa) != len(bb):
-        return False
-    return secrets.compare_digest(aa, bb)
+    return secrets.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 
 def _ui_auth_open_path(path: str) -> bool:

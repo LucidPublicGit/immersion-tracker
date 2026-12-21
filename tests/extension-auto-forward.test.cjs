@@ -141,6 +141,7 @@ function bootBackground(opts) {
       history_manual_auto_ready: true,
     },
     timeouts: [],
+    alarmsCreated: [],
   };
   const chromeMock = {
     runtime: {
@@ -155,7 +156,8 @@ function bootBackground(opts) {
       setBadgeBackgroundColor: () => Promise.resolve(),
     },
     alarms: {
-      create() {},
+      create(name, info) { state.alarmsCreated.push({ name, info }); },
+      get: (name) => Promise.resolve(state.alarmsCreated.find((a) => a.name === name) || null),
       clear: () => Promise.resolve(true),
       onAlarm: { addListener() {} },
     },
@@ -543,7 +545,15 @@ test("startup catch-up runs only when enabled and the last scan is older than th
       ytHistoryAutoScanState: { lastScanAt: new Date(Date.now() - 3600000).toISOString(), ok: true },
     },
   });
-  assert.ok(recent.timeouts.some((t) => t.ms === 20000), "catch-up is scheduled once at boot");
+  await new Promise((r) => setImmediate(r));
+  assert.ok(
+    recent.alarmsCreated.some((a) => a.name === "it-startup-catchup"),
+    "catch-up is scheduled via one-shot alarm at boot"
+  );
+  assert.ok(
+    !recent.timeouts.some((t) => t.ms === 20000),
+    "no top-level 20s setTimeout wake-up storm"
+  );
   const r1 = await recent.send({ type: "HISTORY_AUTOFORWARD_CATCHUP" });
   assert.equal(r1.ran, false);
   assert.equal(r1.reason, "recent");

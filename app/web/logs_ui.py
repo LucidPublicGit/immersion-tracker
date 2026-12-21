@@ -105,6 +105,7 @@ LOGS_CSS = """
 .logs-toolbar .field { min-width: 7rem; flex: 1 1 8rem; }
 .logs-toolbar .field.grow { flex: 2 1 14rem; }
 .logs-toolbar .field.hidden-by-tab { display: none; }
+.logs-toolbar .mobile-sort-field { display: none; }
 .logs-toolbar label {
   margin-top: 0;
   margin-bottom: 0.2rem;
@@ -164,16 +165,42 @@ table.logs-table th {
   white-space: nowrap;
   user-select: none;
 }
-table.logs-table th[data-sort] {
+table.logs-table th .th-sort-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.1rem 0.15rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  text-align: left;
   cursor: pointer;
 }
-table.logs-table th[data-sort]:hover { color: var(--ink); }
-table.logs-table th.sorted { color: var(--accent); }
+table.logs-table th .th-sort-btn:hover {
+  color: var(--ink);
+  background: transparent;
+}
+table.logs-table th .th-sort-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  color: var(--ink);
+}
+table.logs-table th.sorted,
+table.logs-table th.sorted .th-sort-btn {
+  color: var(--accent);
+}
 table.logs-table th .sort-ind {
   font-family: var(--mono);
   font-size: 0.65rem;
-  opacity: 0.7;
-  margin-left: 0.2rem;
+  opacity: 0.75;
 }
 table.logs-table tr:hover td { background: var(--paper-2); }
 table.logs-table tr.editing td { background: var(--amber-bg); }
@@ -405,6 +432,7 @@ table.logs-table tr.selected td { background: var(--blue-bg); }
   justify-content: flex-end;
 }
 @media (max-width: 768px) {
+  .logs-toolbar .mobile-sort-field { display: block; }
   .dup-pair-grid { grid-template-columns: 1fr; }
   table.logs-table td.col-check { width: auto; justify-content: flex-start; }
   .logs-toolbar .actions { width: 100%; margin-left: 0; }
@@ -698,22 +726,45 @@ function sortedRows(){
   });
   return rows;
 }
+function syncMobileSort(){
+  const mob = document.getElementById('f-sort-mobile');
+  if(!mob) return;
+  const val = `${state.sortKey}:${state.sortDir}`;
+  const hasOpt = [...mob.options].some(o => o.value === val);
+  let custom = mob.querySelector('option[data-custom-sort="1"]');
+  if(hasOpt){
+    if(custom && custom.value !== val) custom.remove();
+    mob.value = val;
+  } else {
+    if(!custom){
+      custom = document.createElement('option');
+      custom.dataset.customSort = '1';
+      mob.appendChild(custom);
+    }
+    const dirLabel = state.sortDir === 'asc' ? '↑' : '↓';
+    custom.value = val;
+    custom.textContent = `${state.sortKey} (${dirLabel})`;
+    mob.value = val;
+  }
+}
 function paintSortHeaders(){
-  document.querySelectorAll('table.logs-table th[data-sort]').forEach(th=>{
-    const k = th.getAttribute('data-sort');
+  document.querySelectorAll('table.logs-table th .th-sort-btn[data-sort]').forEach(btn=>{
+    const th = btn.closest('th');
+    if(!th) return;
+    const k = btn.getAttribute('data-sort');
     const on = k === state.sortKey;
     th.classList.toggle('sorted', on);
     th.setAttribute('aria-sort', on ? (state.sortDir === 'asc' ? 'ascending' : 'descending') : 'none');
-    const target = th.querySelector('.th-sort-btn') || th;
-    let ind = target.querySelector('.sort-ind');
+    let ind = btn.querySelector('.sort-ind');
     if(!ind){
       ind = document.createElement('span');
       ind.className = 'sort-ind';
       ind.setAttribute('aria-hidden', 'true');
-      target.appendChild(ind);
+      btn.appendChild(ind);
     }
     ind.textContent = on ? (state.sortDir === 'asc' ? '▲' : '▼') : '';
   });
+  syncMobileSort();
 }
 function renderPagination(){
   const bar = document.getElementById('logs-pagination');
@@ -986,20 +1037,24 @@ function toggleSort(key){
   renderTable();
 }
 function bindSortHeaders(){
-  document.querySelectorAll('table.logs-table th[data-sort]').forEach(th=>{
-    const key = th.getAttribute('data-sort');
-    th.setAttribute('aria-sort', 'none');
-    if(!th.querySelector('.th-sort-btn')){
-      const label = th.textContent.trim();
-      th.textContent = '';
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'th-sort-btn';
-      btn.textContent = label;
-      btn.addEventListener('click', ()=> toggleSort(key));
-      th.appendChild(btn);
-    }
+  document.querySelectorAll('table.logs-table th .th-sort-btn[data-sort]').forEach(btn=>{
+    if(btn._sortBound) return;
+    btn._sortBound = true;
+    const key = btn.getAttribute('data-sort');
+    btn.addEventListener('click', ()=> toggleSort(key));
   });
+  const mob = document.getElementById('f-sort-mobile');
+  if(mob && !mob._sortBound){
+    mob._sortBound = true;
+    mob.addEventListener('change', ()=>{
+      const parts = String(mob.value || '').split(':');
+      if(parts.length === 2 && parts[0] && (parts[1] === 'asc' || parts[1] === 'desc')){
+        state.sortKey = parts[0];
+        state.sortDir = parts[1];
+        renderTable();
+      }
+    });
+  }
 }
 function onDateRangeInput(){
   if(state.filter.date){
@@ -1481,8 +1536,9 @@ function setDupMsg(t, kind){
   el.textContent = t || '';
   el.className = 'form-msg drawer-msg' + (kind ? ' ' + kind : '');
 }
+let _dupReturnFocus = null;
 async function openDuplicatesModal(){
-  _drawerReturnFocus = document.activeElement;
+  _dupReturnFocus = document.activeElement;
   const overlay = document.getElementById('dup-overlay');
   const body = document.getElementById('dup-body');
   if(!overlay || !body) return;
@@ -1497,6 +1553,8 @@ async function openDuplicatesModal(){
   overlay.classList.add('open');
   overlay.setAttribute('aria-hidden', 'false');
   setBackgroundInert(true);
+  const closeBtn = body.querySelector('.drawer-close');
+  if(closeBtn) setTimeout(()=>closeBtn.focus(), 20);
   try{
     const r = await fetch('/api/logs/duplicates');
     if(!r.ok) throw new Error('HTTP ' + r.status);
@@ -1519,10 +1577,10 @@ function closeDuplicatesModal(){
     overlay.setAttribute('aria-hidden', 'true');
   }
   setBackgroundInert(false);
-  if(_drawerReturnFocus && typeof _drawerReturnFocus.focus === 'function' && _drawerReturnFocus.isConnected){
-    _drawerReturnFocus.focus();
+  if(_dupReturnFocus && typeof _dupReturnFocus.focus === 'function' && _dupReturnFocus.isConnected){
+    _dupReturnFocus.focus();
   }
-  _drawerReturnFocus = null;
+  _dupReturnFocus = null;
 }
 function dupCardHtml(log, role){
   const ep = epLabel(log);
@@ -1607,22 +1665,49 @@ async function mergeDuplicatePair(idx, btn){
     if(btn){ btn.disabled = false; btn.textContent = `Merge (keep #${p.keep_id})`; }
   }
 }
+function trapDrawerTab(ev, container){
+  if(ev.key !== 'Tab' || !container) return;
+  if(typeof window !== 'undefined' && typeof window.litTrapFocus === 'function'){
+    window.litTrapFocus(container, ev);
+    return;
+  }
+  const isVisible = (el) => {
+    if(el.disabled) return false;
+    if(typeof el.closest === 'function' && el.closest('[hidden]')) return false;
+    if(typeof getComputedStyle === 'function'){
+      const st = getComputedStyle(el);
+      return st.visibility !== 'hidden' && st.display !== 'none';
+    }
+    return true;
+  };
+  const focusables = [...container.querySelectorAll('a,button,input,select,textarea,[tabindex]:not([tabindex="-1"])')]
+    .filter(isVisible);
+  if(!focusables.length) return;
+  const first = focusables[0], last = focusables[focusables.length - 1];
+  if(!container.contains(document.activeElement)){
+    ev.preventDefault();
+    (ev.shiftKey ? last : first).focus();
+    return;
+  }
+  if(ev.shiftKey && document.activeElement === first){
+    ev.preventDefault();
+    last.focus();
+  } else if(!ev.shiftKey && document.activeElement === last){
+    ev.preventDefault();
+    first.focus();
+  }
+}
 document.addEventListener('keydown', (ev)=>{
   const dupOverlay = document.getElementById('dup-overlay');
   if(dupOverlay && dupOverlay.classList.contains('open')){
     if(ev.key === 'Escape'){ ev.preventDefault(); closeDuplicatesModal(); return; }
+    trapDrawerTab(ev, document.getElementById('dup-body'));
+    return;
   }
   const overlay = document.getElementById('edit-overlay');
   if(!overlay || !overlay.classList.contains('open')) return;
   if(ev.key === 'Escape'){ ev.preventDefault(); closeEdit(); return; }
-  if(ev.key === 'Tab'){
-    const body = document.getElementById('edit-body');
-    const focusables = body ? [...body.querySelectorAll('a,button,input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(el=>!el.disabled && el.offsetParent !== null) : [];
-    if(!focusables.length) return;
-    const first = focusables[0], last = focusables[focusables.length - 1];
-    if(ev.shiftKey && document.activeElement === first){ ev.preventDefault(); last.focus(); }
-    else if(!ev.shiftKey && document.activeElement === last){ ev.preventDefault(); first.focus(); }
-  }
+  trapDrawerTab(ev, document.getElementById('edit-body'));
 });
 applyUrlParams();
 bindTabs();
@@ -1767,6 +1852,22 @@ def logs_page() -> str:
         <option value="500">500</option>
       </select>
     </div>
+    <div class="field mobile-sort-field">
+      <label for="f-sort-mobile">Sort</label>
+      <select id="f-sort-mobile">
+        <option value="timestamp:desc" selected>Newest first</option>
+        <option value="timestamp:asc">Oldest first</option>
+        <option value="title:asc">Title (A–Z)</option>
+        <option value="title:desc">Title (Z–A)</option>
+        <option value="amount:desc">Amount (high–low)</option>
+        <option value="amount:asc">Amount (low–high)</option>
+        <option value="content_type:asc">Type (A–Z)</option>
+        <option value="source:asc">Source (A–Z)</option>
+        <option value="tadoku_status:asc">Status (A–Z)</option>
+        <option value="tadoku_score_estimate:desc">Score (high–low)</option>
+        <option value="id:desc">ID (newest)</option>
+      </select>
+    </div>
     <div class="actions">
       <button type="button" class="secondary" onclick="loadLogs()">Refresh</button>
       <button type="button" class="secondary" id="btn-export-csv" onclick="exportLogs('csv')">Export CSV</button>
@@ -1811,17 +1912,17 @@ def logs_page() -> str:
       <thead>
         <tr>
           <th class="col-check"><input type="checkbox" id="chk-select-all" aria-label="Select all visible rows" onchange="toggleSelectAll(this.checked)"/></th>
-          <th data-sort="id" class="col-hide-md">ID</th>
-          <th data-sort="timestamp">When</th>
-          <th data-sort="content_type">Type</th>
-          <th data-sort="title">Title</th>
-          <th data-sort="ep">Pos</th>
-          <th data-sort="amount">Amount</th>
-          <th data-sort="activity" class="col-hide-sm">Activity</th>
-          <th data-sort="source" class="col-hide-sm">Source</th>
-          <th data-sort="tadoku_status">Status</th>
-          <th data-sort="tadoku_mode" class="col-hide-md">Mode</th>
-          <th data-sort="tadoku_score_estimate" class="col-hide-md">Score</th>
+          <th class="col-hide-md" aria-sort="none"><button type="button" class="th-sort-btn" data-sort="id">ID <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th class="sorted" aria-sort="descending"><button type="button" class="th-sort-btn" data-sort="timestamp">When <span class="sort-ind" aria-hidden="true">▼</span></button></th>
+          <th aria-sort="none"><button type="button" class="th-sort-btn" data-sort="content_type">Type <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th aria-sort="none"><button type="button" class="th-sort-btn" data-sort="title">Title <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th aria-sort="none"><button type="button" class="th-sort-btn" data-sort="ep">Pos <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th aria-sort="none"><button type="button" class="th-sort-btn" data-sort="amount">Amount <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th class="col-hide-sm" aria-sort="none"><button type="button" class="th-sort-btn" data-sort="activity">Activity <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th class="col-hide-sm" aria-sort="none"><button type="button" class="th-sort-btn" data-sort="source">Source <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th aria-sort="none"><button type="button" class="th-sort-btn" data-sort="tadoku_status">Status <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th class="col-hide-md" aria-sort="none"><button type="button" class="th-sort-btn" data-sort="tadoku_mode">Mode <span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th class="col-hide-md" aria-sort="none"><button type="button" class="th-sort-btn" data-sort="tadoku_score_estimate">Score <span class="sort-ind" aria-hidden="true"></span></button></th>
           <th></th>
         </tr>
       </thead>

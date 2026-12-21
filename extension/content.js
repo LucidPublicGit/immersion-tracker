@@ -792,7 +792,7 @@
     STATE.lastProgressSentAt = now;
     STATE.lastProgressRatio = ratio;
     const meta = getMeta();
-    const watched = effectiveWatchedSeconds(STATE.duration || 0, ratio);
+    const watched = effectiveWatchedSeconds(STATE.duration || 0);
     const viewer = getViewer();
     sendMessage({
       type: "YOUTUBE_PROGRESS",
@@ -906,7 +906,6 @@
     if (!duration || !isFinite(duration) || duration <= 0) return;
 
     STATE.duration = duration;
-    sampleWatchTime(video);
     const instantaneous = video.currentTime / duration;
     if (instantaneous > STATE.maxRatio) {
       const jump = instantaneous - STATE.maxRatio;
@@ -930,7 +929,7 @@
       const finalRatio = video.ended && ratio >= 0.5 ? Math.max(ratio, 0.99) : ratio;
       if (finalRatio < thr) return;
 
-      const watched = effectiveWatchedSeconds(duration, finalRatio);
+      const watched = effectiveWatchedSeconds(duration);
       // Require both ≥ threshold % and ≥ min watch time (default 5 min)
       if (Number.isFinite(minWatched) && minWatched > 0 && watched < minWatched) {
         return;
@@ -1051,6 +1050,7 @@
     if (!video) return;
 
     sampleWatchTime(video);
+
     if (video.duration && isFinite(video.duration) && video.duration > 0) {
       const r = video.currentTime / video.duration;
       if (r > STATE.maxRatio) {
@@ -1169,7 +1169,7 @@
     const videoBlock = parseList(cfg && cfg.videoBlocklist);
     const mode = cfg && cfg.channelMode === "allowlist" ? "allowlist" : "all";
 
-    const watchedSec = effectiveWatchedSeconds(duration || 0, maxRatio || 0);
+    const watchedSec = effectiveWatchedSeconds(duration || 0);
     const thr = cfg && typeof cfg.threshold === "number" ? cfg.threshold : 0.9;
     const minWatched =
       cfg && cfg.minWatchedSeconds != null && cfg.minWatchedSeconds !== ""
@@ -1267,7 +1267,7 @@
         cfg.minWatchedSeconds != null && cfg.minWatchedSeconds !== ""
           ? Number(cfg.minWatchedSeconds)
           : 300;
-      let watched = effectiveWatchedSeconds(duration, ratio);
+      let watched = effectiveWatchedSeconds(duration);
       // Manual force from popup may bypass min watch time
       if (opts && opts.forceComplete && Number.isFinite(minWatched) && minWatched > 0) {
         watched = Math.max(watched, minWatched);
@@ -1299,11 +1299,13 @@
       STATE.localStatus = "pending";
       updateLoggedBadge();
       STATE.maxRatio = Math.max(STATE.maxRatio, ratio);
-      // Force may pad watched_seconds so server min_watched floor is met
-      const watchedOut =
+      // Force may pad watched_seconds up to minWatched, clamped to duration_seconds
+      const rawWatchedOut =
         opts && opts.forceComplete
-          ? Math.max(Math.min(duration, watched), Number(minWatched) || 0)
-          : Math.min(duration, watched);
+          ? Math.max(watched, Number(minWatched) || 0)
+          : watched;
+      const watchedOut =
+        duration > 0 ? Math.min(duration, rawWatchedOut) : rawWatchedOut;
       const payload = {
         video_id: videoId,
         title: ctx.title || videoId,

@@ -89,15 +89,17 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Inner auth gate (added first so CORSMiddleware wraps it as outermost)
+app.add_middleware(UiBasicAuthMiddleware)
+# Outermost CORS middleware: handles OPTIONS preflight before UiBasicAuthMiddleware
+# and never pairs wildcard allow_origins=["*"] with allow_credentials=True.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# Outer auth gate (runs after CORS on the way in — added last = outermost)
-app.add_middleware(UiBasicAuthMiddleware)
 
 # Mount logs_export_router BEFORE router so /logs/export and /logs/duplicates
 # match before /logs/{log_id}.
