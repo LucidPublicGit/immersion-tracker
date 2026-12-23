@@ -980,6 +980,7 @@ function renderTable(){
     });
   });
   paintBulkToolbar();
+  autoSuggestQueueTitles(rows);
 }
 /** First click → Confirm?; second click deletes. */
 function armOrDeleteLogRow(btn){

@@ -781,10 +781,15 @@ def _slug_alias(slug: str) -> str:
     # Strip common fragment suffixes from slug
     s2 = re.sub(
         r"-(?:vol(?:ume)?(?:-\d+)?|half|page.*|s\d+e\d+.*|e\d+-\d+|s\d+-s\d+|"
-        r"\d+-pages?|double|correcting.*|from-switch.*|chapter|ch)$",
+        r"\d+-pages?|double|correcting.*|from-switch.*|ch)$",
         "",
         s,
     )
+    if re.search(r"-chapter$", s2) and not re.search(
+        r"(?:^|-)(?:\d+(?:st|nd|rd|th)|first|second|third|final)-chapter$",
+        s2,
+    ):
+        s2 = re.sub(r"-chapter$", "", s2)
     # Trailing volume/chapter ranges: foo-9-10, foo-1-8 (not years)
     s3 = re.sub(r"-(?!19\d{2}$|20\d{2}$)(\d{1,3})(?:-(\d{1,3}))?$", "", s2)
     for candidate in (s3, s2):
@@ -917,8 +922,13 @@ def looks_like_fragment_key(series_key: str) -> bool:
         return True
     if re.search(
         r"(?:^|-)(?:vol|volume|page|pages|half|double|correcting|from-switch|"
-        r"chapter|ch|s\d{1,2}e\d{1,3}|e\d{1,3}-\d{1,3}|s\d+-s\d+|"
+        r"ch|s\d{1,2}e\d{1,3}|e\d{1,3}-\d{1,3}|s\d+-s\d+|"
         r"\d{1,3}-pages?)(?:-|$)",
+        slug,
+    ):
+        return True
+    if re.search(r"(?:^|-)chapter(?:-|$)", slug) and not re.search(
+        r"(?:^|-)(?:\d+(?:st|nd|rd|th)|first|second|third|final)-chapter(?:-|$)",
         slug,
     ):
         return True

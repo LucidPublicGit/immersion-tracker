@@ -282,12 +282,18 @@ def clean_search_title(title: str) -> str:
     t = re.sub(r"\s+\d{3,}\s*[x×]\s*\d+\s*$", "", t, flags=re.I)
     t = re.sub(r"\s+\d{4,}\s*$", "", t)  # bare large character counts
     # "MAD chapter" / "mad ch 9" / "MAD chapter 4-8" → "MAD"
-    t = re.sub(
-        r"\s+ch(?:apter)?s?(?:\s+\d+(?:\s*[-–~～]\s*\d+)?)?\s*$",
-        "",
+    # Preserve ordinal subtitles like "1st Chapter", "2nd Chapter", "Final Chapter".
+    if not re.search(
+        r"\b(?:\d+(?:st|nd|rd|th)|first|second|third|final)\s+chapter\s*$",
         t,
-        flags=re.I,
-    )
+        re.I,
+    ):
+        t = re.sub(
+            r"\s+ch(?:apter)?s?(?:\s+\d+(?:\s*[-–~～]\s*\d+)?)?\s*$",
+            "",
+            t,
+            flags=re.I,
+        )
     # Episode lists / ranges: "Gachiakuta 2,3" / "GTO 5, 6" / "Show 1-3"
     t = re.sub(
         r"\s+\d{1,3}(?:\s*,\s*\d{1,3})+\s*$",

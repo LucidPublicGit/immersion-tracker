@@ -716,3 +716,33 @@ def test_auto_prefs_and_filter(gsm_db):
         assert daily2.get("daily") is True
     finally:
         db.close()
+
+
+def test_gsm_catalog_match_preserves_game_type_by_key_and_title():
+    from app.db.models import CatalogItem
+    from app.ingest.gsm import _gsm_catalog_matches, _lookup_gsm_catalog
+    from app.media.work_identity import looks_like_fragment_key
+
+    assert not looks_like_fragment_key("game:trails-in-the-sky-1st-chapter")
+    assert looks_like_fragment_key("manga:mad-chapter")
+
+    db = _db()
+    try:
+        db.add(
+            CatalogItem(
+                series_key="vn:scene:trails in the sky 1st chapter",
+                display_title="空の軌跡 the 1st",
+                content_type="game",
+            )
+        )
+        db.commit()
+        matches = _gsm_catalog_matches(db)
+        hit = _lookup_gsm_catalog(
+            matches,
+            "Trails in the Sky 1st Chapter",
+            "scene:Trails in the Sky 1st Chapter",
+        )
+        assert hit is not None
+        assert hit.content_type == "game"
+    finally:
+        db.close()

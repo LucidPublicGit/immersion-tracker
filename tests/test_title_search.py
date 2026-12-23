@@ -19,6 +19,9 @@ def test_clean_volume_prefix_and_noise():
     assert "finished" not in clean_search_title("Resident Evil requiem 5.5k x 13 hours finished").lower()
     assert not clean_search_title("PR: GTSB").startswith("PR")
     assert clean_search_title("MAD chapter") == "MAD"
+    assert clean_search_title("Trails in the Sky 1st Chapter") == "Trails in the Sky 1st Chapter"
+    assert clean_search_title("Trails in the Sky 2nd Chapter") == "Trails in the Sky 2nd Chapter"
+    assert clean_search_title("Example Final Chapter") == "Example Final Chapter"
     assert clean_search_title("とつくにの少女 ９－１０") == "とつくにの少女"
     assert "9" not in clean_search_title("とつくにの少女 ９－１０")
 

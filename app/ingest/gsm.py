@@ -1073,7 +1073,7 @@ def _game_key(game_id: Optional[str], game_name: Optional[str]) -> str:
 
 
 def _gsm_catalog_matches(db: Optional[Session]) -> dict[str, CatalogItem]:
-    """Exact saved names/aliases only; ambiguous identities stay unresolved.
+    """Exact saved names/aliases/keys only; ambiguous identities stay unresolved.
 
     The encrypted GSM relay syncs lines, not games metadata. A previously
     classified catalog work supplies the missing medium without guessing from
@@ -1086,8 +1086,11 @@ def _gsm_catalog_matches(db: Optional[Session]) -> dict[str, CatalogItem]:
     for item in db.query(CatalogItem).all():
         if item.content_type not in ("game", "visual_novel", "vn"):
             continue
-        for name in catalog_match_names(item):
-            name = normalize_title(name)
+        keys: list[str] = [normalize_title(n) for n in catalog_match_names(item)]
+        sk = (item.series_key or "").strip().casefold()
+        if sk:
+            keys.append(f"__sk__:{sk}")
+        for name in keys:
             if not name or name in ambiguous:
                 continue
             previous = matches.get(name)
@@ -1097,6 +1100,29 @@ def _gsm_catalog_matches(db: Optional[Session]) -> dict[str, CatalogItem]:
             else:
                 matches[name] = item
     return matches
+
+
+def _lookup_gsm_catalog(
+    catalog_matches: dict[str, CatalogItem],
+    name: str,
+    game_key: str = "",
+) -> Optional[CatalogItem]:
+    """Resolve a GSM game to its saved CatalogItem by title, normalized title, or GSM key."""
+    exact = catalog_matches.get(normalize_title(name))
+    if exact is not None:
+        return exact
+    if game_key:
+        gk = game_key.strip().casefold()
+        for prefix in ("gsm", "game", "vn", "visual_novel"):
+            hit = catalog_matches.get(f"__sk__:{prefix}:{gk}")
+            if hit is not None:
+                return hit
+    from app.media.work_identity import normalize_work_title
+
+    cleaned = normalize_work_title(name)
+    if cleaned:
+        return catalog_matches.get(normalize_title(cleaned))
+    return None
 
 
 def _content_type_for_game(game_type: str, default_ct: str, *, vndb_id: str = "") -> str:
@@ -1384,14 +1410,15 @@ def build_preview(
                 else (row["game_name"] or "Unknown Game")
             )
             if key not in grouped:
+                cat_match = _lookup_gsm_catalog(catalog_matches, name, key)
                 grouped[key] = GsmPreviewEntry(
                     game_key=key,
                     game_name=name or "Unknown Game",
                     characters=0,
                     lines=0,
                     content_type=_content_type_for_game(
-                        gtype, catalog_matches[normalize_title(name)].content_type
-                        if normalize_title(name) in catalog_matches else default_ct,
+                        gtype,
+                        cat_match.content_type if cat_match is not None else default_ct,
                         vndb_id=str(gmeta["vndb_id"] or "")
                         if gmeta and "vndb_id" in gmeta.keys() else "",
                     ),
@@ -1918,7 +1945,7 @@ def queue_from_preview(
         if chars <= 0:
             continue
         ct = ent.get("content_type") or "visual_novel"
-        catalog = catalog_matches.get(normalize_title(title))
+        catalog = _lookup_gsm_catalog(catalog_matches, title, game_key)
         ref = _source_ref(game_key, float(preview["upper_bound"]))
         source_refs.append(ref)
         if game_key not in game_upper_bounds:
@@ -2172,14 +2199,15 @@ def _preview_with_cursor(
                 else (row["game_name"] or "Unknown Game")
             )
             if key not in grouped:
+                cat_match = _lookup_gsm_catalog(catalog_matches, name, key)
                 grouped[key] = GsmPreviewEntry(
                     game_key=key,
                     game_name=name or "Unknown Game",
                     characters=0,
                     lines=0,
                     content_type=_content_type_for_game(
-                        gtype, catalog_matches[normalize_title(name)].content_type
-                        if normalize_title(name) in catalog_matches else default_ct,
+                        gtype,
+                        cat_match.content_type if cat_match is not None else default_ct,
                         vndb_id=str(gmeta["vndb_id"] or "")
                         if gmeta and "vndb_id" in gmeta.keys() else "",
                     ),
