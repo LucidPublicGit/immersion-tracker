@@ -335,6 +335,19 @@ def _estimate_abs_buffer(
     return round(score, 2), round(total_minutes, 1)
 
 
+def _build_scoring_rates(yaml_cfg: AppYamlConfig) -> dict[str, float]:
+    """Return effective Tadoku points-per-unit multipliers derived from rules.py & tadoku_scores."""
+    return {
+        "listening_minutes": estimate_score("listening", 1.0, "minutes", cfg=yaml_cfg),
+        "reading_characters": estimate_score("reading", 1.0, "characters", cfg=yaml_cfg),
+        "manga_pages": estimate_score("reading", 1.0, "comic_pages", cfg=yaml_cfg),
+        "reading_pages": estimate_score("reading", 1.0, "pages", cfg=yaml_cfg),
+        "audiobook_minutes": estimate_score(
+            "listening", 1.0, "minutes_high_density", cfg=yaml_cfg
+        ),
+    }
+
+
 def compute_race_context(
     db: Session,
     *,
@@ -429,6 +442,7 @@ def compute_race_context(
 
     total_unsubmitted = round(queue_score + total_buffer_score, 2)
     me_user_id = _resolve_me_user_id(db)
+    scoring_rates = _build_scoring_rates(yaml_cfg)
 
     return {
         "contest_id": meta["contest_id"],
@@ -438,6 +452,7 @@ def compute_race_context(
         "contest_language": contest_language,
         "contest_active_today": active_today,
         "me_user_id": me_user_id,
+        "scoring_rates": scoring_rates,
         "unsubmitted": {
             "queue_score": queue_score,
             "queue_count": queue_count,

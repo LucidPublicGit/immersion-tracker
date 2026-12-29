@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 import httpx
 
@@ -35,7 +35,7 @@ from app.api.schemas import (
     TimelineOut,
     YouTubeVideoIdsIn,
 )
-from app.db.models import CatalogItem, LogEntry, TadokuStatus, utcnow
+from app.db.models import CatalogItem, LogEntry, TadokuMode, TadokuStatus, utcnow
 from app.db.session import get_db
 from app.ingest.jellyfin import from_jellyfin_webhook, ingest_jellyfin_watch
 from app.ingest.plex import PlexWatchEvent, from_tautulli_webhook, ingest_plex_watch
@@ -375,9 +375,19 @@ def list_logs(
     ),
     activity: Optional[str] = None,
     language: Optional[str] = None,
+    sort_by: Optional[str] = Query(
+        None,
+        description="Sort column: timestamp, title, content_type, amount, tadoku_score_estimate, source, tadoku_status, id, activity, tadoku_mode, ep",
+    ),
+    sort_dir: Optional[str] = Query(
+        "desc",
+        description="Sort direction: asc or desc",
+    ),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ):
+    from sqlalchemy import case
+
     from app.api.logs_export import apply_log_filters
 
     query = apply_log_filters(
@@ -394,10 +404,61 @@ def list_logs(
         activity=activity,
         language=language,
     )
-    total = query.count()
-    response.headers["X-Total-Count"] = str(total)
+    total_cnt, total_score, total_minutes = (
+        query.with_entities(
+            func.count(LogEntry.id),
+            func.coalesce(func.sum(LogEntry.tadoku_score_estimate), 0.0),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            func.lower(LogEntry.unit).in_(
+                                ("minutes", "minutes_high_density", "minute")
+                            ),
+                            LogEntry.amount,
+                        ),
+                        else_=0.0,
+                    )
+                ),
+                0.0,
+            ),
+        )
+        .one()
+    )
+    response.headers["X-Total-Count"] = str(int(total_cnt or 0))
+    response.headers["X-Total-Score"] = str(round(float(total_score or 0.0), 4))
+    response.headers["X-Total-Minutes"] = str(round(float(total_minutes or 0.0), 2))
+
+    sort_map = {
+        "timestamp": (LogEntry.timestamp,),
+        "title": (func.lower(LogEntry.title),),
+        "content_type": (func.lower(LogEntry.content_type),),
+        "amount": (LogEntry.amount,),
+        "tadoku_score_estimate": (LogEntry.tadoku_score_estimate,),
+        "source": (func.lower(LogEntry.source),),
+        "tadoku_status": (func.lower(LogEntry.tadoku_status),),
+        "id": (LogEntry.id,),
+        "activity": (func.lower(LogEntry.activity),),
+        "tadoku_mode": (func.lower(LogEntry.tadoku_mode),),
+        "ep": (
+            func.coalesce(LogEntry.season, 9999),
+            func.coalesce(LogEntry.episode, 9999),
+        ),
+    }
+    sort_key = (sort_by or "timestamp").strip().lower()
+    if sort_key not in sort_map:
+        sort_key = "timestamp"
+    is_asc = (sort_dir or "desc").strip().lower() == "asc"
+    sort_cols = sort_map[sort_key]
+    if sort_key == "id":
+        order_clauses = [LogEntry.id.asc() if is_asc else LogEntry.id.desc()]
+    elif is_asc:
+        order_clauses = [col.asc() for col in sort_cols] + [LogEntry.id.asc()]
+    else:
+        order_clauses = [col.desc() for col in sort_cols] + [LogEntry.id.desc()]
+
     rows = (
-        query.order_by(LogEntry.timestamp.desc(), LogEntry.id.desc())
+        query.order_by(*order_clauses)
         .offset(offset)
         .limit(limit)
         .all()
@@ -508,22 +569,92 @@ def backup_database(background_tasks: BackgroundTasks):
     )
 
 
+class _QueueRestoreItemIn(BaseModel):
+    id: int = Field(..., ge=1)
+    tadoku_status: Literal["pending", "ready", "failed"] = "pending"
+    tadoku_mode: Optional[Literal["auto", "pending", "never"]] = None
+
+
+class _QueueRestoreIn(BaseModel):
+    entries: list[_QueueRestoreItemIn] = Field(..., min_length=1, max_length=1000)
+
+
+@router.post("/queue/restore")
+def restore_queue_entries(
+    body: _QueueRestoreIn,
+    db: Session = Depends(get_db),
+):
+    """Atomically restore skipped logs to their exact pre-skip status/mode without
+    mutating CatalogItem.tadoku_override or cascading to sibling logs."""
+    by_id: dict[int, _QueueRestoreItemIn] = {}
+    for item in body.entries:
+        if item.id not in by_id:
+            by_id[item.id] = item
+    rows = (
+        db.query(LogEntry)
+        .filter(
+            LogEntry.id.in_(list(by_id.keys())),
+            LogEntry.tadoku_status == TadokuStatus.SKIPPED.value,
+        )
+        .all()
+    )
+    now = utcnow()
+    restored_ids: list[int] = []
+    for entry in rows:
+        item = by_id[entry.id]
+        entry.tadoku_status = item.tadoku_status
+        if item.tadoku_mode is not None:
+            entry.tadoku_mode = item.tadoku_mode
+        elif item.tadoku_status == TadokuStatus.READY.value:
+            entry.tadoku_mode = TadokuMode.AUTO.value
+        elif item.tadoku_status == TadokuStatus.PENDING.value:
+            entry.tadoku_mode = TadokuMode.PENDING.value
+        elif entry.tadoku_mode == TadokuMode.NEVER.value:
+            entry.tadoku_mode = TadokuMode.PENDING.value
+        entry.updated_at = now
+        restored_ids.append(entry.id)
+    if restored_ids:
+        db.commit()
+    return {
+        "ok": True,
+        "restored_count": len(restored_ids),
+        "restored_ids": restored_ids,
+    }
+
+
 @router.get("/queue", response_model=list[LogOut])
 def get_queue(
+    response: Response,
     db: Session = Depends(get_db),
     status: Optional[str] = None,
     limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     include_pushed: bool = Query(
         False,
         description="Include already-submitted (pushed) logs (debug only; queue UI never uses this)",
     ),
 ):
-    return _logs_out(
-        db,
-        tadoku_queue.list_queue(
-            db, status=status, limit=limit, include_pushed=include_pushed
-        ),
+    q = db.query(LogEntry).filter(LogEntry.tadoku_status != TadokuStatus.NA.value)
+    if status:
+        q = q.filter(LogEntry.tadoku_status == status)
+    else:
+        statuses = [
+            TadokuStatus.PENDING.value,
+            TadokuStatus.READY.value,
+            TadokuStatus.FAILED.value,
+        ]
+        if include_pushed:
+            statuses.append(TadokuStatus.PUSHED.value)
+        q = q.filter(LogEntry.tadoku_status.in_(statuses))
+    total_count = q.count()
+    response.headers["X-Total-Count"] = str(total_count)
+    rows = (
+        q.order_by(LogEntry.timestamp.desc(), LogEntry.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
     )
+    return _logs_out(db, rows)
 
 
 @router.post("/queue/covers")
@@ -1664,6 +1795,12 @@ def metrics(db: Session = Depends(get_db)):
         .scalar()
         or 0
     )
+    failed = (
+        db.query(func.count(LogEntry.id))
+        .filter(LogEntry.tadoku_status == TadokuStatus.FAILED.value)
+        .scalar()
+        or 0
+    )
     type_rows = (
         db.query(
             LogEntry.content_type,
@@ -1708,6 +1845,7 @@ def metrics(db: Session = Depends(get_db)):
         tadoku_pending=pending,
         tadoku_ready=ready,
         tadoku_pushed=pushed,
+        tadoku_failed=failed,
         by_content_type=by_ct,
         by_unit=by_unit,
         by_activity=by_activity,

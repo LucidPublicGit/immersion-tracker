@@ -136,6 +136,7 @@ var cachedSettings = Object.assign({}, defaults);
 
 var lastDetected = { handle: "", channelId: "" };
 var lastWatch = null;
+var lastIsBackgroundTab = false;
 var lastLogsCache = [];
 var lastLocalEntries = [];
 var lastLocalMeta = { pendingCount: 0, errorCount: 0 };
@@ -148,12 +149,17 @@ var _healthCheckPromise = null;
 var _healthCheckAt = 0;
 var _healthCheckBase = "";
 var _healthCheckResult = null;
+var _lastServerChipState = "warn";
+var _statusUndoTimers = new Map();
+var _statusUndoSeq = 0;
 
 /** Optional hooks set by each page. */
 const pageHooks = {
   /** @type {null | ((key: string) => void)} */
   onRetryLocal: null,
-  /** @type {null | ((text: string, kind?: string) => void)} */
+  /** @type {null | ((key: string) => void)} */
+  onDismissLocal: null,
+  /** @type {null | ((text: string, kind?: string, undoOpts?: any) => void)} */
   setStatus: null,
 };
 
@@ -195,6 +201,14 @@ function storageGet(keys) {
   }
 }
 
+function syncCachedSettingsPatch(data) {
+  if (!data || typeof data !== "object") return;
+  for (const k of Object.keys(data)) {
+    if (k === "ytLocalLog") continue;
+    cachedSettings[k] = data[k];
+  }
+}
+
 function storageSet(data) {
   const area = storageArea();
   if (!area) return Promise.reject(new Error("no storage.local"));
@@ -202,7 +216,7 @@ function storageSet(data) {
     const result = area.set(data);
     if (result && typeof result.then === "function") {
       return result.then(() => {
-        Object.assign(cachedSettings, data);
+        syncCachedSettingsPatch(data);
         return undefined;
       });
     }
@@ -211,7 +225,7 @@ function storageSet(data) {
         const err = api.runtime && api.runtime.lastError;
         if (err) reject(new Error(err.message));
         else {
-          Object.assign(cachedSettings, data);
+          syncCachedSettingsPatch(data);
           resolve();
         }
       });
@@ -318,24 +332,137 @@ function openImportPage() {
   return openExtensionPage("history.html#from-history");
 }
 
-function setStatus(text, kind) {
+function clearStatusUndoTimer(el) {
+  if (!el) return;
+  const prev = _statusUndoTimers.get(el);
+  if (prev && prev.timer != null) {
+    try {
+      clearTimeout(prev.timer);
+    } catch (_) {}
+  }
+  _statusUndoTimers.delete(el);
+}
+
+/**
+ * Pure-DOM status renderer with optional inline Undo button (pure DOM nodes only).
+ * Calls undoOpts.onUndo synchronously in the click handler so Firefox preserves
+ * the original user gesture for optional host permission requests.
+ */
+function renderStatusWithUndo(el, text, kind, undoOpts) {
+  if (!el) return;
+  clearStatusUndoTimer(el);
+  const msg = text || "";
+  if (typeof el.replaceChildren === "function") {
+    el.replaceChildren();
+  } else {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+  el.textContent = msg;
+  if (el.classList) {
+    el.classList.remove("ok", "err", "has-undo");
+    if (kind === "ok" || kind === "err") el.classList.add(kind);
+  }
+
+  if (
+    undoOpts &&
+    typeof undoOpts.onUndo === "function" &&
+    typeof document !== "undefined" &&
+    typeof document.createElement === "function" &&
+    typeof el.appendChild === "function"
+  ) {
+    if (el.classList) el.classList.add("has-undo");
+    const seq = ++_statusUndoSeq;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "secondary mini undo-btn";
+    if (btn.dataset) btn.dataset.action = "undo";
+    btn.textContent = undoOpts.label || "Undo";
+    let invoked = false;
+    btn.addEventListener("click", (ev) => {
+      if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+      if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+      if (invoked) return;
+      invoked = true;
+      btn.disabled = true;
+      clearStatusUndoTimer(el);
+      // Invoke synchronously inside click gesture before any await.
+      undoOpts.onUndo(ev);
+    });
+    if (typeof document.createTextNode === "function") {
+      el.appendChild(document.createTextNode(" "));
+    }
+    el.appendChild(btn);
+
+    const timeoutMs =
+      Number(undoOpts.timeoutMs) > 0 ? Number(undoOpts.timeoutMs) : 9000;
+    if (typeof setTimeout === "function") {
+      const timer = setTimeout(() => {
+        const entry = _statusUndoTimers.get(el);
+        if (!entry || entry.seq !== seq) return;
+        _statusUndoTimers.delete(el);
+        if (typeof el.replaceChildren === "function") {
+          el.replaceChildren();
+        } else {
+          while (el.firstChild) el.removeChild(el.firstChild);
+        }
+        el.textContent = msg;
+        if (el.classList) el.classList.remove("has-undo");
+      }, timeoutMs);
+      if (timer && typeof timer.unref === "function") timer.unref();
+      _statusUndoTimers.set(el, { seq, timer });
+    }
+  }
+}
+
+function setStatus(text, kind, undoOpts) {
   if (pageHooks.setStatus) {
-    pageHooks.setStatus(text, kind);
+    pageHooks.setStatus(text, kind, undoOpts);
     return;
   }
   const el = document.getElementById("status");
   if (!el) return;
-  el.textContent = text || "";
-  el.classList.remove("ok", "err");
-  if (kind === "ok" || kind === "err") el.classList.add(kind);
+  renderStatusWithUndo(el, text, kind, undoOpts);
+}
+
+function setSettingsSaveState(state, text) {
+  const el = document.getElementById("settingsSaveState");
+  if (!el) return;
+  if (!text) {
+    el.hidden = true;
+    el.textContent = "";
+    return;
+  }
+  el.hidden = false;
+  if (el.classList) {
+    el.classList.remove("ok", "err", "warn");
+    if (state === "ok" || state === "err" || state === "warn") el.classList.add(state);
+  }
+  el.textContent = text;
 }
 
 function setServerChip(state, text) {
+  _lastServerChipState = state || "warn";
   const el = document.getElementById("serverChip");
   if (!el) return;
   el.classList.remove("ok", "err", "warn");
-  el.classList.add(state || "warn");
+  el.classList.add(_lastServerChipState);
   el.textContent = text;
+  const isOffline =
+    _lastServerChipState === "err" &&
+    String(text || "").trim().toLowerCase() === "offline";
+  const onSettings = !!document.getElementById("serverUrl");
+  const statusText =
+    String(text || "").trim() === "…"
+      ? "Checking"
+      : String(text || "").trim() || "Unknown";
+  const accessibleLabel =
+    isOffline && !onSettings
+      ? "Tracker server status: Offline — click to open Settings"
+      : "Tracker server status: " + statusText + " — click to refresh";
+  el.title = accessibleLabel;
+  if (typeof el.setAttribute === "function") {
+    el.setAttribute("aria-label", accessibleLabel);
+  }
 }
 
 /**
@@ -574,13 +701,171 @@ function updateSecretUi() {
 }
 
 function updateDashboardLinks() {
-  const base = baseUrlFromForm();
+  let base = baseUrlFromForm();
+  try {
+    base = validatedServerUrl(base);
+  } catch (_) {
+    base = baseUrlFromSettings();
+  }
   const home = document.getElementById("linkHome");
   const queue = document.getElementById("linkQueue");
   const logs = document.getElementById("linkLogs");
+  const topbarInbox = document.getElementById("topbarInbox");
   if (home) home.href = base + "/";
   if (queue) queue.href = base + "/queue";
   if (logs) logs.href = base + "/api/logs?source=youtube&limit=20";
+  if (topbarInbox) topbarInbox.href = base + "/queue";
+}
+
+function validateServerUrlField() {
+  const serverEl = document.getElementById("serverUrl");
+  const errEl = document.getElementById("serverUrlError");
+  if (!serverEl) {
+    try {
+      return { ok: true, url: validatedServerUrl(baseUrlFromSettings()) };
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || String(e) };
+    }
+  }
+  const raw = String(serverEl.value || "").trim();
+  try {
+    if (!raw) {
+      throw new Error("Server URL is required.");
+    }
+    const url = validatedServerUrl(raw);
+    if (typeof serverEl.removeAttribute === "function") {
+      serverEl.removeAttribute("aria-invalid");
+    } else if (typeof serverEl.setAttribute === "function") {
+      serverEl.setAttribute("aria-invalid", "false");
+    }
+    if (errEl) {
+      errEl.hidden = true;
+      errEl.textContent = "";
+    }
+    return { ok: true, url };
+  } catch (e) {
+    const msg = (e && e.message) || "Invalid server URL.";
+    if (typeof serverEl.setAttribute === "function") {
+      serverEl.setAttribute("aria-invalid", "true");
+      serverEl.setAttribute("aria-describedby", "serverUrlError");
+    }
+    if (errEl) {
+      errEl.hidden = false;
+      errEl.textContent = msg;
+    }
+    return { ok: false, error: msg };
+  }
+}
+
+function formatSecondsEquiv(seconds) {
+  const n = Number(seconds);
+  if (!Number.isFinite(n) || n <= 0) return "no minimum";
+  if (n < 60) return Math.round(n) + " sec";
+  const mins = n / 60;
+  if (Math.abs(mins - Math.round(mins)) < 0.001) {
+    return Math.round(mins) + " min";
+  }
+  const wholeMin = Math.floor(n / 60);
+  const remSec = Math.round(n % 60);
+  return Math.round(mins * 10) / 10 + " min (" + wholeMin + "m " + remSec + "s)";
+}
+
+function updateDurationEquivs() {
+  const minDurEl = document.getElementById("minDurationSeconds");
+  const minDurOut = document.getElementById("minDurationEquiv");
+  if (minDurEl && minDurOut) {
+    minDurOut.textContent = formatSecondsEquiv(parseInt(minDurEl.value, 10));
+  }
+  const minWatchEl = document.getElementById("minWatchedSeconds");
+  const minWatchOut = document.getElementById("minWatchedEquiv");
+  if (minWatchEl && minWatchOut) {
+    minWatchOut.textContent = formatSecondsEquiv(parseInt(minWatchEl.value, 10));
+  }
+}
+
+function updateChannelModeWarning() {
+  const warnEl = document.getElementById("allowlistEmptyWarn");
+  if (!warnEl) return;
+  const allowMode = channelModeValue() === "allowlist";
+  const allowEl = document.getElementById("channelAllowlist");
+  const raw = allowEl ? allowEl.value : cachedSettings.channelAllowlist || "";
+  const isEmpty = parseLines(raw).length === 0;
+  const show = allowMode && isEmpty;
+  warnEl.hidden = !show;
+  if (warnEl.classList) warnEl.classList.toggle("show", show);
+}
+
+function serverRuleEntryLabel(item) {
+  if (typeof item === "string") return item.trim();
+  if (item && typeof item === "object") {
+    const cid = String(item.channel_id || item.channelId || item.id || "").trim();
+    const title = String(item.title || item.name || "").trim();
+    if (title && cid) return title + " (" + cid + ")";
+    return title || cid;
+  }
+  return "";
+}
+
+function renderServerRulesSummary(rules) {
+  const body = document.getElementById("serverRulesBody");
+  if (!body || typeof document === "undefined" || typeof document.createElement !== "function") {
+    return;
+  }
+  if (typeof body.replaceChildren === "function") body.replaceChildren();
+  else while (body.firstChild) body.removeChild(body.firstChild);
+
+  if (!rules || typeof rules !== "object") {
+    body.textContent =
+      "Not synced from server yet. Click Test server or Pull from server.";
+    return;
+  }
+  body.textContent = "";
+
+  const blocked = (Array.isArray(rules.channel_blocklist) ? rules.channel_blocklist : [])
+    .map(serverRuleEntryLabel)
+    .filter(Boolean);
+  const trusted = (Array.isArray(rules.trusted_channels) ? rules.trusted_channels : [])
+    .map(serverRuleEntryLabel)
+    .filter(Boolean);
+  const learned = (Array.isArray(rules.learned_jp_channels) ? rules.learned_jp_channels : [])
+    .map(serverRuleEntryLabel)
+    .filter(Boolean);
+
+  const flags = [];
+  if (rules.require_japanese === true) flags.push("require_japanese");
+  if (rules.skip_music === true) flags.push("skip_music");
+
+  const countsLine = document.createElement("div");
+  countsLine.textContent =
+    "Blocked: " +
+    blocked.length +
+    " · Trusted: " +
+    trusted.length +
+    " · Learned JP: " +
+    learned.length +
+    (flags.length ? " · Enforced: " + flags.join(", ") : "") +
+    (rules.pulledAt ? " · synced " + formatWhen(rules.pulledAt) : "");
+  body.appendChild(countsLine);
+
+  const appendChannelLine = (label, items) => {
+    if (!items.length) return;
+    const row = document.createElement("div");
+    row.className = "server-rules-row";
+    const strong = document.createElement("strong");
+    strong.textContent = label + " (" + items.length + "): ";
+    row.appendChild(strong);
+    const preview =
+      items.length > 6
+        ? items.slice(0, 6).join(", ") + " +" + (items.length - 6) + " more"
+        : items.join(", ");
+    row.appendChild(document.createTextNode(preview));
+    row.title = items.join("\n");
+    body.appendChild(row);
+  };
+
+  appendChannelLine("Server-blocked", blocked);
+  appendChannelLine("Server-trusted", trusted);
+  appendChannelLine("Learned JP", learned);
 }
 
 /**
@@ -643,7 +928,11 @@ function readFormConfig(opts) {
     channelAllowlist: allowEl ? allowEl.value.trim() : cachedSettings.channelAllowlist || "",
     channelBlocklist: blockEl ? blockEl.value.trim() : cachedSettings.channelBlocklist || "",
     videoBlocklist: videoEl ? videoEl.value.trim() : cachedSettings.videoBlocklist || "",
-    preferJapanese: preferEl ? preferEl.checked : cachedSettings.preferJapanese !== false,
+    preferJapanese: preferEl
+      ? preferEl.disabled
+        ? cachedSettings.preferJapanese !== false
+        : preferEl.checked
+      : cachedSettings.preferJapanese !== false,
     languageUnknownPolicy: langEl
       ? langEl.value || "log"
       : cachedSettings.languageUnknownPolicy || "log",
@@ -699,7 +988,19 @@ function applyConfigToForm(cfg) {
     const videoEl = document.getElementById("videoBlocklist");
     if (videoEl) videoEl.value = cfg.videoBlocklist || "";
     const preferEl = document.getElementById("preferJapanese");
-    if (preferEl) preferEl.checked = cfg.preferJapanese !== false;
+    if (preferEl) {
+      const serverRequireJp = !!(
+        cfg.serverYoutubeRules && cfg.serverYoutubeRules.require_japanese === true
+      );
+      preferEl.checked = serverRequireJp || cfg.preferJapanese !== false;
+      preferEl.disabled = serverRequireJp;
+      const preferHint = document.getElementById("preferJapaneseHint");
+      if (preferHint) {
+        preferHint.textContent = serverRequireJp
+          ? "Enforced by server settings (require_japanese: true)."
+          : "Uses captions/audio language from the page. Title Japanese characters count as Japanese when unknown.";
+      }
+    }
     const langEl = document.getElementById("languageUnknownPolicy");
     if (langEl) langEl.value = cfg.languageUnknownPolicy === "skip" ? "skip" : "log";
     const skipMusicEl = document.getElementById("skipMusic");
@@ -739,6 +1040,10 @@ function applyConfigToForm(cfg) {
     historyClearedAt = cfg.historyClearedAt || "";
     historyClearedMaxId = Number(cfg.historyClearedMaxId) || 0;
     updateSecretUi();
+    updateDurationEquivs();
+    updateChannelModeWarning();
+    renderServerRulesSummary(cfg.serverYoutubeRules || null);
+    validateServerUrlField();
   } finally {
     setTimeout(() => {
       applyingForm = false;
@@ -748,43 +1053,122 @@ function applyConfigToForm(cfg) {
 
 async function persistSettings(opts) {
   const data = readFormConfig(opts);
-  data.serverUrl = validatedServerUrl(data.serverUrl);
+  const strictServerUrl = !!(opts && opts.strictServerUrl);
+  const urlCheck = validateServerUrlField();
+  let serverUrlInvalid = false;
+  let serverUrlError = "";
+
+  if (urlCheck.ok) {
+    data.serverUrl = urlCheck.url;
+  } else if (strictServerUrl) {
+    setSettingsSaveState("err", "Invalid Server URL");
+    throw new Error(urlCheck.error);
+  } else {
+    // Partial resilient save: keep the last valid stored serverUrl so other settings still save cleanly.
+    serverUrlInvalid = true;
+    serverUrlError = urlCheck.error;
+    try {
+      data.serverUrl = validatedServerUrl(cachedSettings.serverUrl || defaults.serverUrl);
+    } catch (_) {
+      data.serverUrl = defaults.serverUrl;
+    }
+  }
+
   await storageSet(data);
   cachedSettings = Object.assign({}, defaults, cachedSettings, data);
   updateSecretUi();
   syncThresholdUi(thresholdFromStorage(data.threshold));
+  updateDurationEquivs();
+  updateChannelModeWarning();
   updateDashboardLinks();
-  return data;
+  if (serverUrlInvalid) {
+    setSettingsSaveState("err", "Invalid URL · others saved");
+  } else {
+    setSettingsSaveState("ok", "Saved");
+  }
+  return Object.assign({}, data, {
+    _serverUrlInvalid: serverUrlInvalid,
+    _serverUrlError: serverUrlError,
+  });
 }
 
 function schedulePersistSettings() {
   if (applyingForm) return;
+  updateDurationEquivs();
+  updateChannelModeWarning();
+  const urlCheck = validateServerUrlField();
+  setSettingsSaveState(
+    urlCheck.ok ? "warn" : "err",
+    urlCheck.ok ? "Saving…" : "Invalid URL · saving others…"
+  );
   if (settingsSaveTimer) clearTimeout(settingsSaveTimer);
   settingsSaveTimer = setTimeout(() => {
     settingsSaveTimer = null;
     persistSettings()
-      .then(() => {})
-      .catch((e) => console.warn("[immersion-tracker] auto-save failed", e));
+      .then((res) => {
+        if (res && res._serverUrlInvalid) {
+          setSettingsSaveState("err", "Invalid URL · others saved");
+        } else {
+          setSettingsSaveState("ok", "Saved");
+        }
+      })
+      .catch((e) => {
+        console.warn("[immersion-tracker] auto-save failed", e);
+        setSettingsSaveState("err", "Save failed");
+        setStatus("Auto-save failed: " + (e && e.message ? e.message : e), "err");
+      });
   }, 350);
 }
 
-async function requestHostIfNeeded(serverUrl) {
-  if (!api || !api.permissions || !api.permissions.request) return true;
+/**
+ * Synchronous Firefox-safe host permission request for an origin or URL.
+ * Must be called directly inside a user click handler BEFORE any await.
+ */
+function requestHostPermissionForOrigin(originOrUrl) {
+  if (!api || !api.permissions || !api.permissions.request) {
+    return Promise.resolve(true);
+  }
   try {
-    const u = new URL(serverUrl);
-    if (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]") {
-      return true;
+    const u = new URL(originOrUrl);
+    if (isLoopbackServer(u.href)) {
+      return Promise.resolve(true);
     }
-    const origin = u.origin + "/*";
-    const result = api.permissions.request({ origins: [origin] });
+    const originPattern = u.origin + "/*";
+    const result = api.permissions.request({ origins: [originPattern] });
     if (result && typeof result.then === "function") return result;
     return new Promise((resolve) => {
-      api.permissions.request({ origins: [origin] }, resolve);
+      api.permissions.request({ origins: [originPattern] }, (granted) => {
+        resolve(!!granted);
+      });
     });
   } catch (e) {
     console.warn("[immersion-tracker] permission request failed", e);
-    return false;
+    return Promise.resolve(false);
   }
+}
+
+async function hasHostPermissionForOrigin(originOrUrl) {
+  try {
+    const u = new URL(originOrUrl);
+    if (isLoopbackServer(u.href)) return true;
+    if (!api || !api.permissions || typeof api.permissions.contains !== "function") {
+      return true;
+    }
+    const originPattern = u.origin + "/*";
+    const result = api.permissions.contains({ origins: [originPattern] });
+    if (result && typeof result.then === "function") return !!(await result);
+    return await new Promise((resolve) => {
+      api.permissions.contains({ origins: [originPattern] }, (has) => {
+        resolve(!!has);
+      });
+    });
+  } catch (_) {
+    return true;
+  }
+}
+
+function requestHostIfNeeded(serverUrl) {
+  return requestHostPermissionForOrigin(serverUrl);
 }
 
 function tabsQuery(q) {
@@ -839,15 +1223,41 @@ async function findYoutubeTabs() {
   return ctx.tabs;
 }
 
+function formatClockMinSec(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m + ":" + String(r).padStart(2, "0");
+}
+
+function updateForceQueueButton(watch, isBackgroundTab) {
+  const btn = document.getElementById("forceQueueTab");
+  if (!btn) return;
+  const bg = isBackgroundTab != null ? !!isBackgroundTab : lastIsBackgroundTab;
+  if (!watch || !watch.videoId) {
+    btn.disabled = true;
+    btn.textContent = bg ? "Queue background tab now" : "Queue this tab now";
+    btn.title = "Open a YouTube watch page to queue this video.";
+    return;
+  }
+  btn.disabled = false;
+  const ls = watch.localStatus || "";
+  if (ls === "accepted" || ls === "duplicate") {
+    btn.textContent = "Log rewatch now";
+    btn.title = "Already logged — click to log a rewatch to the server now.";
+  } else {
+    btn.textContent = bg ? "Queue background tab now" : "Queue this tab now";
+    btn.title = "Save this video to the local queue and push to the server now.";
+  }
+}
+
 function updateWatchTabTargetUi(isBackgroundTab) {
+  lastIsBackgroundTab = !!isBackgroundTab;
   const heading = document.getElementById("watchTabHeading");
   if (heading) {
-    heading.textContent = isBackgroundTab ? "Background YouTube tab" : "This tab";
+    heading.textContent = lastIsBackgroundTab ? "Background YouTube tab" : "This tab";
   }
-  const btn = document.getElementById("forceQueueTab");
-  if (btn) {
-    btn.textContent = isBackgroundTab ? "Queue background tab now" : "Queue this tab now";
-  }
+  updateForceQueueButton(lastWatch, lastIsBackgroundTab);
 }
 
 function chip(text, cls) {
@@ -998,6 +1408,10 @@ function renderWatch(watch, thrPct) {
   const pctEl = document.getElementById("watchPct");
   const chips = document.getElementById("watchChips");
   if (!bar || !pctEl || !chips) return;
+  const progressEl =
+    document.getElementById("watchProgress") ||
+    (bar && bar.parentElement) ||
+    null;
 
   chips.textContent = "";
   lastWatch = watch && watch.videoId ? watch : null;
@@ -1005,16 +1419,40 @@ function renderWatch(watch, thrPct) {
   if (!watch || !watch.videoId) {
     setLogStatus("idle", "idle", "Open a YouTube watch page in this browser.");
     bar.style.width = "0%";
+    if (progressEl && typeof progressEl.setAttribute === "function") {
+      progressEl.setAttribute("aria-valuenow", "0");
+    }
     pctEl.textContent = "0% watched";
     updateChannelToggle(null);
     updateVideoToggle(null);
+    updateForceQueueButton(null, lastIsBackgroundTab);
     return;
   }
 
   const ratio = Math.min(1, Math.max(0, Number(watch.maxRatio) || 0));
   const pct = Math.round(ratio * 100);
   bar.style.width = pct + "%";
-  pctEl.textContent = pct + "% peak progress (saved locally)";
+  if (progressEl && typeof progressEl.setAttribute === "function") {
+    progressEl.setAttribute("aria-valuenow", String(pct));
+  }
+  const watchedSec = Math.max(0, Number(watch.watchedSeconds) || 0);
+  const minWatchSec =
+    watch.minWatchedSeconds != null
+      ? Number(watch.minWatchedSeconds)
+      : Number(cachedSettings.minWatchedSeconds) || 300;
+  if (Number.isFinite(minWatchSec) && minWatchSec > 0) {
+    pctEl.textContent =
+      pct +
+      "% · " +
+      formatClockMinSec(watchedSec) +
+      " / " +
+      formatClockMinSec(minWatchSec) +
+      " min";
+  } else if (watchedSec > 0) {
+    pctEl.textContent = pct + "% · " + formatClockMinSec(watchedSec) + " watched";
+  } else {
+    pctEl.textContent = pct + "% watched";
+  }
 
   if (watch.language) {
     chips.appendChild(
@@ -1115,6 +1553,7 @@ function renderWatch(watch, thrPct) {
 
   updateChannelToggle(watch);
   updateVideoToggle(watch);
+  updateForceQueueButton(watch, lastIsBackgroundTab);
 }
 
 async function refreshPageStatus() {
@@ -1277,31 +1716,50 @@ function appendActivityRow(ul, row) {
           (String(e.serverReason || "").startsWith("http_401") ||
             String(e.serverReason || "").startsWith("http_403") ||
             String(e.lastError || "").includes("webhook secret"))));
-    if (canRetry) {
+    const canDismiss =
+      !!e.key &&
+      (e.status === "error" || e.status === "rejected" || e.status === "watching");
+    if (canRetry || canDismiss) {
       const actions = document.createElement("span");
       actions.className = "row-actions";
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "secondary mini";
-      btn.textContent = e.status === "duplicate" ? "Re-check" : "Retry";
-      btn.title =
-        e.status === "duplicate"
-          ? "Server may have deleted the log — POST again"
-          : "Retry delivery";
-      btn.addEventListener("click", (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (pageHooks.onRetryLocal) pageHooks.onRetryLocal(e.key);
-        else retryLocalEntry(e.key);
-      });
-      actions.appendChild(btn);
+      if (canRetry) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "secondary mini";
+        btn.textContent = e.status === "duplicate" ? "Re-check" : "Retry";
+        btn.title =
+          e.status === "duplicate"
+            ? "Server may have deleted the log — POST again"
+            : "Retry delivery";
+        btn.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (pageHooks.onRetryLocal) pageHooks.onRetryLocal(e.key, btn);
+          else retryLocalEntry(e.key, btn);
+        });
+        actions.appendChild(btn);
+      }
+      if (canDismiss) {
+        const dismissBtn = document.createElement("button");
+        dismissBtn.type = "button";
+        dismissBtn.className = "secondary mini dismiss-btn";
+        if (dismissBtn.dataset) dismissBtn.dataset.action = "dismiss";
+        dismissBtn.textContent = "Dismiss";
+        dismissBtn.title = "Dismiss this local item from the activity list";
+        dismissBtn.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (pageHooks.onDismissLocal) pageHooks.onDismissLocal(e.key, dismissBtn);
+          else dismissLocalEntry(e.key, dismissBtn);
+        });
+        actions.appendChild(dismissBtn);
+      }
       m.appendChild(actions);
     }
     const detail = e.lastError || e.serverReason || "";
     if (detail && (e.status === "error" || e.status === "rejected")) {
       const err = document.createElement("div");
-      err.className = "hint";
-      err.style.marginTop = "0.15rem";
+      err.className = "hint activity-detail";
       err.textContent = detail;
       li.appendChild(t);
       li.appendChild(m);
@@ -1343,7 +1801,8 @@ function renderActivity(opts) {
   if (!ul) return;
   const limit = opts && opts.limit != null ? opts.limit : 14;
   const emptyMsg = (opts && opts.emptyMsg) || null;
-  ul.textContent = "";
+  if (typeof ul.replaceChildren === "function") ul.replaceChildren();
+  else ul.textContent = "";
   updateQueueBanner();
 
   const rows = buildActivityRows();
@@ -1379,35 +1838,157 @@ async function loadLocalActivity() {
   }
 }
 
-async function retryLocalEntry(key) {
-  if (!key) return;
-  setStatus("Retrying…");
-  const res = await runtimeSend({ type: "LOCAL_LOG_RETRY", key });
-  await loadLocalActivity();
-  renderActivity(window.__activityRenderOpts || {});
-  if (res && (res.ok || (res.entry && (res.entry.status === "accepted" || res.entry.status === "duplicate")))) {
-    setStatus("Delivered: " + (res.entry && res.entry.title ? res.entry.title : key), "ok");
-    refreshServerAndHistory();
+const _dismissLocalInFlight = new Set();
+const _retryLocalInFlight = new Set();
+let _retryAllBusy = false;
+let _forceQueueBusy = false;
+
+function setExtBtnBusy(btn, busy, workingLabel) {
+  if (!btn) return;
+  if (busy) {
+    if (btn.dataset && btn.dataset.origLabel == null) {
+      btn.dataset.origLabel = btn.textContent || "";
+    }
+    btn.disabled = true;
+    if (typeof btn.setAttribute === "function") btn.setAttribute("aria-busy", "true");
+    if (workingLabel) btn.textContent = workingLabel;
   } else {
-    setStatus(
-      "Still pending: " +
-        ((res && res.entry && (res.entry.lastError || res.entry.serverReason)) ||
-          (res && res.error) ||
-          "unknown"),
-      "err"
-    );
+    btn.disabled = false;
+    if (typeof btn.removeAttribute === "function") btn.removeAttribute("aria-busy");
+    if (btn.dataset && btn.dataset.origLabel != null) {
+      btn.textContent = btn.dataset.origLabel;
+      delete btn.dataset.origLabel;
+    }
+  }
+}
+
+async function dismissLocalEntry(key, triggerBtn) {
+  if (!key || _dismissLocalInFlight.has(key)) return;
+  _dismissLocalInFlight.add(key);
+  setExtBtnBusy(triggerBtn, true, "Dismissing…");
+  let snapshot = null;
+  try {
+    if (typeof storageGet === "function") {
+      try {
+        const storedLog = await storageGet({ ytLocalLog: [] });
+        const list = Array.isArray(storedLog && storedLog.ytLocalLog) ? storedLog.ytLocalLog : [];
+        const match = list.find((e) => e && e.key === key);
+        if (match) {
+          try {
+            snapshot = JSON.parse(JSON.stringify(match));
+          } catch (_) {
+            snapshot = Object.assign({}, match);
+          }
+        }
+      } catch (_) {}
+    }
+    if (!snapshot && Array.isArray(lastLocalEntries)) {
+      const match = lastLocalEntries.find((e) => e && e.key === key);
+      if (match) {
+        try {
+          snapshot = JSON.parse(JSON.stringify(match));
+        } catch (_) {
+          snapshot = Object.assign({}, match);
+        }
+      }
+    }
+    setStatus("Dismissing…");
+    const res = await runtimeSend({ type: "LOCAL_LOG_DISMISS", key });
+    await loadLocalActivity();
+    renderActivity(window.__activityRenderOpts || {});
+    if (res && res.ok) {
+      if (snapshot && typeof storageGet === "function" && typeof storageSet === "function") {
+        let undone = false;
+        setStatus("Dismissed local item.", "ok", {
+          label: "Undo",
+          timeoutMs: 9000,
+          onUndo: async () => {
+            if (undone) return;
+            undone = true;
+            try {
+              const curStored = await storageGet({ ytLocalLog: [] });
+              const currentLog = Array.isArray(curStored && curStored.ytLocalLog)
+                ? curStored.ytLocalLog.filter((e) => e && typeof e === "object")
+                : [];
+              const exists = currentLog.some((e) => e && e.key === snapshot.key);
+              if (!exists) {
+                const merged = [snapshot].concat(currentLog).slice(0, 100);
+                await storageSet({ ytLocalLog: merged });
+              }
+              await loadLocalActivity();
+              renderActivity(window.__activityRenderOpts || {});
+              setStatus("Restored dismissed local item.", "ok");
+            } catch (err) {
+              undone = false;
+              setStatus("Could not restore local item: " + err, "err");
+            }
+          },
+        });
+      } else {
+        setStatus("Dismissed local item.", "ok");
+      }
+    } else {
+      setStatus(
+        "Could not dismiss item: " + ((res && res.error) || "unknown"),
+        "err"
+      );
+    }
+  } finally {
+    _dismissLocalInFlight.delete(key);
+    if (triggerBtn && triggerBtn.isConnected !== false) setExtBtnBusy(triggerBtn, false);
+  }
+}
+
+async function retryLocalEntry(key, triggerBtn) {
+  if (!key || _retryLocalInFlight.has(key)) return;
+  _retryLocalInFlight.add(key);
+  setExtBtnBusy(triggerBtn, true, "Retrying…");
+  setStatus("Retrying…");
+  try {
+    const res = await runtimeSend({ type: "LOCAL_LOG_RETRY", key });
+    await loadLocalActivity();
+    renderActivity(window.__activityRenderOpts || {});
+    if (res && (res.ok || (res.entry && (res.entry.status === "accepted" || res.entry.status === "duplicate")))) {
+      setStatus("Delivered: " + (res.entry && res.entry.title ? res.entry.title : key), "ok");
+      refreshServerAndHistory();
+    } else {
+      setStatus(
+        "Still pending: " +
+          ((res && res.entry && (res.entry.lastError || res.entry.serverReason)) ||
+            (res && res.error) ||
+            "unknown"),
+        "err"
+      );
+    }
+  } finally {
+    _retryLocalInFlight.delete(key);
+    if (triggerBtn && triggerBtn.isConnected !== false) setExtBtnBusy(triggerBtn, false);
   }
 }
 
 async function retryAllPending() {
+  if (_retryAllBusy) return;
+  _retryAllBusy = true;
+  const retryBtns = [
+    document.getElementById("retryAllPending"),
+    document.getElementById("queueBannerRetry"),
+  ].filter(Boolean);
+  for (const b of retryBtns) setExtBtnBusy(b, true, "Retrying…");
   setStatus("Retrying queue…");
-  await runtimeSend({ type: "LOCAL_LOG_RETRY_ALL" });
-  await loadLocalActivity();
-  await refreshServerAndHistory();
-  const p = lastLocalMeta.pendingCount || 0;
-  const e = lastLocalMeta.errorCount || 0;
-  if (p + e === 0) setStatus("Queue clear.", "ok");
-  else setStatus(p + e + " still waiting (will auto-retry).", "err");
+  try {
+    await runtimeSend({ type: "LOCAL_LOG_RETRY_ALL" });
+    await loadLocalActivity();
+    await refreshServerAndHistory();
+    const p = lastLocalMeta.pendingCount || 0;
+    const e = lastLocalMeta.errorCount || 0;
+    if (p + e === 0) setStatus("Queue clear.", "ok");
+    else setStatus(p + e + " still waiting (will auto-retry).", "err");
+  } finally {
+    _retryAllBusy = false;
+    for (const b of retryBtns) {
+      if (b && b.isConnected !== false) setExtBtnBusy(b, false);
+    }
+  }
 }
 
 async function refreshServerAndHistory() {
@@ -1450,7 +2031,9 @@ async function refreshServerAndHistory() {
 }
 
 async function clearHistoryList() {
-  let maxId = historyClearedMaxId || 0;
+  const prevClearedAt = historyClearedAt || "";
+  const prevClearedMaxId = Number(historyClearedMaxId) || 0;
+  let maxId = prevClearedMaxId;
   for (const log of lastLogsCache) {
     const id = Number(log && log.id);
     if (Number.isFinite(id) && id > maxId) maxId = id;
@@ -1473,6 +2056,26 @@ async function clearHistoryList() {
     } catch (_) {}
   }
 
+  let prevLocalLog = [];
+  if (typeof storageGet === "function") {
+    try {
+      const storedLog = await storageGet({ ytLocalLog: [] });
+      if (Array.isArray(storedLog && storedLog.ytLocalLog)) {
+        prevLocalLog = storedLog.ytLocalLog
+          .filter((entry) => entry && typeof entry === "object")
+          .map((entry) => {
+            try {
+              return JSON.parse(JSON.stringify(entry));
+            } catch (_) {
+              return Object.assign({}, entry);
+            }
+          });
+      }
+    } catch (_) {
+      prevLocalLog = [];
+    }
+  }
+
   historyClearedAt = new Date().toISOString();
   historyClearedMaxId = maxId;
   try {
@@ -1483,7 +2086,56 @@ async function clearHistoryList() {
     await runtimeSend({ type: "LOCAL_LOG_CLEAR_DONE" });
     await loadLocalActivity();
     renderActivity(window.__activityRenderOpts || {});
-    setStatus("Cleared synced rows from list. Pending queue kept.", "ok");
+    let undone = false;
+    setStatus("Cleared synced rows from list. Pending queue kept.", "ok", {
+      label: "Undo",
+      timeoutMs: 9000,
+      onUndo: async () => {
+        if (undone) return;
+        undone = true;
+        historyClearedAt = prevClearedAt;
+        historyClearedMaxId = prevClearedMaxId;
+        try {
+          await storageSet({
+            historyClearedAt,
+            historyClearedMaxId,
+          });
+          if (prevLocalLog.length && typeof storageGet === "function") {
+            const curStored = await storageGet({ ytLocalLog: [] });
+            const currentLog = Array.isArray(curStored && curStored.ytLocalLog)
+              ? curStored.ytLocalLog.filter((e) => e && typeof e === "object")
+              : [];
+            const existingKeys = new Set();
+            const existingVideoIds = new Set();
+            for (const e of currentLog) {
+              const k = e.key != null ? String(e.key).trim() : "";
+              const vid = e.videoId != null ? String(e.videoId).trim() : "";
+              if (k) existingKeys.add(k);
+              if (vid) existingVideoIds.add(vid);
+            }
+            const restored = [];
+            for (const e of prevLocalLog) {
+              const k = e.key != null ? String(e.key).trim() : "";
+              const vid = e.videoId != null ? String(e.videoId).trim() : "";
+              if (k && existingKeys.has(k)) continue;
+              if (vid && existingVideoIds.has(vid)) continue;
+              restored.push(e);
+              if (k) existingKeys.add(k);
+              if (vid) existingVideoIds.add(vid);
+            }
+            if (restored.length) {
+              const merged = currentLog.concat(restored).slice(0, 100);
+              await storageSet({ ytLocalLog: merged });
+            }
+          }
+          await refreshServerAndHistory();
+          setStatus("Restored cleared history list.", "ok");
+        } catch (err) {
+          undone = false;
+          setStatus("Could not restore list: " + err, "err");
+        }
+      },
+    });
   } catch (e) {
     setStatus("Could not clear list: " + e, "err");
   }
@@ -1542,6 +2194,8 @@ async function patchCachedServerYoutubeRules(channelId, channelTitle, action) {
       const trusted = filterOut(current.trusted_channels);
       trusted.push({ channel_id: cid, title: String(channelTitle || "").trim() });
       next.trusted_channels = trusted;
+    } else if (action === "unblock") {
+      next.channel_blocklist = filterOut(current.channel_blocklist);
     } else if (action === "clear") {
       next.channel_blocklist = filterOut(current.channel_blocklist);
       next.channel_allowlist = filterOut(current.channel_allowlist);
@@ -1636,7 +2290,7 @@ async function syncChannelRuleToServer(opts) {
         message: "server returned HTTP " + status,
       };
     }
-    if (typeof runtimeSend === "function") {
+    if (!(opts && opts.skipPull) && typeof runtimeSend === "function") {
       runtimeSend({ type: "PULL_SERVER_YOUTUBE_CONFIG", opts: { force: false } }).catch(() => {});
     }
     return { ok: true };
@@ -1777,6 +2431,7 @@ async function onToggleVideo() {
 }
 
 async function forceQueueThisTab() {
+  if (_forceQueueBusy) return;
   // Firefox requires host permission requests on the original click stack before any await.
   let permissionPromise = Promise.resolve(true);
   if (typeof grantConfiguredServer === "function") {
@@ -1787,54 +2442,62 @@ async function forceQueueThisTab() {
       return;
     }
   }
+  _forceQueueBusy = true;
+  const forceBtn = document.getElementById("forceQueueTab");
+  setExtBtnBusy(forceBtn, true, "Queueing…");
   setStatus("Queueing this tab…");
-  let granted = false;
   try {
-    granted = !!(await permissionPromise);
-  } catch (_) {
-    granted = false;
+    let granted = false;
+    try {
+      granted = !!(await permissionPromise);
+    } catch (_) {
+      granted = false;
+    }
+    if (!granted) {
+      setStatus(
+        "Host permission denied. Allow the prompt to reach this tracker server.",
+        "err"
+      );
+      return;
+    }
+    const { tabs, isBackgroundTab } = await findYoutubeTabsWithContext();
+    updateWatchTabTargetUi(isBackgroundTab);
+    if (!tabs.length || !tabs[0].id) {
+      setStatus("Open a YouTube watch tab first.", "err");
+      return;
+    }
+    const res = await tabsSendMessage(tabs[0].id, {
+      type: "FORCE_QUEUE",
+      opts: { forceComplete: true },
+    });
+    if (res && res._error) {
+      setStatus("Tab not ready — reload the YouTube page, then try again.", "err");
+      return;
+    }
+    if (res && res.ok === false && res.error === "filtered") {
+      setStatus("Blocked by filters: " + (res.skip || "filtered"), "err");
+      return;
+    }
+    if (res && (res.ok || (res.entry && res.entry.status))) {
+      setStatus(
+        "Queued: " +
+          ((res.entry && res.entry.title) ||
+            (res.body && res.body.reason) ||
+            "ok"),
+        res.ok === false ? "err" : "ok"
+      );
+    } else {
+      setStatus(
+        "Queue failed: " + ((res && (res.error || res._error)) || "unknown"),
+        "err"
+      );
+    }
+    await refreshServerAndHistory();
+    await refreshPageStatus();
+  } finally {
+    _forceQueueBusy = false;
+    if (forceBtn && forceBtn.isConnected !== false) setExtBtnBusy(forceBtn, false);
   }
-  if (!granted) {
-    setStatus(
-      "Host permission denied. Allow the prompt to reach this tracker server.",
-      "err"
-    );
-    return;
-  }
-  const { tabs, isBackgroundTab } = await findYoutubeTabsWithContext();
-  updateWatchTabTargetUi(isBackgroundTab);
-  if (!tabs.length || !tabs[0].id) {
-    setStatus("Open a YouTube watch tab first.", "err");
-    return;
-  }
-  const res = await tabsSendMessage(tabs[0].id, {
-    type: "FORCE_QUEUE",
-    opts: { forceComplete: true },
-  });
-  if (res && res._error) {
-    setStatus("Tab not ready — reload the YouTube page, then try again.", "err");
-    return;
-  }
-  if (res && res.ok === false && res.error === "filtered") {
-    setStatus("Blocked by filters: " + (res.skip || "filtered"), "err");
-    return;
-  }
-  if (res && (res.ok || (res.entry && res.entry.status))) {
-    setStatus(
-      "Queued: " +
-        ((res.entry && res.entry.title) ||
-          (res.body && res.body.reason) ||
-          "ok"),
-      res.ok === false ? "err" : "ok"
-    );
-  } else {
-    setStatus(
-      "Queue failed: " + ((res && (res.error || res._error)) || "unknown"),
-      "err"
-    );
-  }
-  await refreshServerAndHistory();
-  await refreshPageStatus();
 }
 
 async function loadSettingsIntoCache() {
@@ -1896,6 +2559,28 @@ function wireNavButtons() {
     openImportLink.addEventListener("click", (e) => {
       e.preventDefault();
       openImportPage();
+    });
+  }
+  const serverChip = document.getElementById("serverChip");
+  if (serverChip && !(serverChip.dataset && serverChip.dataset.healthWired)) {
+    if (serverChip.dataset) serverChip.dataset.healthWired = "1";
+    serverChip.addEventListener("click", () => {
+      const isOffline =
+        _lastServerChipState === "err" &&
+        String(serverChip.textContent || "").trim().toLowerCase() === "offline";
+      const onSettings = !!document.getElementById("serverUrl");
+      if (isOffline && !onSettings) {
+        openSettingsPage();
+        return;
+      }
+      // Request permission synchronously on click gesture if needed before health check.
+      let permPromise = Promise.resolve(true);
+      try {
+        permPromise = grantConfiguredServer();
+      } catch (_) {}
+      Promise.resolve(permPromise).finally(() => {
+        checkServerHealth(baseUrlFromForm(), { force: true });
+      });
     });
   }
 }

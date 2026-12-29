@@ -152,30 +152,48 @@ async function detectViewer() {
   }
 }
 
+function formatPullError(err) {
+  const code = String(err || "unknown").trim();
+  if (code === "http_401" || code === "http_403") {
+    return "HTTP " + code.slice(5) + " — check WEBHOOK_SECRET";
+  }
+  if (/^http_\d+$/.test(code)) {
+    return "HTTP " + code.slice(5) + " — server rejected config pull";
+  }
+  return "Pull failed: " + code;
+}
+
 /**
  * Fill empty viewer / channel lists from tracker server config.
  * force=true overwrites local lists with server values.
  */
 async function pullServerAllowlists(opts) {
   const force = !!(opts && opts.force);
-  setStatus(force ? "Pulling server lists (overwrite)…" : "Pulling server lists…");
+  const quiet = !!(opts && opts.quiet);
+  if (!quiet) {
+    setStatus(force ? "Pulling server lists (overwrite)…" : "Pulling server lists…");
+  }
   const res = await runtimeSend({
     type: "PULL_SERVER_YOUTUBE_CONFIG",
     opts: { force },
   });
   if (!res || !res.ok) {
-    setStatus("Pull failed: " + ((res && res.error) || "unknown"), "err");
-    return false;
+    const errCode = (res && res.error) || "unknown";
+    const message = formatPullError(errCode);
+    if (!quiet) setStatus(message, "err");
+    return { ok: false, error: errCode, message };
   }
   const merged = await loadSettingsIntoCache();
   applyConfigToForm(merged);
-  const applied = (res.applied && res.applied.length) || 0;
-  if (!applied) {
-    setStatus("Server config loaded; local lists already set (use force to overwrite).", "ok");
-  } else {
-    setStatus("Updated from server: " + res.applied.join(", "), "ok");
+  const applied = Array.isArray(res.applied) ? res.applied : [];
+  if (!quiet) {
+    if (!applied.length) {
+      setStatus("Server config loaded; local lists already set.", "ok");
+    } else {
+      setStatus("Updated from server: " + applied.join(", "), "ok");
+    }
   }
-  return true;
+  return { ok: true, applied };
 }
 
 async function useDetectedInAllowlist() {
@@ -195,15 +213,31 @@ async function useDetectedInAllowlist() {
   }
 }
 
-function formatAutoScanMeta(state, enabled, hours) {
+function formatAutoScanMeta(state, enabled, hours, autoForwardEnabled) {
+  const scanOn = !!enabled;
+  const fwdOn = !!autoForwardEnabled;
+  const scheduleActive = scanOn || fwdOn;
+  const modeLabel =
+    scanOn && fwdOn
+      ? "catch-up scan + /queue auto-forward"
+      : fwdOn
+        ? "/queue auto-forward"
+        : "catch-up scan";
+
   if (!state || typeof state !== "object" || !state.lastScanAt) {
-    return enabled
-      ? "Scheduled every " + hours + "h — no background scan yet."
-      : "Disabled. Enable to check YouTube watch history automatically for phone/TV watches.";
+    return scheduleActive
+      ? "Scheduled every " + hours + "h (" + modeLabel + ") — no background scan yet."
+      : "Disabled. Enable catch-up scan or /queue auto-forward to check YouTube watch history automatically for phone/TV watches.";
   }
   const when = typeof formatWhen === "function" ? formatWhen(state.lastScanAt) : state.lastScanAt;
   if (!state.ok) {
-    return "Last scan " + when + " — error: " + (state.error || "scan_failed");
+    return (
+      "Last scan " +
+      when +
+      " — error: " +
+      (state.error || "scan_failed") +
+      (scheduleActive ? " · scheduled every " + hours + "h (" + modeLabel + ")" : " · schedule off")
+    );
   }
   const ready = Number(state.readyCount) || 0;
   const unf = Number(state.unfinishedCount) || 0;
@@ -213,7 +247,8 @@ function formatAutoScanMeta(state, enabled, hours) {
     " · " +
     ready +
     " ready" +
-    (unf ? " · " + unf + " unfinished" : "")
+    (unf ? " · " + unf + " unfinished" : "") +
+    (scheduleActive ? " · every " + hours + "h (" + modeLabel + ")" : " · schedule off")
   );
 }
 
@@ -238,146 +273,70 @@ function formatAutoForwardMeta(state, enabled) {
   return text;
 }
 
-function makeCheckRow(id, labelText) {
-  const label = document.createElement("label");
-  label.className = "row-check";
-  const input = document.createElement("input");
-  input.type = "checkbox";
-  input.id = id;
-  label.appendChild(input);
-  label.appendChild(document.createTextNode(" " + labelText));
-  return { label, input };
+function syncAutoForwardChildToggles() {
+  const parent = document.getElementById("historyAutoForwardEnabled");
+  const enabled = !!(parent && parent.checked);
+  for (const id of ["historyAutoForwardUnknownProgress", "historyAutoForwardTrustedAuto"]) {
+    const child = document.getElementById(id);
+    if (!child) continue;
+    child.disabled = !enabled;
+    const row = child.parentElement;
+    if (row && row.style) {
+      row.style.marginLeft = "1.35rem";
+      row.style.opacity = enabled ? "1" : "0.55";
+    }
+  }
 }
 
 async function refreshAutoForwardMeta() {
   const meta = document.getElementById("historyAutoForwardMeta");
-  if (!meta) return;
+  const scanMeta = document.getElementById("historyAutoScanMeta");
   try {
     const st = await storageGet({
+      historyAutoScanEnabled: false,
+      historyAutoScanHours: 6,
+      ytHistoryAutoScanState: null,
       historyAutoForwardEnabled: false,
       ytHistoryAutoForwardState: null,
     });
-    meta.textContent = formatAutoForwardMeta(
-      st.ytHistoryAutoForwardState,
-      st.historyAutoForwardEnabled === true
-    );
+    const hours = Math.max(1, Math.min(72, Number(st.historyAutoScanHours) || 6));
+    if (meta) {
+      meta.textContent = formatAutoForwardMeta(
+        st.ytHistoryAutoForwardState,
+        st.historyAutoForwardEnabled === true
+      );
+    }
+    if (scanMeta) {
+      scanMeta.textContent = formatAutoScanMeta(
+        st.ytHistoryAutoScanState,
+        st.historyAutoScanEnabled === true,
+        hours,
+        st.historyAutoForwardEnabled === true
+      );
+    }
   } catch (_) {}
 }
 
-function renderAutoScanSection() {
-  if (document.getElementById("secHistoryAutoScan")) return;
-  const anchor = document.getElementById("secConnection");
-  const container = (anchor && anchor.parentElement) || document.querySelector("main.page");
-  if (!container) return;
+let autoScanWired = false;
 
-  const details = document.createElement("details");
-  details.className = "settings-block";
-  details.id = "secHistoryAutoScan";
-  details.open = true;
-
-  const summary = document.createElement("summary");
-  const sumLeft = document.createElement("span");
-  sumLeft.className = "sum-left";
-  sumLeft.appendChild(document.createTextNode("Mobile / TV history catch-up "));
-  const sumHint = document.createElement("span");
-  sumHint.className = "sum-hint";
-  sumHint.textContent = "scheduled scan, badge & /queue auto-forward";
-  sumLeft.appendChild(sumHint);
-  summary.appendChild(sumLeft);
-  details.appendChild(summary);
-
-  const body = document.createElement("div");
-  body.className = "panel-b";
-
-  const toggleLabel = document.createElement("label");
-  toggleLabel.className = "row-check";
-  const toggleInput = document.createElement("input");
-  toggleInput.type = "checkbox";
-  toggleInput.id = "historyAutoScanEnabled";
-  toggleLabel.appendChild(toggleInput);
-  toggleLabel.appendChild(
-    document.createTextNode(" Periodic watch history catch-up scan (shows badge count)")
-  );
-  body.appendChild(toggleLabel);
-
-  const hint1 = document.createElement("p");
-  hint1.className = "hint";
-  hint1.textContent =
-    "Uses browser alarms to periodically scan YouTube watch history in the background, excludes already-logged videos via the server, and displays the count of new ready videos on the extension icon for 1-click approval in Activity → From history.";
-  body.appendChild(hint1);
-
-  const hoursLabel = document.createElement("label");
-  hoursLabel.className = "field";
-  hoursLabel.setAttribute("for", "historyAutoScanHours");
-  hoursLabel.appendChild(document.createTextNode("Scan interval (hours)"));
-  const hoursInput = document.createElement("input");
-  hoursInput.id = "historyAutoScanHours";
-  hoursInput.type = "number";
-  hoursInput.min = "1";
-  hoursInput.max = "72";
-  hoursInput.step = "1";
-  hoursInput.value = "6";
-  hoursLabel.appendChild(hoursInput);
-  body.appendChild(hoursLabel);
-
-  const meta = document.createElement("p");
-  meta.className = "hint";
-  meta.id = "historyAutoScanMeta";
-  meta.textContent = "Disabled.";
-  body.appendChild(meta);
-
-  // --- Auto-forward to /queue Inbox ---
-  const fwdHeading = document.createElement("p");
-  fwdHeading.className = "hint";
-  const fwdStrong = document.createElement("strong");
-  fwdStrong.textContent = "Auto-forward to /queue Inbox";
-  fwdHeading.appendChild(fwdStrong);
-  body.appendChild(fwdHeading);
-
-  const fwdToggle = makeCheckRow(
-    "historyAutoForwardEnabled",
-    "Automatically send eligible Japanese history watches to the /queue Inbox"
-  );
-  body.appendChild(fwdToggle.label);
-  const fwdUnknown = makeCheckRow(
-    "historyAutoForwardUnknownProgress",
-    "Include mobile/TV watches with unknown progress (trusted/learned channels or high-confidence Japanese; marked Unfinished for review)"
-  );
-  body.appendChild(fwdUnknown.label);
-  const fwdTrusted = makeCheckRow(
-    "historyAutoForwardTrustedAuto",
-    "Finished watches from server-trusted channels skip review (Tadoku auto)"
-  );
-  body.appendChild(fwdTrusted.label);
-
-  const fwdHint = document.createElement("p");
-  fwdHint.className = "hint";
-  fwdHint.textContent =
-    "Runs on the scan interval above (and once at browser start if a scan was missed). Never forwards Shorts, live streams, blocked channels, non-Japanese or too-short videos. If the tracker server is unreachable, nothing is sent.";
-  body.appendChild(fwdHint);
-
-  const fwdMeta = document.createElement("p");
-  fwdMeta.className = "hint";
-  fwdMeta.id = "historyAutoForwardMeta";
-  fwdMeta.textContent = formatAutoForwardMeta(null, false);
-  body.appendChild(fwdMeta);
-
-  const buttons = document.createElement("div");
-  buttons.className = "buttons tight";
-  const runBtn = document.createElement("button");
-  runBtn.type = "button";
-  runBtn.id = "runHistoryAutoScanNow";
-  runBtn.className = "secondary mini";
-  runBtn.textContent = "Scan history now";
-  buttons.appendChild(runBtn);
-  body.appendChild(buttons);
-
-  details.appendChild(body);
-  if (anchor) container.insertBefore(details, anchor);
-  else container.appendChild(details);
+function wireAutoScanSection() {
+  if (autoScanWired) return;
+  const toggleInput = document.getElementById("historyAutoScanEnabled");
+  const hoursInput = document.getElementById("historyAutoScanHours");
+  const meta = document.getElementById("historyAutoScanMeta");
+  const fwdToggleInput = document.getElementById("historyAutoForwardEnabled");
+  const fwdUnknownInput = document.getElementById("historyAutoForwardUnknownProgress");
+  const fwdTrustedInput = document.getElementById("historyAutoForwardTrustedAuto");
+  const fwdMeta = document.getElementById("historyAutoForwardMeta");
+  const runBtn = document.getElementById("runHistoryAutoScanNow");
+  if (!toggleInput || !hoursInput || !fwdToggleInput || !fwdUnknownInput || !fwdTrustedInput) {
+    return;
+  }
+  autoScanWired = true;
 
   const saveAutoScan = async () => {
     const enabled = !!toggleInput.checked;
+    const fwdEnabled = !!fwdToggleInput.checked;
     const rawHours = parseInt(hoursInput.value, 10);
     const hours = Number.isFinite(rawHours) ? Math.max(1, Math.min(72, rawHours)) : 6;
     hoursInput.value = String(hours);
@@ -388,17 +347,32 @@ function renderAutoScanSection() {
       });
       await runtimeSend({
         type: "HISTORY_AUTOSCAN_SYNC",
-        cfg: { historyAutoScanEnabled: enabled, historyAutoScanHours: hours },
+        cfg: {
+          historyAutoScanEnabled: enabled,
+          historyAutoScanHours: hours,
+          historyAutoForwardEnabled: fwdEnabled,
+        },
       });
       const st = await storageGet({ ytHistoryAutoScanState: null });
-      meta.textContent = formatAutoScanMeta(st.ytHistoryAutoScanState, enabled, hours);
+      if (meta) {
+        meta.textContent = formatAutoScanMeta(
+          st.ytHistoryAutoScanState,
+          enabled,
+          hours,
+          fwdEnabled
+        );
+      }
+      if (typeof setSettingsSaveState === "function") setSettingsSaveState("ok", "Saved");
       setStatus(
         enabled
           ? "Watch history catch-up scan scheduled every " + hours + "h."
-          : "Periodic watch history catch-up scan disabled.",
+          : fwdEnabled
+            ? "Catch-up badge scan off; /queue auto-forward remains scheduled every " + hours + "h."
+            : "Periodic watch history catch-up scan disabled.",
         "ok"
       );
     } catch (e) {
+      if (typeof setSettingsSaveState === "function") setSettingsSaveState("err", "Save failed");
       setStatus("Could not update catch-up scan settings: " + e, "err");
     }
   };
@@ -407,12 +381,13 @@ function renderAutoScanSection() {
   hoursInput.addEventListener("change", saveAutoScan);
 
   const saveAutoForward = async () => {
-    const enabled = !!fwdToggle.input.checked;
+    syncAutoForwardChildToggles();
+    const enabled = !!fwdToggleInput.checked;
     try {
       await storageSet({
         historyAutoForwardEnabled: enabled,
-        historyAutoForwardUnknownProgress: !!fwdUnknown.input.checked,
-        historyAutoForwardTrustedAuto: !!fwdTrusted.input.checked,
+        historyAutoForwardUnknownProgress: !!fwdUnknownInput.checked,
+        historyAutoForwardTrustedAuto: !!fwdTrustedInput.checked,
       });
       const rawHours = parseInt(hoursInput.value, 10);
       const hours = Number.isFinite(rawHours) ? Math.max(1, Math.min(72, rawHours)) : 6;
@@ -425,6 +400,7 @@ function renderAutoScanSection() {
         },
       });
       await refreshAutoForwardMeta();
+      if (typeof setSettingsSaveState === "function") setSettingsSaveState("ok", "Saved");
       setStatus(
         enabled
           ? "Auto-forward to /queue enabled (every " + hours + "h)."
@@ -432,61 +408,84 @@ function renderAutoScanSection() {
         "ok"
       );
     } catch (e) {
+      if (typeof setSettingsSaveState === "function") setSettingsSaveState("err", "Save failed");
       setStatus("Could not update auto-forward settings: " + e, "err");
     }
   };
-  fwdToggle.input.addEventListener("change", saveAutoForward);
-  fwdUnknown.input.addEventListener("change", saveAutoForward);
-  fwdTrusted.input.addEventListener("change", saveAutoForward);
+  fwdToggleInput.addEventListener("change", saveAutoForward);
+  fwdUnknownInput.addEventListener("change", saveAutoForward);
+  fwdTrustedInput.addEventListener("change", saveAutoForward);
 
-  runBtn.addEventListener("click", async () => {
-    runBtn.disabled = true;
-    setStatus("Running background watch history catch-up scan…");
-    try {
-      const res = await runtimeSend({ type: "HISTORY_AUTOSCAN_RUN" });
-      await refreshAutoForwardMeta();
-      const st = await storageGet({
-        historyAutoScanEnabled: false,
-        historyAutoScanHours: 6,
-        ytHistoryAutoScanState: null,
-      });
-      const hours = Math.max(1, Math.min(72, Number(st.historyAutoScanHours) || 6));
-      meta.textContent = formatAutoScanMeta(
-        st.ytHistoryAutoScanState,
-        st.historyAutoScanEnabled === true,
-        hours
-      );
-      if (res && res.ok) {
-        const fwd = res.forward;
-        setStatus(
-          "Catch-up scan complete: " +
-            (res.readyCount || 0) +
-            " ready · " +
-            (res.unfinishedCount || 0) +
-            " unfinished." +
-            (fwd
-              ? fwd.aborted
-                ? " Auto-forward skipped: " + (fwd.error || "server unreachable")
-                : " Forwarded " + (fwd.forwarded || 0) + " to /queue."
-              : ""),
-          fwd && fwd.aborted ? "err" : "ok"
-        );
-      } else {
-        setStatus(
-          "Catch-up scan failed: " + ((res && (res.error || res.skipped)) || "unknown"),
-          "err"
-        );
+  if (runBtn) {
+    runBtn.addEventListener("click", () => {
+      // Request host permission synchronously on the click gesture BEFORE any await (Firefox).
+      permissionPromptInFlight = true;
+      let permPromise = Promise.resolve(true);
+      if (typeof grantConfiguredServer === "function") {
+        try {
+          permPromise = grantConfiguredServer();
+        } catch (e) {
+          permissionPromptInFlight = false;
+          setStatus("Invalid server URL: " + (e && e.message ? e.message : e), "err");
+          return;
+        }
       }
-    } catch (e) {
-      setStatus("Catch-up scan error: " + e, "err");
-    } finally {
-      runBtn.disabled = false;
-    }
-  });
+
+      (async () => {
+        runBtn.disabled = true;
+        setStatus("Running background watch history catch-up scan…");
+        try {
+          const granted = !!(await permPromise);
+          permissionPromptInFlight = false;
+          if (!granted) {
+            setStatus(
+              "Host permission denied. Allow access to reach this tracker server.",
+              "err"
+            );
+            return;
+          }
+          if (typeof refreshHostPermissionBanner === "function") {
+            refreshHostPermissionBanner().catch(() => {});
+          }
+          const res = await runtimeSend({ type: "HISTORY_AUTOSCAN_RUN" });
+          await refreshAutoForwardMeta();
+          if (res && res.ok) {
+            const fwd = res.forward;
+            setStatus(
+              "Catch-up scan complete: " +
+                (res.readyCount || 0) +
+                " ready · " +
+                (res.unfinishedCount || 0) +
+                " unfinished." +
+                (fwd
+                  ? fwd.aborted
+                    ? " Auto-forward skipped: " + (fwd.error || "server unreachable")
+                    : " Forwarded " + (fwd.forwarded || 0) + " to /queue."
+                  : ""),
+              fwd && fwd.aborted ? "err" : "ok"
+            );
+          } else {
+            setStatus(
+              "Catch-up scan failed: " + ((res && (res.error || res.skipped)) || "unknown"),
+              "err"
+            );
+          }
+        } catch (e) {
+          setStatus("Catch-up scan error: " + e, "err");
+        } finally {
+          permissionPromptInFlight = false;
+          runBtn.disabled = false;
+        }
+      })();
+    });
+  }
+  if (fwdMeta && !fwdMeta.textContent) {
+    fwdMeta.textContent = formatAutoForwardMeta(null, false);
+  }
 }
 
 async function loadAutoScanSettings() {
-  renderAutoScanSection();
+  wireAutoScanSection();
   const toggleInput = document.getElementById("historyAutoScanEnabled");
   const hoursInput = document.getElementById("historyAutoScanHours");
   const meta = document.getElementById("historyAutoScanMeta");
@@ -502,26 +501,121 @@ async function loadAutoScanSettings() {
       ytHistoryAutoForwardState: null,
     });
     const enabled = stored.historyAutoScanEnabled === true;
+    const fwdActive = stored.historyAutoForwardEnabled === true;
     const hours = Math.max(1, Math.min(72, Number(stored.historyAutoScanHours) || 6));
     toggleInput.checked = enabled;
     hoursInput.value = String(hours);
     if (meta) {
-      meta.textContent = formatAutoScanMeta(stored.ytHistoryAutoScanState, enabled, hours);
+      meta.textContent = formatAutoScanMeta(
+        stored.ytHistoryAutoScanState,
+        enabled,
+        hours,
+        fwdActive
+      );
     }
     const fwdEnabled = document.getElementById("historyAutoForwardEnabled");
     const fwdUnknown = document.getElementById("historyAutoForwardUnknownProgress");
     const fwdTrusted = document.getElementById("historyAutoForwardTrustedAuto");
-    if (fwdEnabled) fwdEnabled.checked = stored.historyAutoForwardEnabled === true;
+    if (fwdEnabled) fwdEnabled.checked = fwdActive;
     if (fwdUnknown) fwdUnknown.checked = stored.historyAutoForwardUnknownProgress !== false;
     if (fwdTrusted) fwdTrusted.checked = stored.historyAutoForwardTrustedAuto === true;
+    syncAutoForwardChildToggles();
     const fwdMeta = document.getElementById("historyAutoForwardMeta");
     if (fwdMeta) {
       fwdMeta.textContent = formatAutoForwardMeta(
         stored.ytHistoryAutoForwardState,
-        stored.historyAutoForwardEnabled === true
+        fwdActive
       );
     }
   } catch (_) {}
+}
+
+let _permProbeSeq = 0;
+
+async function refreshHostPermissionBanner(urlOverride) {
+  const seq = ++_permProbeSeq;
+  const banner = document.getElementById("hostPermissionBanner");
+  const textEl = document.getElementById("hostPermissionText");
+  if (!banner || !textEl) return false;
+  const raw = urlOverride != null ? String(urlOverride) : baseUrlFromForm();
+  let validUrl = "";
+  try {
+    if (!String(raw || "").trim()) throw new Error("empty");
+    validUrl = validatedServerUrl(raw);
+  } catch (_) {
+    banner.hidden = true;
+    if (banner.classList) banner.classList.remove("show");
+    return false;
+  }
+  if (typeof isLoopbackServer === "function" && isLoopbackServer(validUrl)) {
+    banner.hidden = true;
+    if (banner.classList) banner.classList.remove("show");
+    return false;
+  }
+  if (typeof hasHostPermissionForOrigin !== "function") {
+    banner.hidden = true;
+    if (banner.classList) banner.classList.remove("show");
+    return false;
+  }
+  const hasPerm = await hasHostPermissionForOrigin(validUrl);
+  if (seq !== _permProbeSeq) return false;
+  if (hasPerm) {
+    banner.hidden = true;
+    if (banner.classList) banner.classList.remove("show");
+    return false;
+  }
+  const origin = new URL(validUrl).origin;
+  textEl.textContent = "Host permission required for " + origin;
+  if (banner.dataset) banner.dataset.origin = origin;
+  banner.hidden = false;
+  if (banner.classList) banner.classList.add("show");
+  return true;
+}
+
+/**
+ * 2-step inline arming controller for destructive buttons (4s auto-reset).
+ * Invokes onConfirm synchronously inside the confirming click handler so
+ * Firefox preserves the click gesture for optional host permissions.
+ */
+function wireArmedButton(btn, opts) {
+  if (!btn || !opts || typeof opts.onConfirm !== "function") return;
+  const defaultLabel = opts.defaultLabel || btn.textContent || "";
+  const armedLabel = opts.armedLabel || "Click again to confirm";
+  const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 4000;
+  let armed = false;
+  let armTimer = null;
+
+  const disarm = () => {
+    armed = false;
+    if (armTimer != null) {
+      try {
+        clearTimeout(armTimer);
+      } catch (_) {}
+      armTimer = null;
+    }
+    btn.textContent = defaultLabel;
+    if (btn.classList) btn.classList.remove("danger");
+    if (typeof btn.setAttribute === "function") btn.setAttribute("aria-pressed", "false");
+    if (btn.dataset) delete btn.dataset.armed;
+  };
+
+  btn.addEventListener("click", (ev) => {
+    if (!armed) {
+      armed = true;
+      btn.textContent = armedLabel;
+      if (btn.classList) btn.classList.add("danger");
+      if (typeof btn.setAttribute === "function") btn.setAttribute("aria-pressed", "true");
+      if (btn.dataset) btn.dataset.armed = "1";
+      if (typeof setTimeout === "function") {
+        armTimer = setTimeout(disarm, timeoutMs);
+        if (armTimer && typeof armTimer.unref === "function") armTimer.unref();
+      }
+      return;
+    }
+    disarm();
+    // Run synchronously on the confirming click gesture before any await.
+    opts.onConfirm(ev);
+  });
 }
 
 let toastToggleWired = false;
@@ -541,6 +635,7 @@ async function loadToastSetting() {
       const enabled = !!input.checked;
       try {
         await storageSet({ showStatusToast: enabled });
+        if (typeof setSettingsSaveState === "function") setSettingsSaveState("ok", "Saved");
         setStatus(
           enabled
             ? "On-page YouTube status toast enabled (auto-fades after 4s)."
@@ -548,6 +643,7 @@ async function loadToastSetting() {
           "ok"
         );
       } catch (e) {
+        if (typeof setSettingsSaveState === "function") setSettingsSaveState("err", "Save failed");
         setStatus("Could not save toast setting: " + e, "err");
       }
     });
@@ -560,6 +656,7 @@ async function load() {
   await loadAutoScanSettings();
   await loadToastSetting();
   updateDashboardLinks();
+  await refreshHostPermissionBanner();
   const base = baseUrlFromForm();
   const health =
     typeof checkServerHealth === "function"
@@ -580,15 +677,17 @@ async function load() {
           }
         })();
   if (health && health.ok) {
-    // Auto-fill empty viewer/channel allowlists from server
+    // Auto-fill empty viewer/channel allowlists from server & refresh serverYoutubeRules summary
     const pull = await runtimeSend({
       type: "PULL_SERVER_YOUTUBE_CONFIG",
       opts: { force: false },
     });
-    if (pull && pull.ok && pull.applied && pull.applied.length) {
+    if (pull && pull.ok) {
       const again = await loadSettingsIntoCache();
       applyConfigToForm(again);
-      setStatus("Auto-filled from server: " + pull.applied.join(", "), "ok");
+      if (pull.applied && pull.applied.length) {
+        setStatus("Auto-filled from server: " + pull.applied.join(", "), "ok");
+      }
     }
   }
 }
@@ -618,10 +717,51 @@ document.getElementById("thresholdPct").addEventListener("input", (e) => {
   schedulePersistSettings();
 });
 document.getElementById("serverUrl").addEventListener("change", () => {
+  if (typeof validateServerUrlField === "function") validateServerUrlField();
   updateDashboardLinks();
+  refreshHostPermissionBanner();
   schedulePersistSettings();
 });
-document.getElementById("serverUrl").addEventListener("input", schedulePersistSettings);
+document.getElementById("serverUrl").addEventListener("input", () => {
+  if (typeof validateServerUrlField === "function") validateServerUrlField();
+  refreshHostPermissionBanner();
+  schedulePersistSettings();
+});
+
+const grantHostPermBtn = document.getElementById("grantHostPermission");
+if (grantHostPermBtn) {
+  grantHostPermBtn.addEventListener("click", () => {
+    permissionPromptInFlight = true;
+    let url = "";
+    try {
+      url = validatedServerUrl(baseUrlFromForm());
+    } catch (e) {
+      permissionPromptInFlight = false;
+      if (typeof validateServerUrlField === "function") validateServerUrlField();
+      setStatus("Invalid server URL: " + (e && e.message ? e.message : e), "err");
+      return;
+    }
+    // Call requestHostPermissionForOrigin synchronously in click handler BEFORE any await (Firefox).
+    const permPromise = requestHostPermissionForOrigin(url);
+    Promise.resolve(permPromise)
+      .then(async (granted) => {
+        permissionPromptInFlight = false;
+        if (granted) {
+          await refreshHostPermissionBanner(url);
+          setStatus("Host permission granted for " + new URL(url).origin + ".", "ok");
+          if (typeof checkServerHealth === "function") {
+            await checkServerHealth(url, { force: true });
+          }
+        } else {
+          setStatus("Host permission denied. Allow access to reach this tracker server.", "err");
+        }
+      })
+      .catch((e) => {
+        permissionPromptInFlight = false;
+        setStatus("Permission request error: " + e, "err");
+      });
+  });
+}
 
 const secretInput = document.getElementById("webhookSecret");
 if (secretInput) {
@@ -636,15 +776,21 @@ if (secretInput) {
 }
 const clearSecretBtn = document.getElementById("clearSecret");
 if (clearSecretBtn) {
-  clearSecretBtn.addEventListener("click", async () => {
-    secretDirty = false;
-    document.getElementById("webhookSecret").value = "";
-    try {
-      await persistSettings({ clearSecret: true });
-      setStatus("Webhook secret cleared from this browser.", "ok");
-    } catch (e) {
-      setStatus("Could not clear secret: " + e, "err");
-    }
+  wireArmedButton(clearSecretBtn, {
+    defaultLabel: "Clear saved secret",
+    armedLabel: "Click again to clear secret",
+    timeoutMs: 4000,
+    onConfirm: async () => {
+      secretDirty = false;
+      const secEl = document.getElementById("webhookSecret");
+      if (secEl) secEl.value = "";
+      try {
+        await persistSettings({ clearSecret: true });
+        setStatus("Webhook secret cleared from this browser.", "ok");
+      } catch (e) {
+        setStatus("Could not clear secret: " + e, "err");
+      }
+    },
   });
 }
 
@@ -681,7 +827,10 @@ document.getElementById("save").addEventListener("click", async () => {
     // Request permission before any await so Firefox retains the click gesture.
     const granted = await requestHostIfNeeded(validatedServerUrl(readFormConfig().serverUrl));
     permissionPromptInFlight = false;
-    const data = await persistSettings();
+    const data = await persistSettings({ strictServerUrl: true });
+    if (typeof refreshHostPermissionBanner === "function") {
+      refreshHostPermissionBanner().catch(() => {});
+    }
     if (!granted) {
       setStatus(
         "Saved locally, but host permission denied. Allow the prompt for LAN servers.",
@@ -702,6 +851,7 @@ document.getElementById("save").addEventListener("click", async () => {
     }
     updateSecretUi();
   } catch (e) {
+    if (typeof validateServerUrlField === "function") validateServerUrlField();
     setStatus("Save failed: " + e, "err");
   } finally {
     permissionPromptInFlight = false;
@@ -717,6 +867,7 @@ document.getElementById("test").addEventListener("click", async () => {
     permissionPromise = grantConfiguredServer();
   } catch (e) {
     permissionPromptInFlight = false;
+    if (typeof validateServerUrlField === "function") validateServerUrlField();
     setServerChip("err", "invalid");
     setStatus("Invalid server URL: " + (e && e.message ? e.message : e), "err");
     return;
@@ -735,18 +886,49 @@ document.getElementById("test").addEventListener("click", async () => {
       );
       return;
     }
+    if (typeof refreshHostPermissionBanner === "function") {
+      refreshHostPermissionBanner(base).catch(() => {});
+    }
     const health = await trackerFetch(base + "/api/health", { method: "GET" });
     if (health.ok) {
-      setServerChip("ok", "Online");
-      await pullServerAllowlists({ force: false });
-      setStatus("Server OK. Allowlists synced if empty.", "ok");
+      const pullRes = await pullServerAllowlists({ force: false, quiet: true });
+      const pullOk = pullRes === true || !!(pullRes && pullRes.ok);
+      if (pullOk) {
+        setServerChip("ok", "Online");
+        const applied = pullRes && Array.isArray(pullRes.applied) ? pullRes.applied : [];
+        setStatus(
+          applied.length
+            ? "Server OK & authenticated. Synced: " + applied.join(", ") + "."
+            : "Server OK & authenticated. Allowlists synced if empty.",
+          "ok"
+        );
+      } else {
+        const errCode = (pullRes && pullRes.error) || "";
+        if (errCode === "http_401" || errCode === "http_403") {
+          const code = errCode.slice(5);
+          setServerChip("err", "HTTP " + code);
+          setStatus("HTTP " + code + " — check WEBHOOK_SECRET", "err");
+        } else {
+          setServerChip("err", errCode && /^http_\d+$/.test(errCode) ? "HTTP " + errCode.slice(5) : "Auth err");
+          setStatus(
+            (pullRes && pullRes.message) ||
+              ("Server reachable, but config pull failed" + (errCode ? ": " + errCode : " — check WEBHOOK_SECRET")),
+            "err"
+          );
+        }
+      }
     } else {
       setServerChip("err", "HTTP " + health.status);
-      setStatus("Cannot reach server.", "err");
+      setStatus(
+        health.status === 401 || health.status === 403
+          ? "HTTP " + health.status + " — check WEBHOOK_SECRET"
+          : "HTTP " + health.status + " — check server URL / HTTPS / Tailscale",
+        "err"
+      );
     }
   } catch (_) {
     setServerChip("err", "Offline");
-    setStatus("Cannot reach server.", "err");
+    setStatus("Offline — check server URL / HTTPS / Tailscale", "err");
   } finally {
     permissionPromptInFlight = false;
   }
@@ -756,7 +938,43 @@ document.getElementById("detect").addEventListener("click", () => detectViewer()
 document.getElementById("useDetected").addEventListener("click", () => useDetectedInAllowlist());
 const pullServerBtn = document.getElementById("pullServerConfig");
 if (pullServerBtn) {
-  pullServerBtn.addEventListener("click", () => pullServerAllowlists({ force: true }));
+  wireArmedButton(pullServerBtn, {
+    defaultLabel: "Pull from server",
+    armedLabel: "Click again to overwrite local lists",
+    timeoutMs: 4000,
+    onConfirm: () => {
+      // Request host permission synchronously on the confirming click stack BEFORE any await (Firefox).
+      permissionPromptInFlight = true;
+      let permPromise;
+      try {
+        permPromise = grantConfiguredServer();
+      } catch (e) {
+        permissionPromptInFlight = false;
+        if (typeof validateServerUrlField === "function") validateServerUrlField();
+        setStatus("Invalid server URL: " + (e && e.message ? e.message : e), "err");
+        return;
+      }
+      Promise.resolve(permPromise)
+        .then(async (granted) => {
+          permissionPromptInFlight = false;
+          if (!granted) {
+            setStatus(
+              "Host permission denied. Allow access to pull server config.",
+              "err"
+            );
+            return;
+          }
+          if (typeof refreshHostPermissionBanner === "function") {
+            refreshHostPermissionBanner().catch(() => {});
+          }
+          await pullServerAllowlists({ force: true });
+        })
+        .catch((e) => {
+          permissionPromptInFlight = false;
+          setStatus("Pull failed: " + e, "err");
+        });
+    },
+  });
 }
 
 wireNavButtons();

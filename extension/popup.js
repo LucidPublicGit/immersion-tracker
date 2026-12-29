@@ -47,12 +47,25 @@ if (forceQueueBtn) {
   forceQueueBtn.addEventListener("click", () => forceQueueThisTab());
 }
 
-document.getElementById("refreshHistory").addEventListener("click", () => {
-  runtimeSend({ type: "LOCAL_LOG_FLUSH" }).finally(() => {
-    refreshServerAndHistory();
-    refreshPageStatus();
+const refreshHistoryBtn = document.getElementById("refreshHistory");
+if (refreshHistoryBtn) {
+  refreshHistoryBtn.addEventListener("click", async () => {
+    if (refreshHistoryBtn.disabled) return;
+    const origLabel = refreshHistoryBtn.textContent || "Refresh";
+    refreshHistoryBtn.disabled = true;
+    refreshHistoryBtn.textContent = "Refreshing…";
+    try {
+      await Promise.resolve(runtimeSend({ type: "LOCAL_LOG_FLUSH" })).catch(() => {});
+      await Promise.all([
+        Promise.resolve(refreshServerAndHistory()),
+        Promise.resolve(refreshPageStatus()),
+      ]);
+    } finally {
+      refreshHistoryBtn.disabled = false;
+      refreshHistoryBtn.textContent = origLabel;
+    }
   });
-});
+}
 
 const queueBannerRetry = document.getElementById("queueBannerRetry");
 if (queueBannerRetry) {

@@ -126,13 +126,97 @@ function qlIsReadingVol(ct){
   ct=(ct||'').toLowerCase();
   return ct==='manga'||ct==='book';
 }
-function setQueueCount(n){
+function setQueueCount(shown, total){
+  const effective=(total!=null && Number.isFinite(Number(total)))?Number(total):Number(shown||0);
   const b=document.getElementById('q-count');
   if(!b) return;
-  b.textContent=String(n);
-  b.classList.toggle('zero', n===0);
+  b.textContent=String(effective);
+  b.classList.toggle('zero', effective===0);
   const sub=document.getElementById('q-sub');
-  if(sub) sub.textContent=n?`${n} item(s) need attention`:'queue clear';
+  if(sub){
+    if(!effective) sub.textContent='queue clear';
+    else if(total!=null && effective>Number(shown||0)) sub.textContent=`${effective} item(s) need attention (showing ${Number(shown||0)})`;
+    else sub.textContent=`${effective} item(s) need attention`;
+  }
+}
+function syncNavInboxBadge(){
+  if(typeof window!=='undefined' && typeof window.refreshNavInboxBadge==='function'){
+    try{ window.refreshNavInboxBadge(); }catch(e){}
+  }
+}
+function showQueueUndoToast(msg, onUndo, undoLabel){
+  if(typeof window!=='undefined' && typeof window.showAppToast==='function'){
+    window.showAppToast(msg, { onUndo, undoLabel: undoLabel||'Undo', ms: 10000 });
+  }
+}
+function setQueueBtnBusy(btn, busy, workingLabel){
+  if(!btn) return;
+  if(busy){
+    if(btn.dataset && !btn.dataset.busyOrigLabel){
+      btn.dataset.busyOrigLabel=btn.textContent||'';
+    }
+    btn.disabled=true;
+    if(typeof btn.setAttribute==='function') btn.setAttribute('aria-busy','true');
+    if(workingLabel) btn.textContent=workingLabel;
+  }else{
+    btn.disabled=false;
+    if(typeof btn.removeAttribute==='function') btn.removeAttribute('aria-busy');
+    if(btn.dataset && btn.dataset.busyOrigLabel!=null && btn.dataset.busyOrigLabel!==''){
+      btn.textContent=btn.dataset.busyOrigLabel;
+      delete btn.dataset.busyOrigLabel;
+    }
+  }
+}
+function snapshotQueueEntryForUndo(entryOrId){
+  if(entryOrId!=null && typeof entryOrId==='object'){
+    const id=Number(entryOrId.id);
+    if(!Number.isFinite(id) || id<=0) return null;
+    const st=String(entryOrId.tadoku_status||'').trim().toLowerCase();
+    const mode=String(entryOrId.tadoku_mode||'').trim().toLowerCase();
+    const snap={ id, tadoku_status: st || 'pending' };
+    if(mode) snap.tadoku_mode=mode;
+    return snap;
+  }
+  const id=Number(entryOrId);
+  if(!Number.isFinite(id) || id<=0) return null;
+  return { id, tadoku_status: 'pending' };
+}
+function snapshotQueueEntriesByIds(ids){
+  const out=[];
+  const seen=new Set();
+  const all=_queueAllEntries||[];
+  for(const rawId of (ids||[])){
+    const id=Number(rawId);
+    if(!Number.isFinite(id) || id<=0 || seen.has(id)) continue;
+    seen.add(id);
+    const found=_queueEntriesById.get(id) || all.find(e=>Number(e&&e.id)===id);
+    out.push(found ? snapshotQueueEntryForUndo(found) : { id, tadoku_status: 'pending' });
+  }
+  return out.filter(Boolean);
+}
+async function restoreSkippedLogs(entriesOrIds){
+  const items=[];
+  const seen=new Set();
+  for(const raw of (entriesOrIds||[])){
+    const snap=snapshotQueueEntryForUndo(raw);
+    if(!snap || seen.has(snap.id)) continue;
+    seen.add(snap.id);
+    const payload={ id: snap.id, tadoku_status: snap.tadoku_status || 'pending' };
+    if(snap.tadoku_mode) payload.tadoku_mode=snap.tadoku_mode;
+    items.push(payload);
+  }
+  if(!items.length) return false;
+  const r=await fetch('/api/queue/restore',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ entries: items }),
+  });
+  let j=null; try{ j=await r.json(); }catch(e){}
+  if(!r.ok){
+    const detail=(j && j.detail) ? String(j.detail) : `HTTP ${r.status}`;
+    throw new Error(detail);
+  }
+  return true;
 }
 
 /* Next automatic process_ready (scheduler) */
@@ -141,7 +225,7 @@ let _autoEnabled=true;
 let _autoTickTimer=null;
 let _autoRefreshTimer=null;
 
-function fmtCountdown(sec){
+function fmtQueueCountdown(sec){
   if(sec<=0) return '0:00';
   const m=Math.floor(sec/60);
   const s=sec%60;
@@ -168,8 +252,8 @@ function paintAutoChip(){
     el.title='Submitting…';
     return;
   }
-  el.textContent=`auto ${fmtCountdown(sec)}`;
-  el.title=`Next automatic submit in ${fmtCountdown(sec)}`;
+  el.textContent=`auto ${fmtQueueCountdown(sec)}`;
+  el.title=`Next automatic submit in ${fmtQueueCountdown(sec)}`;
   if(sec<=15) el.classList.add('soon');
 }
 function startAutoChip(){
@@ -234,99 +318,6 @@ let _tadokuRegsMessage='';
 let _tadokuDrawerUserClosed=false;
 let _queueEntriesById=new Map();
 
-function ensureTadokuDrawerStyles(){
-  if(document.getElementById('tadoku-drawer-styles')) return;
-  const st=document.createElement('style');
-  st.id='tadoku-drawer-styles';
-  st.textContent=`
-    .tadoku-panel{margin:0.5rem 0 0.75rem;border:1px solid var(--line,#232d40);border-radius:var(--radius,10px);background:var(--panel,#141a26);overflow:hidden}
-    .tadoku-panel>summary{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;padding:0.5rem 0.75rem;cursor:pointer;font-size:0.84rem;font-weight:600;color:var(--ink,#eef2f7);list-style:none}
-    .tadoku-panel>summary::-webkit-details-marker{display:none}
-    .tadoku-panel>summary .td-chev{font-size:0.7rem;color:var(--muted,#a0b2cb);transition:transform .15s}
-    .tadoku-panel[open]>summary .td-chev{transform:rotate(90deg)}
-    .tadoku-panel-body{padding:0.7rem 0.8rem;border-top:1px solid var(--line,#232d40);display:grid;gap:0.85rem}
-    .tadoku-sec-title{font-size:0.75rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#a0b2cb);margin:0 0 0.4rem;font-weight:700}
-    .tadoku-contest-list{display:grid;gap:0.35rem;margin:0.35rem 0}
-    .tadoku-contest-row{display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;padding:0.4rem 0.55rem;border:1px solid var(--line,#232d40);border-radius:7px;background:var(--panel-2,#1b2333);font-size:0.83rem}
-    .tadoku-contest-row.is-ended{border-color:rgba(251,113,133,0.45);background:rgba(244,63,94,0.08)}
-    .tadoku-contest-row label.td-c-check{display:flex;align-items:center;gap:0.45rem;flex:1 1 14rem;cursor:pointer;margin:0}
-    .tadoku-contest-dates{font-size:0.74rem;color:var(--muted,#a0b2cb);font-family:var(--mono,monospace)}
-    .tadoku-badge{display:inline-block;padding:0.1rem 0.42rem;border-radius:999px;font-size:0.7rem;font-weight:700;letter-spacing:.02em}
-    .tadoku-badge.ok{background:var(--green-bg,rgba(16,185,129,0.14));color:var(--green,#34d399)}
-    .tadoku-badge.warn{background:var(--amber-bg,rgba(245,158,11,0.14));color:var(--amber,#fbbf24)}
-    .tadoku-badge.ended{background:var(--red-bg,rgba(244,63,94,0.16));color:var(--red,#fb7185)}
-    .tadoku-badge.auto{background:var(--amber-bg,rgba(245,158,11,0.14));color:var(--amber,#fbbf24);border:1px solid rgba(251,191,36,0.4)}
-    .tadoku-badge.pending{background:var(--blue-bg,rgba(56,189,248,0.14));color:var(--blue,#38bdf8)}
-    .tadoku-badge.never{background:rgba(160,178,203,0.12);color:var(--muted,#a0b2cb)}
-    .tadoku-modes-grid{display:flex;flex-wrap:wrap;gap:0.35rem}
-    .tadoku-mode-chip{display:inline-flex;align-items:center;gap:0.3rem;padding:0.2rem 0.48rem;border-radius:6px;border:1px solid var(--line,#232d40);background:var(--panel-2,#1b2333);font-size:0.76rem}
-    .tadoku-mode-chip.is-auto{border-color:rgba(251,191,36,0.55)}
-    .tadoku-warn-box{padding:0.5rem 0.65rem;border-radius:7px;background:var(--amber-bg,rgba(245,158,11,0.14));border:1px solid rgba(251,191,36,0.4);color:var(--ink,#eef2f7);font-size:0.82rem;margin:0.35rem 0}
-    .tadoku-warn-box.bad{background:var(--red-bg,rgba(244,63,94,0.16));border-color:rgba(251,113,133,0.45)}
-    .tadoku-actions-row{display:flex;flex-wrap:wrap;gap:0.45rem;align-items:center;margin-top:0.45rem}
-    .q-old-badge{display:inline-block;margin-left:0.3rem;padding:0.06rem 0.35rem;border-radius:999px;font-size:0.68rem;font-weight:700;background:var(--amber-bg,rgba(245,158,11,0.14));color:var(--amber,#fbbf24);vertical-align:middle}
-    .q-hd-note{font-size:0.71rem;color:var(--muted,#a0b2cb);margin-top:0.15rem}
-    dialog.tadoku-warn-dialog{max-width:32rem;width:calc(100% - 2rem);padding:0;border:1px solid var(--line-strong,#313f59);border-radius:var(--radius,10px);background:var(--panel,#141a26);color:var(--ink,#eef2f7)}
-    dialog.tadoku-warn-dialog::backdrop{background:rgba(5,8,14,0.72)}
-    .td-dlg-body{padding:1rem 1.1rem;display:grid;gap:0.7rem;font-size:0.88rem;line-height:1.45}
-    .td-dlg-actions{display:flex;justify-content:flex-end;gap:0.5rem;padding:0.75rem 1.1rem;border-top:1px solid var(--line,#232d40);background:var(--panel-2,#1b2333)}
-    .q-filter-bar{display:grid;gap:0.5rem;margin:0.5rem 0 0.75rem;padding:0.55rem 0.7rem;border:1px solid var(--line,#232d40);border-radius:var(--radius,10px);background:var(--panel,#141a26)}
-    .q-filter-row,.q-triage-row{display:flex;flex-wrap:wrap;align-items:center;gap:0.45rem}
-    .q-chips{display:inline-flex;flex-wrap:wrap;gap:0.3rem}
-    .q-chip{display:inline-flex;align-items:center;gap:0.3rem;padding:0.26rem 0.58rem;border-radius:999px;border:1px solid var(--line-strong,#313f59);background:var(--panel-2,#1b2333);color:var(--muted,#a0b2cb);font-size:0.76rem;font-weight:600;cursor:pointer}
-    .q-chip:hover{color:var(--ink,#eef2f7);border-color:var(--accent,#60a5fa)}
-    .q-chip.active{background:var(--blue-bg,rgba(56,189,248,0.16));border-color:rgba(56,189,248,0.55);color:var(--ink,#eef2f7)}
-    .q-chip.is-failed.active{background:var(--red-bg,rgba(244,63,94,0.18));border-color:rgba(251,113,133,0.55);color:var(--red,#fb7185)}
-    .q-chip-n{font-family:var(--mono,monospace);font-size:0.7rem;opacity:0.85}
-    .q-filter-source{width:auto;min-width:8.5rem;font-size:0.78rem;padding:0.28rem 0.45rem}
-    .q-filter-search{flex:1 1 11rem;min-width:9rem;font-size:0.78rem;padding:0.28rem 0.55rem}
-    .q-filter-summary{margin-left:auto;font-size:0.75rem}
-    .queue-table tr.is-editing td{background:color-mix(in srgb,var(--blue-bg,rgba(56,189,248,0.12)) 75%,transparent)}
-    .queue-table tr.inline-edit-row td{padding:0.65rem 0.75rem;background:var(--panel-2,#1b2333);border-top:0}
-    .inline-edit-form{display:grid;gap:0.55rem}
-    .inline-edit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:0.5rem;align-items:end}
-    .inline-edit-field{display:grid;gap:0.2rem;margin:0}
-    .inline-edit-field.span-2{grid-column:span 2}
-    .inline-edit-field.span-full{grid-column:1 / -1}
-    .inline-edit-field label,.inline-edit-field span.ie-lbl{font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--muted,#a0b2cb)}
-    .inline-edit-field input,.inline-edit-field select,.inline-edit-field textarea{font-size:0.82rem;padding:0.32rem 0.48rem;width:100%;min-width:0;box-sizing:border-box}
-    .inline-edit-field textarea{resize:vertical;min-height:2.4rem;font-family:inherit}
-    .inline-edit-actions{display:flex;flex-wrap:wrap;align-items:center;gap:0.45rem}
-    .q-edit-err{color:var(--red,#fb7185);font-size:0.78rem;font-weight:600}
-    .yt-ch-cell{display:flex;flex-direction:column;gap:0.25rem;align-items:flex-start}
-    .yt-ch-name{font-size:0.82rem;font-weight:500;color:var(--ink,#eef2f7);overflow-wrap:anywhere}
-    .yt-ch-actions{display:inline-flex;flex-wrap:wrap;gap:0.25rem}
-    .yt-ch-btn{padding:0.12rem 0.42rem;min-height:0;font-size:0.7rem;line-height:1.35;border-radius:5px;border:1px solid var(--line-strong,#313f59);background:var(--panel-2,#1b2333);color:var(--muted,#a0b2cb);cursor:pointer;white-space:nowrap}
-    .yt-ch-btn:hover:not(:disabled){color:var(--ink,#eef2f7);border-color:var(--accent,#60a5fa)}
-    .yt-ch-btn.yt-block-btn:hover:not(:disabled){color:var(--red,#fb7185);border-color:rgba(251,113,133,0.55);background:var(--red-bg,rgba(244,63,94,0.12))}
-    .yt-ch-btn.yt-trust-btn.is-trusted{color:var(--green,#34d399);border-color:rgba(52,211,153,0.45);background:var(--green-bg,rgba(16,185,129,0.12))}
-    .queue-table tr.kbd-active{outline:2px solid var(--accent,#60a5fa);outline-offset:-2px}
-    .queue-table tr.kbd-active td{background:color-mix(in srgb,var(--blue-bg,rgba(56,189,248,0.18)) 85%,transparent)}
-    .queue-table tr.kbd-active td:first-child{box-shadow:inset 3px 0 0 var(--accent,#60a5fa)}
-    .q-loading{display:flex;align-items:center;gap:0.5rem;margin:0.5rem 0;padding:0.65rem 0.85rem;border:1px solid var(--line,#232d40);border-radius:var(--radius,10px);background:var(--panel,#141a26);color:var(--muted,#a0b2cb);font-size:0.84rem}
-    .q-loading[hidden]{display:none}
-    .q-error-banner{display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;padding:0.75rem 0.9rem;border:1px solid rgba(251,113,133,0.5);border-radius:var(--radius,10px);background:var(--red-bg,rgba(244,63,94,0.14));color:var(--ink,#eef2f7)}
-    .q-error-body{display:grid;gap:0.2rem}
-    .q-error-detail{font-size:0.82rem;color:var(--muted,#a0b2cb)}
-    .q-truncation-notice{margin-top:0.65rem;padding:0.55rem 0.8rem;border:1px solid var(--line,#232d40);border-radius:var(--radius,10px);background:var(--panel,#141a26);color:var(--muted,#a0b2cb);font-size:0.8rem}
-    .q-shortcuts-btn{font-size:0.74rem;padding:0.22rem 0.52rem}
-    .q-shortcuts-popover{margin-top:0.45rem;padding:0.65rem 0.8rem;border:1px solid var(--line-strong,#313f59);border-radius:8px;background:var(--panel-2,#1b2333);color:var(--ink,#eef2f7);font-size:0.8rem}
-    .q-shortcuts-popover[hidden]{display:none}
-    .q-shortcuts-head{display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.45rem}
-    .q-shortcuts-head strong{font-size:0.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#a0b2cb)}
-    .q-shortcuts-close{padding:0.12rem 0.42rem;font-size:0.78rem;line-height:1.2}
-    .q-shortcuts-list{display:flex;flex-wrap:wrap;gap:0.45rem 1rem;margin:0;padding:0;list-style:none}
-    .q-shortcuts-list li{display:inline-flex;align-items:center;gap:0.35rem}
-    .q-shortcuts-list kbd{display:inline-block;padding:0.1rem 0.38rem;border:1px solid var(--line-strong,#313f59);border-radius:4px;background:var(--panel,#141a26);color:var(--ink,#eef2f7);font-family:var(--mono,monospace);font-size:0.74rem;font-weight:600}
-    @media (max-width:700px){
-      .inline-edit-field.span-2{grid-column:span 1}
-      .queue-table tr.inline-edit-row td{display:block;padding:0.55rem}
-      .q-filter-summary{margin-left:0;width:100%}
-    }
-  `;
-  document.head.appendChild(st);
-}
-
 function ensureTadokuPullToolbarButton(){
   const cluster=document.querySelector('#queue-fold .process-cluster');
   if(!cluster || document.getElementById('btn-tadoku-pull-bar')) return;
@@ -341,7 +332,6 @@ function ensureTadokuPullToolbarButton(){
 }
 
 function ensureTadokuDrawer(){
-  ensureTadokuDrawerStyles();
   ensureTadokuPullToolbarButton();
   let panel=document.getElementById('tadoku-account-panel');
   if(panel) return panel;
@@ -388,12 +378,27 @@ function isLogOlderThan24h(e, nowMs){
   return (ref-t) > 24*60*60*1000;
 }
 
+function qPad2(n){
+  return String(n).padStart(2,'0');
+}
+
+function fmtQueueWhen(raw){
+  if(!raw) return '—';
+  const ms=parseUtcIsoMs(raw);
+  if(!Number.isFinite(ms)) return String(raw).slice(0,16).replace('T',' ');
+  const d=new Date(ms);
+  return `${d.getFullYear()}-${qPad2(d.getMonth()+1)}-${qPad2(d.getDate())} ${qPad2(d.getHours())}:${qPad2(d.getMinutes())}`;
+}
+
 function showTadokuConfirmDialog(opts){
   return new Promise((resolve)=>{
+    const opener=(typeof document!=='undefined')?document.activeElement:null;
     const prev=document.querySelector('dialog.tadoku-warn-dialog');
     if(prev) prev.remove();
     const dlg=document.createElement('dialog');
     dlg.className='modal-dialog tadoku-warn-dialog';
+    const titleId='td-confirm-title';
+    if(typeof dlg.setAttribute==='function') dlg.setAttribute('aria-labelledby', titleId);
     const title=escapeHtml(opts.title||'Confirm action');
     const bodyHtml=opts.bodyHtml||'';
     const okLabel=escapeHtml(opts.confirmLabel||'Continue');
@@ -401,7 +406,7 @@ function showTadokuConfirmDialog(opts){
     const cancelLabel=escapeHtml(opts.cancelLabel||'Cancel');
     dlg.innerHTML=`
       <div class="modal-head">
-        <h2>${title}</h2>
+        <h2 id="${titleId}">${title}</h2>
         <button type="button" class="secondary td-dlg-x" aria-label="Close">×</button>
       </div>
       <div class="td-dlg-body">${bodyHtml}</div>
@@ -415,6 +420,9 @@ function showTadokuConfirmDialog(opts){
       done=true;
       try{ if(dlg.open) dlg.close(); }catch(e){}
       dlg.remove();
+      if(opener && typeof opener.focus==='function' && opener.isConnected!==false){
+        try{ opener.focus(); }catch(e){}
+      }
       resolve(val);
     };
     dlg.querySelector('.td-dlg-x')?.addEventListener('click',()=>finish(false));
@@ -422,9 +430,16 @@ function showTadokuConfirmDialog(opts){
     dlg.querySelector('.td-dlg-ok')?.addEventListener('click',()=>finish(true));
     dlg.addEventListener('cancel',(ev)=>{ ev.preventDefault(); finish(false); });
     dlg.addEventListener('click',(ev)=>{ if(ev.target===dlg) finish(false); });
+    dlg.addEventListener('keydown',(ev)=>{
+      if(typeof window!=='undefined' && typeof window.litTrapFocus==='function') window.litTrapFocus(dlg, ev);
+    });
     document.body.appendChild(dlg);
     if(typeof dlg.showModal==='function') dlg.showModal();
     else dlg.setAttribute('open','open');
+    const cancelBtn=dlg.querySelector('.td-dlg-cancel');
+    if(cancelBtn && typeof cancelBtn.focus==='function'){
+      try{ cancelBtn.focus(); }catch(e){}
+    }
   });
 }
 
@@ -537,7 +552,8 @@ function paintSessionBanner(s){
         <button type="button" class="approve" id="btn-refresh-tadoku-login"
           onclick="refreshTadokuLogin()">Refresh Tadoku login</button>
         <button type="button" class="secondary" onclick="probeSession()">Re-check</button>
-        <button type="button" class="secondary" onclick="clearTadokuLogin(this)">Clear login</button>
+        <button type="button" class="secondary" id="btn-clear-tadoku-login" onclick="clearTadokuLogin(this)">Clear login</button>
+        <span id="tadoku-auth-status" class="faint" role="status" aria-live="polite" style="font-size:0.78rem"></span>
       </form>`;
   }
   paintSessionAlertBanner(s);
@@ -627,7 +643,7 @@ function paintTadokuContestsSection(){
       <div class="tadoku-actions-row" style="margin-top:0.35rem">
         <input type="text" id="tadoku-manual-reg-ids" style="flex:1 1 16rem;font-family:var(--mono,monospace);font-size:0.76rem"
           placeholder="Comma-separated registration UUIDs" value="${escapeHtml(manualVal)}"/>
-        <button type="button" class="secondary" onclick="saveTadokuContests({manual:true})">Apply UUIDs</button>
+        <button type="button" class="secondary" id="btn-apply-tadoku-manual-uuids" onclick="saveTadokuContests({manual:true})">Apply UUIDs</button>
       </div>
     </details>`;
 
@@ -691,8 +707,11 @@ async function loadTadokuRegistrations(opts){
   }
 }
 
+let _tadokuContestsSaving=false;
 async function saveTadokuContests(opts){
+  if(_tadokuContestsSaving) return;
   const manual=!!(opts&&opts.manual);
+  const saveBtn=document.getElementById(manual?'btn-apply-tadoku-manual-uuids':'btn-save-tadoku-contests');
   let regIds=[];
   const meta={};
   let raceId=null;
@@ -724,6 +743,8 @@ async function saveTadokuContests(opts){
   const body={registration_ids: regIds};
   if(Object.keys(meta).length) body.contests_meta=meta;
   if(raceId!==null){ body.race_contest_id=raceId; body.race_contest_name=raceName||''; }
+  _tadokuContestsSaving=true;
+  setQueueBtnBusy(saveBtn, true, 'Saving…');
   setMsg('Saving Tadoku contests…');
   try{
     const r=await fetch('/api/tadoku/contests',{
@@ -742,6 +763,9 @@ async function saveTadokuContests(opts){
     setMsg(`Saved ${n} active contest${n===1?'':'s'}`+(j.ended_registration_ids&&j.ended_registration_ids.length?` (${j.ended_registration_ids.length} ended excluded)`:''));
   }catch(e){
     setMsg('Failed to save contests (network)');
+  }finally{
+    _tadokuContestsSaving=false;
+    if(saveBtn && saveBtn.isConnected!==false) setQueueBtnBusy(saveBtn, false);
   }
 }
 
@@ -766,6 +790,7 @@ async function pullFromTadoku(btn){
     loadQueue();
     loadRecentLogs();
     if(typeof refreshMetrics==='function') refreshMetrics();
+    syncNavInboxBadge();
   }catch(e){
     setMsg('Pull failed (network)');
     if(statusEl) statusEl.textContent='Network error';
@@ -788,35 +813,51 @@ async function probeSession(){
   await loadSettings(true);
   setMsg('Session re-checked');
 }
+let _tadokuCredsSaving=false;
 async function saveTadokuCredentials(ev){
   if(ev&&ev.preventDefault) ev.preventDefault();
+  if(_tadokuCredsSaving) return false;
   const userEl=document.getElementById('tadoku-username');
   const passEl=document.getElementById('tadoku-password');
+  const saveBtn=document.getElementById('btn-save-tadoku-login');
   const username=(userEl&&userEl.value||'').trim();
   const password=passEl?passEl.value:'';
   if(!username){ setMsg('Enter Tadoku email address'); return false; }
+  _tadokuCredsSaving=true;
+  setQueueBtnBusy(saveBtn, true, 'Saving…');
   setMsg('Saving login…');
   const body={username};
   // Blank password = keep previously saved password (do not send empty wipe)
   if(password) body.password=password;
   else body.password='';
-  const r=await fetch('/api/tadoku/credentials',{
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(body),
-  });
-  let j=null;
-  try{ j=await r.json(); }catch(e){}
-  if(!r.ok){
-    setMsg(j&&j.detail?String(j.detail):await r.text());
+  try{
+    const r=await fetch('/api/tadoku/credentials',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(body),
+    });
+    const rawText=await r.text().catch(()=>'');
+    let j=null;
+    if(rawText){
+      try{ j=JSON.parse(rawText); }catch(e){}
+    }
+    if(!r.ok){
+      setMsg((j&&j.detail)?String(j.detail):(rawText||('HTTP '+r.status)));
+      return false;
+    }
+    if(passEl) passEl.value='';
+    setMsg(j&&j.tadoku_credentials_configured
+      ?'Login saved (password encrypted). Use Refresh Tadoku login to verify.'
+      :'Login saved');
+    await loadSettings(false);
     return false;
+  }catch(e){
+    setMsg('Failed to save login (network)');
+    return false;
+  }finally{
+    _tadokuCredsSaving=false;
+    if(saveBtn && saveBtn.isConnected!==false) setQueueBtnBusy(saveBtn, false);
   }
-  if(passEl) passEl.value='';
-  setMsg(j&&j.tadoku_credentials_configured
-    ?'Login saved (password encrypted). Use Refresh Tadoku login to verify.'
-    :'Login saved');
-  await loadSettings(false);
-  return false;
 }
 async function refreshTadokuLogin(){
   const btn=document.getElementById('btn-refresh-tadoku-login');
@@ -847,33 +888,55 @@ function armButtonConfirm(btn, confirmText){
     btn.dataset.armed='';
     btn.classList.remove('is-armed');
     if(btn.dataset.prevLabel) btn.textContent=btn.dataset.prevLabel;
+    if(btn._armTimer){ clearTimeout(btn._armTimer); btn._armTimer=null; }
     return true;
   }
   btn.dataset.armed='1';
   btn.dataset.prevLabel=btn.textContent;
   btn.textContent=confirmText||'Confirm?';
   btn.classList.add('is-armed');
-  setTimeout(()=>{
+  if(btn._armTimer) clearTimeout(btn._armTimer);
+  btn._armTimer=setTimeout(()=>{
     if(btn.isConnected && btn.dataset.armed==='1'){
       btn.dataset.armed='';
       btn.classList.remove('is-armed');
       btn.textContent=btn.dataset.prevLabel||btn.textContent;
     }
+    btn._armTimer=null;
   },4500);
   return false;
 }
+let _tadokuClearInFlight=false;
 async function clearTadokuLogin(btn){
-  if(!armButtonConfirm(btn,'Confirm clear?')) return;
+  const targetBtn=btn || (typeof document!=='undefined'?document.getElementById('btn-clear-tadoku-login'):null);
+  if(_tadokuClearInFlight) return;
+  if(!armButtonConfirm(targetBtn,'Confirm clear?')) return;
+  _tadokuClearInFlight=true;
+  const statusEl=(typeof document!=='undefined')?document.getElementById('tadoku-auth-status'):null;
+  setQueueBtnBusy(targetBtn, true, 'Clearing…');
   setMsg('Clearing login…');
-  const r=await fetch('/api/tadoku/credentials',{method:'DELETE'});
-  let j=null;
-  try{ j=await r.json(); }catch(e){}
-  if(!r.ok){
-    setMsg(j&&j.detail?String(j.detail):'Clear failed');
-    return;
+  if(statusEl) statusEl.textContent='Clearing login…';
+  try{
+    const r=await fetch('/api/tadoku/credentials',{method:'DELETE'});
+    let j=null;
+    try{ j=await r.json(); }catch(e){}
+    if(!r.ok){
+      const err=j&&j.detail?String(j.detail):`Clear failed (HTTP ${r.status})`;
+      setMsg(err);
+      if(statusEl) statusEl.textContent=err;
+      return;
+    }
+    setMsg('Tadoku login cleared');
+    if(statusEl) statusEl.textContent='Tadoku login cleared';
+    await loadSettings(false);
+  }catch(e){
+    const msg='Clear failed (network)';
+    setMsg(msg);
+    if(statusEl) statusEl.textContent=msg;
+  }finally{
+    _tadokuClearInFlight=false;
+    if(targetBtn && targetBtn.isConnected!==false) setQueueBtnBusy(targetBtn, false);
   }
-  setMsg('Tadoku login cleared');
-  await loadSettings(false);
 }
 function openGsmMatches(){
   if(document.querySelector('dialog.gsm-matches-dialog')) return;
@@ -887,10 +950,25 @@ function openGsmMatches(){
   head.append(title,close);
   const frame=document.createElement('iframe');frame.src='/gsm-games?embedded=true';frame.title='Match or ignore GSM source titles';
   dialog.append(head,frame);document.body.appendChild(dialog);
+  const onMessage=(ev)=>{
+    if(!ev || !ev.data || ev.data.type!=='gsm-matches-close') return;
+    const expectedOrigin=(typeof window!=='undefined' && window.location && window.location.origin)?window.location.origin:'';
+    if(expectedOrigin && ev.origin!==expectedOrigin) return;
+    if(dialog.open!==false && typeof dialog.close==='function') dialog.close();
+  };
+  if(typeof window!=='undefined' && typeof window.addEventListener==='function'){
+    window.addEventListener('message', onMessage);
+  }
+  dialog.addEventListener('keydown',(ev)=>{
+    if(typeof window!=='undefined' && typeof window.litTrapFocus==='function') window.litTrapFocus(dialog, ev);
+  });
   dialog.addEventListener('click',(ev)=>{ if(ev.target===dialog) dialog.close(); });
   dialog.addEventListener('close',()=>{
+    if(typeof window!=='undefined' && typeof window.removeEventListener==='function'){
+      window.removeEventListener('message', onMessage);
+    }
     dialog.remove();
-    if(opener && typeof opener.focus==='function' && opener.isConnected) opener.focus();
+    if(opener && typeof opener.focus==='function' && opener.isConnected!==false) opener.focus();
     loadGsmPanel();
   });
   dialog.showModal();
@@ -903,6 +981,11 @@ const QUEUE_FETCH_LIMIT=200;
 let _queueLoadedOnce=false;
 let _queueTruncated=false;
 let _queueTotalCount=null;
+let _queueLoadMoreInFlight=false;
+const _actInFlightIds=new Set();
+const _batchInFlightIds=new Set();
+const _inlineEditSavingIds=new Set();
+let _processAllInFlight=false;
 const QUEUE_CONTENT_TYPES=['anime','show','movie','youtube','book','audiobook','manga','visual_novel','game','podcast','study'];
 const QUEUE_UNITS=['minutes','minutes_high_density','pages','two_column_pages','comic_pages','characters','sentences'];
 const QUEUE_TYPE_ACTIVITY={
@@ -983,7 +1066,6 @@ function queueInteractionActive(root){
   return false;
 }
 function ensureQueueTriageControls(){
-  ensureTadokuDrawerStyles();
   const root=document.getElementById('groups');
   if(!root || !root.parentNode) return null;
   let bar=document.getElementById('queue-filter-bar');
@@ -995,10 +1077,10 @@ function ensureQueueTriageControls(){
   bar.innerHTML=`
     <div class="q-filter-row">
       <div class="q-chips" role="group" aria-label="Filter queue by status">
-        <button type="button" class="q-chip active" data-q-status="all">All <span class="q-chip-n">0</span></button>
-        <button type="button" class="q-chip" data-q-status="finished">Finished <span class="q-chip-n">0</span></button>
-        <button type="button" class="q-chip" data-q-status="unfinished">Unfinished <span class="q-chip-n">0</span></button>
-        <button type="button" class="q-chip is-failed" data-q-status="failed">Failed <span class="q-chip-n">0</span></button>
+        <button type="button" class="q-chip active" data-q-status="all" aria-pressed="true">All <span class="q-chip-n">0</span></button>
+        <button type="button" class="q-chip" data-q-status="finished" aria-pressed="false">Finished <span class="q-chip-n">0</span></button>
+        <button type="button" class="q-chip" data-q-status="unfinished" aria-pressed="false">Unfinished <span class="q-chip-n">0</span></button>
+        <button type="button" class="q-chip is-failed" data-q-status="failed" aria-pressed="false">Failed <span class="q-chip-n">0</span></button>
       </div>
       <select id="q-filter-source" class="q-filter-source" aria-label="Filter by source">
         <option value="">All sources</option>
@@ -1075,7 +1157,15 @@ function isEditableTarget(el){
   }
   return false;
 }
-function isQueueShortcutBlocked(ev){
+function isQueueShortcutsDialogOpen(){
+  if(_queueUiState.shortcutsHelpOpen) return true;
+  if(typeof document!=='undefined' && typeof document.getElementById==='function'){
+    const dlg=document.getElementById('q-shortcuts-dialog');
+    if(dlg && !dlg.hidden) return true;
+  }
+  return false;
+}
+function isQueueShortcutBaseBlocked(ev){
   if(!ev || ev.defaultPrevented) return true;
   if(ev.metaKey || ev.ctrlKey || ev.altKey) return true;
   if(typeof document!=='undefined' && typeof document.querySelector==='function'){
@@ -1085,6 +1175,11 @@ function isQueueShortcutBlocked(ev){
   if(isEditableTarget(target)) return true;
   const ae=typeof document!=='undefined'?document.activeElement:null;
   if(ae && ae!==target && isEditableTarget(ae)) return true;
+  return false;
+}
+function isQueueShortcutBlocked(ev){
+  if(isQueueShortcutBaseBlocked(ev)) return true;
+  if(isQueueShortcutsDialogOpen()) return true;
   return false;
 }
 function getQueueTriageRows(){
@@ -1121,8 +1216,8 @@ function applyActiveQueueRow(opts){
       r.classList.toggle('kbd-active', isOn);
     }
     if(typeof r.setAttribute==='function'){
-      if(isOn) r.setAttribute('aria-selected','true');
-      else if(typeof r.removeAttribute==='function') r.removeAttribute('aria-selected');
+      if(isOn) r.setAttribute('aria-current','true');
+      else if(typeof r.removeAttribute==='function') r.removeAttribute('aria-current');
     }
   }
   if(target && scroll && typeof target.scrollIntoView==='function'){
@@ -1158,7 +1253,8 @@ function toggleQueueShortcutsHelp(force){
   ensureQueueTriageControls();
   const dlg=document.getElementById('q-shortcuts-dialog');
   const btn=document.getElementById('btn-queue-shortcuts');
-  const next=typeof force==='boolean'?force:!_queueUiState.shortcutsHelpOpen;
+  const wasOpen=isQueueShortcutsDialogOpen();
+  const next=typeof force==='boolean'?force:!wasOpen;
   _queueUiState.shortcutsHelpOpen=next;
   if(dlg) dlg.hidden=!next;
   if(btn && typeof btn.setAttribute==='function'){
@@ -1167,12 +1263,14 @@ function toggleQueueShortcutsHelp(force){
   if(next){
     const closeBtn=document.getElementById('btn-queue-shortcuts-close');
     if(closeBtn && typeof closeBtn.focus==='function') closeBtn.focus();
+  }else if(wasOpen){
+    if(btn && btn.isConnected!==false && typeof btn.focus==='function') btn.focus();
   }
   return next;
 }
 function handleQueueKeydown(ev){
   if(!document.getElementById('groups')) return;
-  if(isQueueShortcutBlocked(ev)) return;
+  if(isQueueShortcutBaseBlocked(ev)) return;
   const key=ev.key;
   const isHelp=(key==='?' || (key==='/' && ev.shiftKey));
   if(isHelp){
@@ -1181,7 +1279,7 @@ function handleQueueKeydown(ev){
     return;
   }
   if(key==='Escape'){
-    if(_queueUiState.shortcutsHelpOpen){
+    if(isQueueShortcutsDialogOpen()){
       ev.preventDefault();
       toggleQueueShortcutsHelp(false);
       return;
@@ -1197,6 +1295,7 @@ function handleQueueKeydown(ev){
     }
     return;
   }
+  if(isQueueShortcutBlocked(ev)) return;
   if(_queueUiState.editingRowId!=null){
     if(key==='e' || key==='E'){
       ev.preventDefault();
@@ -1257,7 +1356,9 @@ function syncQueueFilterBar(){
   const counts={all:all.length,finished:finTotal,unfinished:unfinTotal,failed:failedTotal};
   bar.querySelectorAll('.q-chip[data-q-status]').forEach(btn=>{
     const st=btn.dataset.qStatus||'all';
-    btn.classList.toggle('active', _queueUiState.statusFilter===st);
+    const isActive=_queueUiState.statusFilter===st;
+    btn.classList.toggle('active', isActive);
+    if(typeof btn.setAttribute==='function') btn.setAttribute('aria-pressed', isActive?'true':'false');
     const nEl=btn.querySelector('.q-chip-n');
     if(nEl) nEl.textContent=String(counts[st]??0);
   });
@@ -1295,8 +1396,10 @@ function syncQueueFilterBar(){
   }
   const sumEl=document.getElementById('q-filter-summary');
   if(sumEl){
+    const totalSuffix=(_queueTotalCount!=null && _queueTotalCount>all.length)?` (${_queueTotalCount} total)`:'';
     if(!all.length) sumEl.textContent='';
-    else if(hasFilter) sumEl.textContent=`Showing ${filtered.length} of ${all.length}`;
+    else if(hasFilter) sumEl.textContent=`Showing ${filtered.length} of ${all.length}${totalSuffix}`;
+    else if(_queueTotalCount!=null && _queueTotalCount>all.length) sumEl.textContent=`Showing ${all.length} of ${_queueTotalCount} · ${finTotal} finished · ${unfinTotal} unfinished${failedTotal?` · ${failedTotal} failed`:''}`;
     else sumEl.textContent=`${finTotal} finished · ${unfinTotal} unfinished${failedTotal?` · ${failedTotal} failed`:''}`;
   }
 }
@@ -1311,49 +1414,91 @@ function buildInlineEditFormHtml(e){
   const epVal=e.episode==null?'':String(e.episode);
   const amtVal=e.amount==null?'':String(e.amount);
   const notesVal=String(e.notes||'');
+  const pfx=`ie-${e.id}-`;
   return `<form class="inline-edit-form" data-log-id="${e.id}" onsubmit="return saveInlineEdit(event,${e.id})">
     <div class="inline-edit-grid">
       <div class="inline-edit-field span-2">
-        <span class="ie-lbl">Title</span>
-        <input type="text" name="title" required value="${escapeHtml(e.title||'')}" autocomplete="off"/>
+        <label class="ie-lbl" for="${pfx}title">Title</label>
+        <input id="${pfx}title" type="text" name="title" required value="${escapeHtml(e.title||'')}" autocomplete="off"/>
       </div>
       <div class="inline-edit-field">
-        <span class="ie-lbl">Content type</span>
-        <select name="content_type">${typeOpts}</select>
+        <label class="ie-lbl" for="${pfx}content-type">Content type</label>
+        <select id="${pfx}content-type" name="content_type">${typeOpts}</select>
       </div>
       <div class="inline-edit-field">
-        <span class="ie-lbl">Amount</span>
-        <input type="number" name="amount" step="any" min="0.01" required value="${escapeHtml(amtVal)}"/>
+        <label class="ie-lbl" for="${pfx}amount">Amount</label>
+        <input id="${pfx}amount" type="number" name="amount" step="any" min="0.01" required value="${escapeHtml(amtVal)}"/>
       </div>
       <div class="inline-edit-field">
-        <span class="ie-lbl">Unit</span>
-        <select name="unit">${unitOpts}</select>
+        <label class="ie-lbl" for="${pfx}unit">Unit</label>
+        <select id="${pfx}unit" name="unit">${unitOpts}</select>
       </div>
       <div class="inline-edit-field">
-        <span class="ie-lbl">Season</span>
-        <input type="number" name="season" step="1" placeholder="—" value="${escapeHtml(seasonVal)}"/>
+        <label class="ie-lbl" for="${pfx}season">Season</label>
+        <input id="${pfx}season" type="number" name="season" step="1" placeholder="—" value="${escapeHtml(seasonVal)}"/>
       </div>
       <div class="inline-edit-field">
-        <span class="ie-lbl">Episode / Vol</span>
-        <input type="number" name="episode" step="1" placeholder="—" value="${escapeHtml(epVal)}"/>
+        <label class="ie-lbl" for="${pfx}episode">Episode / Vol</label>
+        <input id="${pfx}episode" type="number" name="episode" step="1" placeholder="—" value="${escapeHtml(epVal)}"/>
       </div>
       <div class="inline-edit-field span-full">
-        <span class="ie-lbl">Notes</span>
-        <textarea name="notes" rows="2" placeholder="Optional notes…">${escapeHtml(notesVal)}</textarea>
+        <label class="ie-lbl" for="${pfx}notes">Notes</label>
+        <textarea id="${pfx}notes" name="notes" rows="2" placeholder="Optional notes…">${escapeHtml(notesVal)}</textarea>
       </div>
     </div>
     <div class="inline-edit-actions">
       <button type="submit" class="approve q-edit-save">Save</button>
-      <button type="button" class="secondary q-edit-cancel" onclick="closeInlineEdit()">Cancel</button>
+      <button type="button" class="primary q-edit-save-approve" onclick="saveInlineEdit(event,${e.id},{approve:true})">Save &amp; Approve</button>
+      <button type="button" class="secondary q-edit-cancel" onclick="closeInlineEdit({restoreFocus:true})">Cancel</button>
       <span class="q-edit-err" role="alert"></span>
       <span class="faint" style="font-size:0.74rem;margin-left:auto">Auto-refresh paused while editing</span>
     </div>
   </form>`;
 }
-function closeInlineEdit(){
+function restoreInlineEditFocus(rowId){
+  if(typeof document==='undefined') return;
+  if(rowId!=null && typeof document.querySelector==='function'){
+    const editBtn=document.querySelector(`#groups button.q-edit-btn[data-edit-id="${Number(rowId)}"]`);
+    if(editBtn && editBtn.isConnected!==false && typeof editBtn.focus==='function'){
+      editBtn.focus();
+      return;
+    }
+    const row=document.querySelector(`#groups tr[data-log-id="${Number(rowId)}"]`);
+    if(row && row.isConnected!==false){
+      const rowBtn=row.querySelector && row.querySelector('button.q-edit-btn');
+      if(rowBtn && typeof rowBtn.focus==='function'){
+        rowBtn.focus();
+        return;
+      }
+      if(typeof row.focus==='function'){
+        if(typeof row.setAttribute==='function') row.setAttribute('tabindex','-1');
+        row.focus();
+        return;
+      }
+    }
+  }
+  const activeRow=applyActiveQueueRow({scroll:false});
+  if(activeRow){
+    const activeEditBtn=activeRow.querySelector && activeRow.querySelector('button.q-edit-btn');
+    if(activeEditBtn && typeof activeEditBtn.focus==='function'){
+      activeEditBtn.focus();
+      return;
+    }
+    if(typeof activeRow.focus==='function'){
+      if(typeof activeRow.setAttribute==='function') activeRow.setAttribute('tabindex','-1');
+      activeRow.focus();
+    }
+  }
+}
+function closeInlineEdit(opts){
+  const prevId=_queueUiState.editingRowId;
+  const shouldRestore=!(opts && opts.restoreFocus===false);
   _queueUiState.editingRowId=null;
   document.querySelectorAll('#groups tr.inline-edit-row').forEach(r=>r.remove());
   document.querySelectorAll('#groups tr.is-editing').forEach(r=>r.classList.remove('is-editing'));
+  if(shouldRestore && prevId!=null){
+    restoreInlineEditFocus(prevId);
+  }
 }
 function openInlineEdit(id){
   const numId=Number(id);
@@ -1361,7 +1506,7 @@ function openInlineEdit(id){
   if(!entry) return;
   const tr=document.querySelector(`#groups tr[data-log-id="${numId}"]`);
   if(!tr) return;
-  closeInlineEdit();
+  closeInlineEdit({restoreFocus:false});
   _queueUiState.editingRowId=numId;
   tr.classList.add('is-editing');
   const editTr=document.createElement('tr');
@@ -1370,7 +1515,7 @@ function openInlineEdit(id){
   editTr.innerHTML=`<td colspan="8">${buildInlineEditFormHtml(entry)}</td>`;
   tr.insertAdjacentElement('afterend', editTr);
   editTr.addEventListener('keydown',(ev)=>{
-    if(ev.key==='Escape'){ ev.preventDefault(); closeInlineEdit(); }
+    if(ev.key==='Escape'){ ev.preventDefault(); ev.stopPropagation(); closeInlineEdit({restoreFocus:true}); }
   });
   const titleInp=editTr.querySelector('input[name="title"]');
   if(titleInp) titleInp.focus();
@@ -1378,7 +1523,7 @@ function openInlineEdit(id){
 function toggleInlineEdit(id){
   const numId=Number(id);
   if(_queueUiState.editingRowId===numId){
-    closeInlineEdit();
+    closeInlineEdit({restoreFocus:true});
     return;
   }
   openInlineEdit(numId);
@@ -1393,17 +1538,21 @@ function updateCachedQueueEntry(updated){
   });
   if(!found) _queueAllEntries.push(updated);
   _queueEntriesById.set(uid, updated);
-  _lastQueueDigest=JSON.stringify(_queueAllEntries);
+  _lastQueueDigest=JSON.stringify({totalCount:_queueTotalCount, items:_queueAllEntries});
 }
-async function saveInlineEdit(ev, id){
+async function saveInlineEdit(ev, id, opts){
   if(ev&&ev.preventDefault) ev.preventDefault();
   const numId=Number(id);
+  const approveAfter=!!(opts && opts.approve);
+  if(_inlineEditSavingIds.has(numId)) return false;
   const form=(ev&&ev.target&&ev.target.tagName==='FORM')
     ?ev.target
-    :document.querySelector(`#groups form.inline-edit-form[data-log-id="${numId}"]`);
+    :((ev&&ev.target&&typeof ev.target.closest==='function'?ev.target.closest('form.inline-edit-form'):null)
+      || document.querySelector(`#groups form.inline-edit-form[data-log-id="${numId}"]`));
   if(!form) return false;
   const errEl=form.querySelector('.q-edit-err');
   const saveBtn=form.querySelector('.q-edit-save');
+  const saveApproveBtn=form.querySelector('.q-edit-save-approve');
   if(errEl) errEl.textContent='';
 
   const title=String(form.elements.title?.value||'').trim();
@@ -1437,8 +1586,16 @@ async function saveInlineEdit(ev, id){
   if(nextType && nextType!==prevType && QUEUE_TYPE_ACTIVITY[nextType]){
     payload.activity=QUEUE_TYPE_ACTIVITY[nextType];
   }
-  if(saveBtn){ saveBtn.disabled=true; saveBtn.textContent='Saving…'; }
-  setMsg(`Saving #${numId}…`);
+  _inlineEditSavingIds.add(numId);
+  if(saveBtn){ saveBtn.disabled=true; }
+  if(saveApproveBtn){ saveApproveBtn.disabled=true; }
+  if(approveAfter){
+    setQueueBtnBusy(saveApproveBtn, true, 'Saving & approving…');
+    setMsg(`Saving & approving #${numId}…`);
+  }else{
+    setQueueBtnBusy(saveBtn, true, 'Saving…');
+    setMsg(`Saving #${numId}…`);
+  }
   try{
     const r=await fetch(`/api/logs/${numId}`,{
       method:'PATCH',
@@ -1453,22 +1610,65 @@ async function saveInlineEdit(ev, id){
       return false;
     }
     updateCachedQueueEntry(j);
+    if(approveAfter){
+      const ok=await confirmBeforeApprove([numId]);
+      if(!ok){
+        _queueUiState.editingRowId=null;
+        renderQueueView();
+        restoreInlineEditFocus(numId);
+        setMsg(`Saved #${numId} (approval cancelled)`);
+        if(typeof refreshMetrics==='function') refreshMetrics();
+        syncNavInboxBadge();
+        return false;
+      }
+      if(saveApproveBtn && saveApproveBtn.isConnected!==false) saveApproveBtn.textContent='Approving…';
+      setMsg(`Saved #${numId} · approving…`);
+      const ar=await fetch(`/api/logs/${numId}/approve`,{method:'POST'});
+      const abody=ar.ok?await ar.json().catch(()=>({})):null;
+      if(!ar.ok){
+        const aErr=await ar.text().catch(()=>`HTTP ${ar.status}`);
+        setMsg(`Saved #${numId}, but approve failed: ${aErr}`);
+      }else{
+        const st=(abody&&abody.tadoku_status)||'';
+        const fail=st==='failed'?tadokuFailFromNotes(abody&&abody.notes):'';
+        setMsg(
+          `Saved & approved #${numId} → ${st}${abody&&abody.tadoku_remote_id?' ('+abody.tadoku_remote_id+')':''}`
+          +(fail?` · ${fail}`:'')
+        );
+      }
+      _queueUiState.editingRowId=null;
+      _lastQueueDigest='';
+      await loadQueue();
+      loadRecentLogs();
+      if(typeof refreshMetrics==='function') refreshMetrics();
+      syncNavInboxBadge();
+      restoreInlineEditFocus(numId);
+      return false;
+    }
     _queueUiState.editingRowId=null;
     renderQueueView();
+    restoreInlineEditFocus(numId);
     const scoreTxt=j.tadoku_score_estimate!=null?` (~${Number(j.tadoku_score_estimate).toFixed(2)} pts)`:'';
     setMsg(`Saved #${numId} · ${j.amount} ${j.unit}${scoreTxt}`);
     if(typeof refreshMetrics==='function') refreshMetrics();
+    syncNavInboxBadge();
   }catch(e){
     if(errEl) errEl.textContent='Network error while saving.';
     setMsg(`Save failed #${numId} (network)`);
   }finally{
-    if(saveBtn && saveBtn.isConnected){ saveBtn.disabled=false; saveBtn.textContent='Save'; }
+    _inlineEditSavingIds.delete(numId);
+    if(saveBtn && saveBtn.isConnected!==false){ setQueueBtnBusy(saveBtn, false); }
+    if(saveApproveBtn && saveApproveBtn.isConnected!==false){ setQueueBtnBusy(saveApproveBtn, false); }
   }
   return false;
 }
 async function retryAllFailed(btn){
   const prev=btn?btn.textContent:'Retry all failed';
-  if(btn){ btn.disabled=true; btn.textContent='Retrying…'; }
+  if(btn){
+    btn.disabled=true;
+    if(typeof btn.setAttribute==='function') btn.setAttribute('aria-busy','true');
+    btn.textContent='Retrying…';
+  }
   setMsg('Retrying failed Tadoku logs…');
   let refreshed=false;
   try{
@@ -1491,9 +1691,11 @@ async function retryAllFailed(btn){
     loadRecentLogs();
     if(typeof refreshMetrics==='function') refreshMetrics();
     if(typeof loadGsmPanel==='function') loadGsmPanel();
+    syncNavInboxBadge();
   }catch(e){
     setMsg('Retry failed (network)');
   }finally{
+    if(btn && btn.isConnected && typeof btn.removeAttribute==='function') btn.removeAttribute('aria-busy');
     if(!refreshed && btn && btn.isConnected){ btn.disabled=false; btn.textContent=prev; }
   }
 }
@@ -1521,7 +1723,7 @@ async function approveAllFinished(btn){
     blocks.push(`<div class="faint" style="font-size:0.8rem">${unfinishedCount} unfinished item${unfinishedCount===1?'':'s'} will remain untouched in Inbox.</div>`);
   }
   if(oldEntries.length){
-    const oldSample=oldEntries.slice(0,4).map(e=>`#${e.id} ${escapeHtml(e.title||'')} (${escapeHtml((e.timestamp||'').slice(0,16))})`).join('<br>');
+    const oldSample=oldEntries.slice(0,4).map(e=>`#${e.id} ${escapeHtml(e.title||'')} (${escapeHtml(fmtQueueWhen(e.timestamp))})`).join('<br>');
     const oldMore=oldEntries.length>4?`<br>…and ${oldEntries.length-4} more`:'';
     blocks.push(`<div class="tadoku-warn-box"><b>Older than 24 hours (${oldEntries.length} log${oldEntries.length===1?'':'s'}):</b> Tadoku stamps submitted logs with the current time, not the original log date.</div>
       <div class="faint" style="font-size:0.8rem">${oldSample}${oldMore}</div>`);
@@ -1539,7 +1741,11 @@ async function approveAllFinished(btn){
   if(!ok) return;
 
   const prev=btn?btn.textContent:`Approve all finished (${eligible.length})`;
-  if(btn){ btn.disabled=true; btn.textContent='Approving…'; }
+  if(btn){
+    btn.disabled=true;
+    if(typeof btn.setAttribute==='function') btn.setAttribute('aria-busy','true');
+    btn.textContent='Approving…';
+  }
   setMsg(`Approving ${eligible.length} finished item(s)…`);
   let refreshed=false;
   try{
@@ -1556,9 +1762,11 @@ async function approveAllFinished(btn){
     refreshed=true;
     loadRecentLogs();
     if(typeof refreshMetrics==='function') refreshMetrics();
+    syncNavInboxBadge();
   }catch(e){
     setMsg('Approve finished failed (network)');
   }finally{
+    if(btn && btn.isConnected && typeof btn.removeAttribute==='function') btn.removeAttribute('aria-busy');
     if(!refreshed && btn && btn.isConnected){ btn.disabled=false; btn.textContent=prev; }
   }
 }
@@ -1567,7 +1775,7 @@ function renderQueueView(){
   if(!root) return;
   _queueUiState.editingRowId=null;
   const all=_queueAllEntries||[];
-  setQueueCount(all.length);
+  setQueueCount(all.length, _queueTotalCount);
   syncQueueFilterBar();
   const visible=getFilteredQueueEntries(all, _queueUiState);
   const map=new Map();
@@ -1607,7 +1815,21 @@ function renderQueueView(){
       return baseSort(a,b);
     });
     const head=items[0];
-    const actionIds=items.map(e=>e.id);
+    const allIds=items.map(e=>e.id);
+    const eligibleApproveIds=items.filter(isApproveAllFinishedEligible).map(e=>e.id);
+    const hasUnfinishedInGroup=items.some(e=>!pendingCompletion(e).finished);
+    const hasPartialEligible=eligibleApproveIds.length>0 && eligibleApproveIds.length<items.length;
+    let approveGroupLabel='Approve group';
+    let approveGroupTitle='Approve all finished items in this group';
+    if(eligibleApproveIds.length===0){
+      approveGroupLabel=hasUnfinishedInGroup?'Approve finished (0)':'Approve group';
+      approveGroupTitle=hasUnfinishedInGroup
+        ?'No finished items in this group — unfinished items are excluded from group approve (approve individually if intended)'
+        :'No eligible pending/ready items in this group';
+    }else if(hasPartialEligible){
+      approveGroupLabel=`Approve finished (${eligibleApproveIds.length})`;
+      approveGroupTitle=`Approve ${eligibleApproveIds.length} finished item(s) only; unfinished/failed items remain in Inbox`;
+    }
     const scoreSum=items.reduce((s,e)=>s+(e.tadoku_score_estimate||0),0);
     const amountSum=items.reduce((s,e)=>s+(e.amount||0),0);
     const unit=items[0].unit||'';
@@ -1650,10 +1872,11 @@ function renderQueueView(){
         <div class="group-meta">${escapeHtml(metaBits)} · Σ ${amountSum} ${escapeHtml(unit)} · ~${scoreSum.toFixed(2)}</div>
         </div>
         <div class="group-actions">
-          <button type="button" class="approve-group" ${actionIds.length?'':'disabled'}
-            onclick='batchApprove(${JSON.stringify(actionIds)})'>Approve group</button>
-          <button type="button" class="skip-group" ${actionIds.length?'':'disabled'}
-            onclick='batchSkip(${JSON.stringify(actionIds)})'>Skip group</button>
+          <button type="button" class="approve-group" ${eligibleApproveIds.length?'':'disabled'}
+            title="${escapeHtml(approveGroupTitle)}"
+            onclick='batchApprove(${JSON.stringify(eligibleApproveIds)},this)'>${escapeHtml(approveGroupLabel)}</button>
+          <button type="button" class="skip-group" ${allIds.length?'':'disabled'}
+            onclick='batchSkip(${JSON.stringify(allIds)},this)'>Skip group</button>
         </div>
       </div>
       <div class="queue-table-wrap">
@@ -1693,9 +1916,12 @@ function renderQueueView(){
       const hdNote=(String(e.unit||'').toLowerCase()==='minutes_high_density')
         ?'<div class="q-hd-note" title="Tadoku accepts duration_seconds only for timed listening (0.4 pts/min)">Tadoku: 0.4/min (duration only)</div>'
         :'';
+      const rawTs=String(e.timestamp||'').trim();
+      const whenDisplay=fmtQueueWhen(rawTs);
+      const whenTitleAttr=rawTs?` title="${escapeHtml(rawTs)}"`:'';
       tr.innerHTML=`
         <td class="row-id" data-label="ID">#${e.id}</td>
-        <td data-label="When">${(e.timestamp||'').slice(0,19)}${oldBadge}</td>
+        <td data-label="When"${whenTitleAttr}>${escapeHtml(whenDisplay)}${oldBadge}</td>
         <td class="q-cell-title" title="${escapeHtml(e.tadoku_title||tt)}"><div class="q-title-cell">${yt&&e.cover_url?`<img class="yt-thumb" src="${escapeHtml(e.cover_url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()"/>`:''}<div class="q-title-body">${stateBadge}<div>${escapeHtml(tt)}</div>${e.title_identity?`<div class="muted">Original: ${escapeHtml(e.title)} · <a href="${escapeHtml(e.title_identity.url)}" target="_blank" rel="noopener">${escapeHtml(e.title_identity.provider)} ${escapeHtml(e.title_identity.provider_id)}</a></div>`:''}${failHtml}${titleIdentityActionsHtml(e)}</div></div></td>
         <td class="ep" data-label="${escapeHtml(posHead)}">${mid}</td>
         <td data-label="Amount">${mokuroPagesHtml(e)}</td>
@@ -1704,8 +1930,8 @@ function renderQueueView(){
         <td class="col-actions-q">
           <div class="row-review">
             <button type="button" class="secondary q-edit-btn" data-edit-id="${e.id}" onclick="toggleInlineEdit(${e.id})">Edit</button>
-            <button type="button" class="approve" onclick="act(${e.id},'approve')">Approve</button>
-            <button type="button" class="skip" onclick="act(${e.id},'skip')">Skip</button>
+            <button type="button" class="approve" onclick="act(${e.id},'approve',this)">Approve</button>
+            <button type="button" class="skip" onclick="act(${e.id},'skip',this)">Skip</button>
           </div>
         </td>`;
       if(yt){
@@ -1726,9 +1952,22 @@ function renderQueueView(){
     notice.id='q-truncation-notice';
     notice.className='q-truncation-notice';
     notice.setAttribute('role','status');
-    notice.textContent=(_queueTotalCount!=null && _queueTotalCount>all.length)
-      ?`Showing first ${all.length} of ${_queueTotalCount} queued items — approve or skip items to load more.`
+    const hasTotal=(_queueTotalCount!=null && _queueTotalCount>all.length);
+    const remaining=hasTotal?(_queueTotalCount-all.length):null;
+    const text=hasTotal
+      ?`Showing ${all.length} of ${_queueTotalCount} pending items — approve, skip, or load more.`
       :`Showing first ${QUEUE_FETCH_LIMIT} queued items — approve or skip items to load more.`;
+    const span=document.createElement('span');
+    span.className='q-truncation-text';
+    span.textContent=text;
+    const moreBtn=document.createElement('button');
+    moreBtn.type='button';
+    moreBtn.id='btn-queue-load-more';
+    moreBtn.className='secondary q-load-more-btn';
+    moreBtn.textContent=hasTotal?`Load more (${remaining} remaining)`:'Load more';
+    moreBtn.addEventListener('click',()=>loadMoreQueue(moreBtn));
+    notice.appendChild(span);
+    notice.appendChild(moreBtn);
     root.appendChild(notice);
   }
   applyActiveQueueRow({scroll:false});
@@ -1774,16 +2013,35 @@ function ytChannelCellHtml(e){
   </div>`;
 }
 async function ytChannelRuleAction(btn){
-  if(!btn) return;
+  if(!btn || btn.disabled) return;
   const action=btn.dataset.ytAction||'';
   const channelId=(btn.dataset.channelId||'').trim();
   const channelTitle=(btn.dataset.channelTitle||'').trim();
   if(!action || !channelId) return;
   const label=channelTitle||channelId;
-  const box=btn.closest('.yt-ch-actions');
+  if(action==='block'){
+    if(btn.dataset.armed!=='1' && typeof document!=='undefined' && typeof document.querySelectorAll==='function'){
+      document.querySelectorAll('.yt-block-btn.is-armed').forEach(b=>{
+        if(b===btn) return;
+        b.dataset.armed='';
+        b.classList.remove('is-armed');
+        if(b.dataset.prevLabel) b.textContent=b.dataset.prevLabel;
+        if(b._armTimer){ clearTimeout(b._armTimer); b._armTimer=null; }
+      });
+    }
+    const pendingIds=getPendingYouTubeChannelIds(channelId);
+    const confirmTxt=pendingIds.length>0
+      ?`Confirm block (${pendingIds.length} pending)?`
+      :'Confirm block?';
+    if(!armButtonConfirm(btn, confirmTxt)) return;
+  }
+  const localEntriesToRestore=action==='block'?getPendingYouTubeChannelEntries(channelId):[];
+  const wasTrustedLocally=_ytTrustedSessionChannels.has(channelId.toLowerCase());
+  const box=(typeof btn.closest==='function')?btn.closest('.yt-ch-actions'):null;
   const rowBtns=box?Array.from(box.querySelectorAll('button')):[btn];
   rowBtns.forEach(b=>{b.disabled=true;});
   const origText=btn.textContent;
+  if(typeof btn.setAttribute==='function') btn.setAttribute('aria-busy','true');
   btn.textContent=action==='block'?'Blocking…':'Trusting…';
   setMsg(`${action==='block'?'Blocking':'Trusting'} ${label}…`);
   try{
@@ -1802,18 +2060,82 @@ async function ytChannelRuleAction(btn){
     if(!r.ok){
       const detail=(j&&j.detail)?String(j.detail):`HTTP ${r.status}`;
       setMsg(`Channel rule failed: ${detail}`);
+      if(typeof btn.removeAttribute==='function') btn.removeAttribute('aria-busy');
       btn.textContent=origText;
       rowBtns.forEach(b=>{b.disabled=false;});
       return;
     }
     if(action==='block'){
-      const n=Number((j&&j.skipped_count)||0);
+      _ytTrustedSessionChannels.delete(channelId.toLowerCase());
+      const prevState=(j && j.previous_state && typeof j.previous_state==='object')?j.previous_state:null;
+      const serverSkippedEntries=(j && Array.isArray(j.skipped_entries))
+        ?j.skipped_entries
+        :(j && Array.isArray(j.skipped_log_ids)
+          ?j.skipped_log_ids.map(id=>{
+              const loc=localEntriesToRestore.find(x=>Number(x.id)===Number(id));
+              return loc || Number(id);
+            })
+          :null);
+      const entriesToRestore=serverSkippedEntries!==null ? serverSkippedEntries : localEntriesToRestore;
+      const n=Number((j&&j.skipped_count!=null)?j.skipped_count:entriesToRestore.length);
       setMsg(`Blocked ${label} (${channelId}) · skipped ${n} pending video${n===1?'':'s'}`);
+      showQueueUndoToast(
+        `Blocked ${label} · skipped ${n} pending video${n===1?'':'s'}`,
+        async()=>{
+          const restoreRuleTitle=(prevState && prevState.label)?String(prevState.label):channelTitle;
+          const restoreActions=[];
+          if(prevState){
+            if(prevState.trusted) restoreActions.push('trust');
+            if(prevState.allowlisted) restoreActions.push('allow');
+            if(!prevState.trusted && !prevState.allowlisted && !prevState.blocked){
+              restoreActions.push('unblock');
+            }
+          }else if(wasTrustedLocally){
+            restoreActions.push('trust');
+          }else{
+            restoreActions.push('unblock');
+          }
+          for(const undoAction of restoreActions){
+            const cr=await fetch('/api/settings/youtube-channel-rule',{
+              method:'POST',
+              headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({
+                channel_id: channelId,
+                channel_title: restoreRuleTitle,
+                action: undoAction,
+                skip_pending: false,
+              }),
+            });
+            if(!cr.ok) throw new Error(`HTTP ${cr.status}`);
+          }
+          if(restoreActions.includes('trust')){
+            _ytTrustedSessionChannels.add(channelId.toLowerCase());
+          }
+          if(entriesToRestore.length){
+            await restoreSkippedLogs(entriesToRestore);
+          }
+          const restoredCount=entriesToRestore.length;
+          const ruleUndoDesc=restoreActions.includes('trust') && restoreActions.includes('allow')
+            ?'Restored trust & allowlist for '
+            :(restoreActions.includes('trust')
+              ?'Restored trust for '
+              :(restoreActions.includes('allow')
+                ?'Restored allowlist for '
+                :'Unblocked '));
+          setMsg(`${ruleUndoDesc}${label}${restoredCount?` · restored ${restoredCount} video${restoredCount===1?'':'s'}`:''}`);
+          _lastQueueDigest='';
+          await loadQueue();
+          if(typeof refreshMetrics==='function') refreshMetrics();
+          syncNavInboxBadge();
+        }
+      );
       _lastQueueDigest='';
       await loadQueue();
       if(typeof refreshMetrics==='function') refreshMetrics();
+      syncNavInboxBadge();
     }else{
       _ytTrustedSessionChannels.add(channelId.toLowerCase());
+      if(typeof btn.removeAttribute==='function') btn.removeAttribute('aria-busy');
       document.querySelectorAll('.yt-trust-btn').forEach(tb=>{
         if((tb.dataset.channelId||'').toLowerCase()===channelId.toLowerCase()){
           tb.textContent='Trusted ✓';
@@ -1822,19 +2144,36 @@ async function ytChannelRuleAction(btn){
       });
       setMsg(`Trusted ${label} (${channelId})`);
       rowBtns.forEach(b=>{b.disabled=false;});
+      syncNavInboxBadge();
     }
   }catch(err){
     setMsg('Channel rule failed (network)');
+    if(typeof btn.removeAttribute==='function') btn.removeAttribute('aria-busy');
     btn.textContent=origText;
     rowBtns.forEach(b=>{b.disabled=false;});
   }
+}
+function getPendingYouTubeChannelIds(channelId){
+  const want=String(channelId||'').trim().toLowerCase();
+  if(!want) return [];
+  return (_queueAllEntries||[])
+    .filter(e=>isYouTube(e) && ytChannelId(e).toLowerCase()===want)
+    .map(e=>Number(e.id))
+    .filter(n=>Number.isFinite(n));
+}
+function getPendingYouTubeChannelEntries(channelId){
+  const want=String(channelId||'').trim().toLowerCase();
+  if(!want) return [];
+  return (_queueAllEntries||[])
+    .filter(e=>isYouTube(e) && ytChannelId(e).toLowerCase()===want)
+    .map(e=>snapshotQueueEntryForUndo(e))
+    .filter(Boolean);
 }
 function setQueueLoadingIndicator(show){
   const root=document.getElementById('groups');
   if(!root || !root.parentNode) return;
   let el=document.getElementById('q-loading');
   if(show){
-    ensureTadokuDrawerStyles();
     if(!el){
       el=document.createElement('div');
       el.id='q-loading';
@@ -1852,7 +2191,6 @@ function setQueueLoadingIndicator(show){
 function renderQueueError(errMsg){
   const root=document.getElementById('groups');
   if(!root) return;
-  ensureTadokuDrawerStyles();
   const detail=String(errMsg||'Could not load queue');
   const sub=document.getElementById('q-sub');
   if(sub) sub.textContent='failed to load';
@@ -1869,6 +2207,19 @@ function renderQueueError(errMsg){
   }
   setMsg('Failed to load queue: '+detail);
 }
+function parseQueueTotalCount(r, data){
+  const hdrTotal=(r && r.headers && typeof r.headers.get==='function')
+    ?r.headers.get('X-Total-Count')
+    :null;
+  if(hdrTotal!=null && String(hdrTotal).trim()!==''){
+    const parsed=Number(hdrTotal);
+    if(Number.isFinite(parsed) && parsed>=0) return parsed;
+  }
+  if(data && !Array.isArray(data) && data.total!=null && Number.isFinite(Number(data.total))){
+    return Number(data.total);
+  }
+  return null;
+}
 async function loadQueue(opts){
   const root=document.getElementById('groups');
   if(!root) return;
@@ -1878,7 +2229,11 @@ async function loadQueue(opts){
   const showLoading=!bg && (!_queueLoadedOnce || hasErr);
   if(showLoading) setQueueLoadingIndicator(true);
   try{
-    const r=await fetch(`/api/queue?limit=${QUEUE_FETCH_LIMIT}`);
+    const fetchLimit=Math.min(
+      500,
+      Math.max(QUEUE_FETCH_LIMIT, _queueAllEntries.length>QUEUE_FETCH_LIMIT?_queueAllEntries.length:QUEUE_FETCH_LIMIT)
+    );
+    const r=await fetch(`/api/queue?limit=${fetchLimit}&offset=0`);
     if(!r.ok){
       let detail=`HTTP ${r.status}${r.statusText?' '+r.statusText:''}`;
       try{
@@ -1892,21 +2247,22 @@ async function loadQueue(opts){
     if(bg && queueInteractionActive(root)) return;
     const items=Array.isArray(data)?data:(Array.isArray(data&&data.items)?data.items:null);
     if(!items) throw new Error('Invalid queue response');
-    const totalCount=(data && !Array.isArray(data) && data.total!=null && Number.isFinite(Number(data.total)))
-      ?Number(data.total)
-      :null;
-    const digest=JSON.stringify(items);
+    const totalCount=parseQueueTotalCount(r, data);
+    const digest=JSON.stringify({totalCount, items});
     if(bg && _queueLoadedOnce && digest===_lastQueueDigest) return;
     _queueLoadedOnce=true;
     _lastQueueDigest=digest;
     _queueAllEntries=items;
     _queueTotalCount=totalCount;
-    _queueTruncated=(items.length>=QUEUE_FETCH_LIMIT) || (totalCount!=null && totalCount>items.length);
+    _queueTruncated=(totalCount!=null)
+      ?(totalCount>items.length)
+      :(items.length>=QUEUE_FETCH_LIMIT);
     _queueEntriesById=new Map();
     for(const e of _queueAllEntries){
       _queueEntriesById.set(Number(e.id), e);
     }
     renderQueueView();
+    syncNavInboxBadge();
     autoSuggestQueueTitles(_queueAllEntries);
     hydrateQueueCovers(_queueAllEntries);
   }catch(err){
@@ -1918,6 +2274,48 @@ async function loadQueue(opts){
     }
   }finally{
     if(showLoading) setQueueLoadingIndicator(false);
+  }
+}
+async function loadMoreQueue(btn){
+  if(_queueLoadMoreInFlight) return;
+  _queueLoadMoreInFlight=true;
+  const targetBtn=btn || (typeof document!=='undefined'?document.getElementById('btn-queue-load-more'):null);
+  setQueueBtnBusy(targetBtn, true, 'Loading more…');
+  try{
+    const offset=_queueAllEntries.length;
+    const r=await fetch(`/api/queue?limit=${QUEUE_FETCH_LIMIT}&offset=${offset}`);
+    if(!r.ok) throw new Error(`HTTP ${r.status}`);
+    const data=await r.json();
+    const more=Array.isArray(data)?data:(Array.isArray(data&&data.items)?data.items:[]);
+    const totalCount=parseQueueTotalCount(r, data);
+    const seen=new Set(_queueAllEntries.map(e=>Number(e.id)));
+    let added=0;
+    for(const item of more){
+      const nid=Number(item&&item.id);
+      if(!Number.isFinite(nid) || seen.has(nid)) continue;
+      seen.add(nid);
+      _queueAllEntries.push(item);
+      _queueEntriesById.set(nid, item);
+      added++;
+    }
+    if(totalCount!=null) _queueTotalCount=totalCount;
+    _queueTruncated=(_queueTotalCount!=null)
+      ?(_queueTotalCount>_queueAllEntries.length && more.length>0)
+      :(more.length>=QUEUE_FETCH_LIMIT);
+    _lastQueueDigest=JSON.stringify({totalCount:_queueTotalCount, items:_queueAllEntries});
+    renderQueueView();
+    autoSuggestQueueTitles(more);
+    hydrateQueueCovers(more);
+    if(added>0){
+      setMsg(`Loaded ${added} more queued item${added===1?'':'s'} (${_queueAllEntries.length}${_queueTotalCount!=null?' of '+_queueTotalCount:''})`);
+    }else{
+      setMsg('No additional queued items to load');
+    }
+  }catch(err){
+    setMsg('Load more failed: '+((err&&err.message)?err.message:'network error'));
+  }finally{
+    _queueLoadMoreInFlight=false;
+    if(targetBtn && targetBtn.isConnected!==false) setQueueBtnBusy(targetBtn, false);
   }
 }
 let queueCoverFetched=false;
@@ -1981,6 +2379,7 @@ async function patchQueueField(id, field, value, el){
     loadQueue();
     loadRecentLogs();
     if(typeof refreshMetrics==='function') refreshMetrics();
+    syncNavInboxBadge();
   }catch(e){
     setMsg(`Save failed #${id} (network)`);
     if(el&&prev!=null) el.value=prev;
@@ -2007,11 +2406,16 @@ function openTadokuLog(href){
   window.open(href,'_blank','noopener,noreferrer');
 }
 let _lastRecentDigest='';
+let _recentLogsInFlight=false;
 async function loadRecentLogs(opts){
   const root=document.getElementById('recent-logs');
   if(!root) return;
   const bg=!!(opts&&opts.background);
   if(bg && queueInteractionActive(root)) return;
+  const retryBtn=(opts&&opts.retryBtn)||null;
+  if(_recentLogsInFlight && retryBtn) return;
+  _recentLogsInFlight=true;
+  if(retryBtn) setQueueBtnBusy(retryBtn, true, 'Retrying…');
   let data=[];
   try{
     const r=await fetch('/api/tadoku/recent?limit=30');
@@ -2019,10 +2423,21 @@ async function loadRecentLogs(opts){
     data=await r.json();
   }catch(e){
     if(!bg){
-      root.innerHTML='<div class="empty-q">Could not load recent logs.</div>';
+      _lastRecentDigest='';
+      const detail=(e&&e.message)?String(e.message):'Network error';
+      root.innerHTML=`<div class="q-error-banner" role="alert">
+        <div class="q-error-body">
+          <strong>Could not load recent logs.</strong>
+          <div class="q-error-detail">${escapeHtml(detail)}</div>
+        </div>
+        <button type="button" class="secondary" id="btn-recent-retry" onclick="loadRecentLogs({retryBtn:this})">Retry</button>
+      </div>`;
       setRecentCount(0);
     }
     return;
+  }finally{
+    _recentLogsInFlight=false;
+    if(retryBtn && retryBtn.isConnected!==false) setQueueBtnBusy(retryBtn, false);
   }
   if(!Array.isArray(data)) data=[];
   const digest=JSON.stringify(data);
@@ -2040,8 +2455,12 @@ async function loadRecentLogs(opts){
   for(const e of data){
     const tt=e.title||e.tadoku_title||'';
     const tip=e.tadoku_title||tt;
-    const sent=(e.updated_at||'').slice(0,19)||'—';
-    const logged=(e.timestamp||'').slice(0,19)||'—';
+    const rawSent=String(e.updated_at||'').trim();
+    const rawLogged=String(e.timestamp||'').trim();
+    const sent=fmtQueueWhen(rawSent);
+    const logged=fmtQueueWhen(rawLogged);
+    const sentTitleAttr=rawSent?` title="${escapeHtml(rawSent)}"`:'';
+    const loggedTitleAttr=rawLogged?` title="${escapeHtml(rawLogged)}"`:'';
     const rid=(e.tadoku_remote_id||'').trim();
     const ridShort=rid.length>14?rid.slice(0,8)+'…'+rid.slice(-4):rid;
     const href=tadokuLogPageUrl(rid);
@@ -2063,8 +2482,8 @@ async function loadRecentLogs(opts){
       :'';
     html+=`<tr class="${rowClass}"${rowAttrs} data-log-id="${e.id}">
       <td class="row-id" data-label="ID">#${e.id}</td>
-      <td class="sent-at" data-label="Sent">${escapeHtml(sent)}</td>
-      <td data-label="Logged">${escapeHtml(logged)}</td>
+      <td class="sent-at" data-label="Sent"${sentTitleAttr}>${escapeHtml(sent)}</td>
+      <td data-label="Logged"${loggedTitleAttr}>${escapeHtml(logged)}</td>
       <td>${titleCell}${e.title_identity?`<div class="muted">Saved for future exports: ${escapeHtml(e.title_identity.title)}</div>`:''}${titleIdentityActionsHtml(e)}</td>
       <td class="ep" data-label="Pos">${escapeHtml(epLabel(e))}</td>
       <td data-label="Amount">${mokuroPagesHtml(e)}</td>
@@ -2151,21 +2570,31 @@ async function deleteLogById(id, btn){
     if(typeof loadQueue==='function') loadQueue();
     if(typeof refreshMetrics==='function') refreshMetrics();
     if(typeof loadLogs==='function') loadLogs();
+    syncNavInboxBadge();
   }catch(e){
     setMsg('Delete #'+id+' failed (network)');
     if(btn){ btn.disabled=false; btn.dataset.armed=''; btn.classList.remove('is-armed'); btn.textContent='Delete'; }
   }
 }
-async function confirmBeforeApprove(ids){
+async function confirmBeforeApprove(ids, opts){
   const list=(ids||[]).map(n=>_queueEntriesById.get(Number(n))).filter(Boolean);
   const oldEntries=list.filter(isLogOlderThan24h);
+  const unfinishedEntries=(opts&&opts.warnUnfinished)
+    ?list.filter(e=>!pendingCompletion(e).finished)
+    :[];
   const endedWarns=(_tadokuContestsState&&Array.isArray(_tadokuContestsState.warnings))
     ?_tadokuContestsState.warnings
     :[];
-  if(!oldEntries.length && !endedWarns.length) return true;
+  if(!oldEntries.length && !endedWarns.length && !unfinishedEntries.length) return true;
   const blocks=[];
+  if(unfinishedEntries.length){
+    const uSample=unfinishedEntries.slice(0,4).map(e=>`#${e.id} ${escapeHtml(e.title||'')} (${escapeHtml(pendingCompletion(e).detail||'unfinished')})`).join('<br>');
+    const uMore=unfinishedEntries.length>4?`<br>…and ${unfinishedEntries.length-4} more`:'';
+    blocks.push(`<div class="tadoku-warn-box"><b>Unfinished items (${unfinishedEntries.length} log${unfinishedEntries.length===1?'':'s'}):</b> These episodes/volumes appear incomplete.</div>
+      <div class="faint" style="font-size:0.8rem">${uSample}${uMore}</div>`);
+  }
   if(oldEntries.length){
-    const sample=oldEntries.slice(0,4).map(e=>`#${e.id} ${escapeHtml(e.title||'')} (${escapeHtml((e.timestamp||'').slice(0,16))})`).join('<br>');
+    const sample=oldEntries.slice(0,4).map(e=>`#${e.id} ${escapeHtml(e.title||'')} (${escapeHtml(fmtQueueWhen(e.timestamp))})`).join('<br>');
     const more=oldEntries.length>4?`<br>…and ${oldEntries.length-4} more`:'';
     blocks.push(`<div class="tadoku-warn-box"><b>Older than 24 hours (${oldEntries.length} log${oldEntries.length===1?'':'s'}):</b> Tadoku stamps submitted logs with the current time, not the original log date.</div>
       <div class="faint" style="font-size:0.8rem">${sample}${more}</div>`);
@@ -2174,66 +2603,187 @@ async function confirmBeforeApprove(ids){
     blocks.push(`<div class="tadoku-warn-box bad"><b>Ended contest selected:</b><br>${endedWarns.map(escapeHtml).join('<br>')}</div>`);
   }
   return await showTadokuConfirmDialog({
-    title: oldEntries.length?'Approve older log(s) to Tadoku?':'Confirm Tadoku submission',
+    title: unfinishedEntries.length
+      ?'Approve unfinished item(s) to Tadoku?'
+      :(oldEntries.length?'Approve older log(s) to Tadoku?':'Confirm Tadoku submission'),
     bodyHtml: blocks.join(''),
     confirmLabel: 'Approve & submit anyway',
     cancelLabel: 'Cancel',
     danger: false,
   });
 }
-async function act(id,kind){
-  if(kind==='approve'){
-    const ok=await confirmBeforeApprove([id]);
+async function act(id,kind,btn){
+  const numId=Number(id);
+  if(!Number.isFinite(numId) || _actInFlightIds.has(numId)) return;
+  _actInFlightIds.add(numId);
+  const tr=(typeof document!=='undefined' && typeof document.querySelector==='function')
+    ?document.querySelector(`#groups tr[data-log-id="${numId}"]`)
+    :null;
+  const rowBtns=(tr && typeof tr.querySelectorAll==='function')
+    ?Array.from(tr.querySelectorAll('.row-review button'))
+    :[];
+  const activeBtn=btn || (tr && typeof tr.querySelector==='function'
+    ?tr.querySelector(kind==='approve'?'.row-review button.approve':'.row-review button.skip')
+    :null);
+  const workingLabel=kind==='approve'?'Approving…':'Skipping…';
+  let busyApplied=false;
+  try{
+    if(kind==='approve'){
+      const ok=await confirmBeforeApprove([numId]);
+      if(!ok) return;
+    }
+    const entrySnapshot=_queueEntriesById.get(numId) || (_queueAllEntries||[]).find(e=>Number(e&&e.id)===numId);
+    const undoSnapshot=entrySnapshot
+      ?snapshotQueueEntryForUndo(entrySnapshot)
+      :{ id: numId, tadoku_status: 'pending' };
+    busyApplied=true;
+    rowBtns.forEach(b=>{ b.disabled=true; });
+    setQueueBtnBusy(activeBtn, true, workingLabel);
+    const r=await fetch(`/api/logs/${numId}/${kind}`,{method:'POST'});
+    const body=r.ok?await r.json():null;
+    if(!r.ok){
+      setMsg(await r.text());
+    }else{
+      const st=(body&&body.tadoku_status)||'';
+      const fail=st==='failed'?tadokuFailFromNotes(body&&body.notes):'';
+      setMsg(
+        `${kind} #${numId} → ${st}${body&&body.tadoku_remote_id?' ('+body.tadoku_remote_id+')':''}`
+        +(fail?` · ${fail}`:'')
+      );
+      if(kind==='skip'){
+        const titleLabel=(entrySnapshot&&(entrySnapshot.title||entrySnapshot.tadoku_title))||`#${numId}`;
+        showQueueUndoToast(`Skipped ${titleLabel}`, async()=>{
+          await restoreSkippedLogs([undoSnapshot]);
+          setMsg(`Restored #${numId} to Inbox`);
+          _lastQueueDigest='';
+          await loadQueue();
+          loadRecentLogs();
+          if(typeof refreshMetrics==='function') refreshMetrics();
+          syncNavInboxBadge();
+        });
+      }
+    }
+    await loadQueue();
+    loadRecentLogs();
+    if(typeof refreshMetrics==='function') refreshMetrics();
+    syncNavInboxBadge();
+  }catch(e){
+    setMsg(`${kind} #${numId} failed (network)`);
+  }finally{
+    _actInFlightIds.delete(numId);
+    if(busyApplied){
+      rowBtns.forEach(b=>{ if(b && b.isConnected!==false) b.disabled=false; });
+      if(activeBtn && activeBtn.isConnected!==false) setQueueBtnBusy(activeBtn, false);
+    }
+  }
+}
+async function batchApprove(ids,btn){
+  const cleanIds=[...new Set((ids||[]).map(Number).filter(n=>Number.isFinite(n)))];
+  if(!cleanIds.length) return;
+  if(cleanIds.some(i=>_batchInFlightIds.has(i))) return;
+  cleanIds.forEach(i=>_batchInFlightIds.add(i));
+  const groupActions=(btn && typeof btn.closest==='function')?btn.closest('.group-actions'):null;
+  const siblingBtns=groupActions?Array.from(groupActions.querySelectorAll('button')):(btn?[btn]:[]);
+  let busyApplied=false;
+  try{
+    const ok=await confirmBeforeApprove(cleanIds, {warnUnfinished:true});
     if(!ok) return;
+    busyApplied=true;
+    siblingBtns.forEach(b=>{ b.disabled=true; });
+    setQueueBtnBusy(btn, true, 'Approving…');
+    setMsg(`Approving ${cleanIds.length} item(s)…`);
+    const r=await fetch('/api/logs/batch/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:cleanIds})});
+    const j=await r.json().catch(()=>({}));
+    setMsg(r.ok
+      ?`group approve: pushed=${j.pushed} failed=${j.failed} skipped=${j.skipped}${formatProcessFailures(j.results)}`
+      :JSON.stringify(j));
+    await loadQueue();
+    loadRecentLogs();
+    if(typeof refreshMetrics==='function') refreshMetrics();
+    syncNavInboxBadge();
+  }catch(e){
+    setMsg('group approve failed (network)');
+  }finally{
+    cleanIds.forEach(i=>_batchInFlightIds.delete(i));
+    if(busyApplied){
+      siblingBtns.forEach(b=>{ if(b && b.isConnected!==false) b.disabled=false; });
+      if(btn && btn.isConnected!==false) setQueueBtnBusy(btn, false);
+    }
   }
-  const r=await fetch(`/api/logs/${id}/${kind}`,{method:'POST'});
-  const body=r.ok?await r.json():null;
-  if(!r.ok){
-    setMsg(await r.text());
-  }else{
-    const st=body.tadoku_status||'';
-    const fail=st==='failed'?tadokuFailFromNotes(body.notes):'';
-    setMsg(
-      `${kind} #${id} → ${st}${body.tadoku_remote_id?' ('+body.tadoku_remote_id+')':''}`
-      +(fail?` · ${fail}`:'')
-    );
+}
+async function batchSkip(ids,btn){
+  const cleanIds=[...new Set((ids||[]).map(Number).filter(n=>Number.isFinite(n)))];
+  if(!cleanIds.length) return;
+  if(cleanIds.some(i=>_batchInFlightIds.has(i))) return;
+  cleanIds.forEach(i=>_batchInFlightIds.add(i));
+  const undoSnapshots=snapshotQueueEntriesByIds(cleanIds);
+  const groupActions=(btn && typeof btn.closest==='function')?btn.closest('.group-actions'):null;
+  const siblingBtns=groupActions?Array.from(groupActions.querySelectorAll('button')):(btn?[btn]:[]);
+  siblingBtns.forEach(b=>{ b.disabled=true; });
+  setQueueBtnBusy(btn, true, 'Skipping…');
+  setMsg(`Skipping ${cleanIds.length} item(s)…`);
+  try{
+    const r=await fetch('/api/logs/batch/skip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:cleanIds})});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok){
+      const skippedN=Number(j.skipped??cleanIds.length);
+      setMsg(`group skip: ${skippedN}`);
+      showQueueUndoToast(
+        `Skipped ${skippedN} item${skippedN===1?'':'s'}`,
+        async()=>{
+          await restoreSkippedLogs(undoSnapshots);
+          setMsg(`Restored ${undoSnapshots.length} item${undoSnapshots.length===1?'':'s'} to Inbox`);
+          _lastQueueDigest='';
+          await loadQueue();
+          loadRecentLogs();
+          if(typeof refreshMetrics==='function') refreshMetrics();
+          syncNavInboxBadge();
+        }
+      );
+    }else{
+      setMsg(JSON.stringify(j));
+    }
+    await loadQueue();
+    if(typeof refreshMetrics==='function') refreshMetrics();
+    syncNavInboxBadge();
+  }catch(e){
+    setMsg('group skip failed (network)');
+  }finally{
+    cleanIds.forEach(i=>_batchInFlightIds.delete(i));
+    siblingBtns.forEach(b=>{ if(b && b.isConnected!==false) b.disabled=false; });
+    if(btn && btn.isConnected!==false) setQueueBtnBusy(btn, false);
   }
-  loadQueue();
-  loadRecentLogs();
-  if(typeof refreshMetrics==='function') refreshMetrics();
 }
-async function batchApprove(ids){
-  if(!ids||!ids.length) return;
-  const ok=await confirmBeforeApprove(ids);
-  if(!ok) return;
-  const r=await fetch('/api/logs/batch/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});
-  const j=await r.json();
-  setMsg(r.ok
-    ?`group approve: pushed=${j.pushed} failed=${j.failed} skipped=${j.skipped}${formatProcessFailures(j.results)}`
-    :JSON.stringify(j));
-  loadQueue();
-  loadRecentLogs();
-  if(typeof refreshMetrics==='function') refreshMetrics();
-}
-async function batchSkip(ids){
-  if(!ids||!ids.length) return;
-  const r=await fetch('/api/logs/batch/skip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});
-  const j=await r.json();
-  setMsg(r.ok?`group skip: ${j.skipped}`:JSON.stringify(j));
-  loadQueue();
-  if(typeof refreshMetrics==='function') refreshMetrics();
-}
-async function processAll(){
-  const r=await fetch('/api/tadoku/process',{method:'POST'});
-  const j=await r.json();
-  const wait=Number(j.waiting)||0;
-  setMsg(`pushed=${j.pushed} failed=${j.failed}${wait?` waiting=${wait} (manga volume unfinished)`:''}${formatProcessFailures(j.results)}`);
-  loadQueue();
-  loadRecentLogs();
-  if(typeof refreshMetrics==='function') refreshMetrics();
-  // Manual submit does not reset the interval job; still refresh countdown state
-  refreshAutoSchedule();
-  if(typeof loadGsmPanel==='function') loadGsmPanel();
+async function processAll(btn){
+  if(_processAllInFlight) return;
+  _processAllInFlight=true;
+  const targetBtn=btn || ((typeof document!=='undefined' && typeof document.querySelector==='function')
+    ?document.querySelector('#queue-fold .process-cluster button.process')
+    :null);
+  setQueueBtnBusy(targetBtn, true, 'Submitting…');
+  setMsg('Submitting ready logs to Tadoku…');
+  try{
+    const r=await fetch('/api/tadoku/process',{method:'POST'});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){
+      setMsg('Submit failed: '+(j.detail||r.statusText||`HTTP ${r.status}`));
+    }else{
+      const wait=Number(j.waiting)||0;
+      setMsg(`pushed=${j.pushed} failed=${j.failed}${wait?` waiting=${wait} (manga volume unfinished)`:''}${formatProcessFailures(j.results)}`);
+    }
+    await loadQueue();
+    loadRecentLogs();
+    if(typeof refreshMetrics==='function') refreshMetrics();
+    syncNavInboxBadge();
+    // Manual submit does not reset the interval job; still refresh countdown state
+    refreshAutoSchedule();
+    if(typeof loadGsmPanel==='function') loadGsmPanel();
+  }catch(e){
+    setMsg('Submit failed (network)');
+  }finally{
+    _processAllInFlight=false;
+    if(targetBtn && targetBtn.isConnected!==false) setQueueBtnBusy(targetBtn, false);
+  }
 }
 async function pollMokuro(){
   const btn=document.getElementById('btn-mokuro-sync');
@@ -2249,6 +2799,7 @@ async function pollMokuro(){
     setMsg(msg+(j.errors&&j.errors.length?(' · '+j.errors[0]):''));
     loadQueue();
     if(typeof refreshMetrics==='function') refreshMetrics();
+    syncNavInboxBadge();
   }catch(e){
     setMsg('mokuro: '+(e.message||String(e)));
   }finally{
@@ -2431,7 +2982,9 @@ function gsmPaintPrefs(prefs){
   _gsmPrefs=Object.assign({},_gsmPrefs,prefs);
   const mode=(_gsmPrefs.log_mode||'manual')==='auto'?'auto':'manual';
   document.querySelectorAll('#gsm-pref-mode [data-mode]').forEach(btn=>{
-    btn.classList.toggle('on', btn.dataset.mode===mode);
+    const on=btn.dataset.mode===mode;
+    btn.classList.toggle('on', on);
+    if(typeof btn.setAttribute==='function') btn.setAttribute('aria-pressed', on?'true':'false');
   });
   const minEl=document.getElementById('gsm-pref-min');
   const idleEl=document.getElementById('gsm-pref-idle');
@@ -2592,7 +3145,11 @@ async function loadGsmPanel(opts){
     gsmSetMsg('Refreshing from GameSentenceMiner…','');
   }
   try{
-    const st=await (await fetch('/api/gsm/status',{cache:'no-store'})).json();
+    const stRes=await fetch('/api/gsm/status',{cache:'no-store'});
+    let st=null; try{ st=await stRes.json(); }catch(e){}
+    if(!stRes.ok || !st || typeof st!=='object'){
+      throw new Error((st && (st.detail || st.message)) ? String(st.detail || st.message) : ('HTTP '+stRes.status));
+    }
     gsmPaintPrefs(st.prefs);
     const sub=document.getElementById('gsm-sub');
     if(!st.enabled){
@@ -2813,6 +3370,7 @@ async function gsmLogToTadoku(){
     loadQueue();
     loadRecentLogs();
     if(typeof refreshMetrics==='function') refreshMetrics();
+    syncNavInboxBadge();
     await loadGsmPanel({preserveMsg:true});
   }catch(e){
     gsmSetMsg(String(e),'bad');
@@ -2821,7 +3379,10 @@ async function gsmLogToTadoku(){
     gsmSyncSelectionUI();
   }
 }
+let _gsmPrefsSaving=false;
 async function gsmSavePrefs(which){
+  if(_gsmPrefsSaving) return;
+  const saveBtn=document.getElementById(which==='auto'?'gsm-auto-save':'gsm-pref-save');
   const mode=document.querySelector('#gsm-pref-mode [data-mode].on')?.dataset.mode||'manual';
   const min=parseInt(document.getElementById('gsm-pref-min')?.value||'10000',10);
   const idle=parseFloat(document.getElementById('gsm-pref-idle')?.value||'30');
@@ -2831,6 +3392,8 @@ async function gsmSavePrefs(which){
   if(isNaN(hour)) hour=4;
   hour=Math.max(0, Math.min(23, hour));
   // Always persist both counting + auto so auto/manual stay in sync with UI
+  _gsmPrefsSaving=true;
+  setQueueBtnBusy(saveBtn, true, 'Saving…');
   try{
     const r=await fetch('/api/gsm/settings',{
       method:'PATCH',
@@ -2847,9 +3410,9 @@ async function gsmSavePrefs(which){
         auto_log_at_hour:hour,
       }),
     });
-    const j=await r.json();
+    const j=await r.json().catch(()=>({}));
     if(!r.ok){
-      gsmSetMsg(j.detail||JSON.stringify(j),'bad');
+      gsmSetMsg(j.detail||('HTTP '+r.status),'bad');
       return;
     }
     gsmPaintPrefs(j);
@@ -2860,6 +3423,9 @@ async function gsmSavePrefs(which){
     await refreshGsmPreview({preserveMsg:true});
   }catch(e){
     gsmSetMsg(String(e),'bad');
+  }finally{
+    _gsmPrefsSaving=false;
+    if(saveBtn && saveBtn.isConnected!==false) setQueueBtnBusy(saveBtn, false);
   }
 }
 let _gsmLivePreviewTimer=null;
@@ -2918,8 +3484,13 @@ function bindGsmPanel(){
   document.getElementById('gsm-pref-mode')?.addEventListener('click', (ev)=>{
     const btn=ev.target.closest('[data-mode]');
     if(!btn) return;
-    document.querySelectorAll('#gsm-pref-mode [data-mode]').forEach(b=>b.classList.toggle('on', b===btn));
+    document.querySelectorAll('#gsm-pref-mode [data-mode]').forEach(b=>{
+      const on=b===btn;
+      b.classList.toggle('on', on);
+      if(typeof b.setAttribute==='function') b.setAttribute('aria-pressed', on?'true':'false');
+    });
   });
+  gsmPaintPrefs(_gsmPrefs);
   document.getElementById('gsm-pref-dedupe')?.addEventListener('change', gsmOnCountingToggle);
   document.getElementById('gsm-pref-strip-punct')?.addEventListener('change', gsmOnCountingToggle);
   document.getElementById('gsm-pref-collapse-blocks')?.addEventListener('change', gsmOnCountingToggle);
@@ -3036,7 +3607,9 @@ function absPaintPrefs(prefs){
   _absPrefs=prefs||_absPrefs;
   const mode=(_absPrefs.log_mode||'manual');
   document.querySelectorAll('#abs-pref-mode [data-mode]').forEach(b=>{
-    b.classList.toggle('on', b.getAttribute('data-mode')===mode);
+    const on=b.getAttribute('data-mode')===mode;
+    b.classList.toggle('on', on);
+    if(typeof b.setAttribute==='function') b.setAttribute('aria-pressed', on?'true':'false');
   });
   const minEl=document.getElementById('abs-pref-min');
   if(minEl) minEl.value=_absPrefs.min_submit_minutes??5;
@@ -3084,20 +3657,7 @@ function absSyncSelectionUI(){
     b.disabled=_absBusy;
   });
 }
-function ensureAbsDiscardStyles(){
-  if(typeof document==='undefined' || document.getElementById('abs-discard-styles')) return;
-  const st=document.createElement('style');
-  st.id='abs-discard-styles';
-  st.textContent=`
-    .fold-abs .abs-col-log,.fold-abs .abs-td-log{width:auto;white-space:nowrap}
-    .fold-abs .abs-row-actions{display:inline-flex;align-items:center;gap:0.3rem;justify-content:flex-end}
-    .fold-abs .abs-row-discard{margin:0;padding:0.28rem 0.5rem;font-size:0.76rem;line-height:1.2}
-    .fold-abs .abs-row-discard.is-armed{background:var(--red-bg,rgba(244,63,94,0.18));border-color:rgba(251,113,133,0.6);color:var(--red,#fb7185)}
-  `;
-  document.head.appendChild(st);
-}
 function absPaintRows(entries){
-  ensureAbsDiscardStyles();
   _absEntries=entries||[];
   const tb=document.getElementById('abs-preview-rows');
   if(!tb) return;
@@ -3201,7 +3761,11 @@ async function loadAbsPanel(opts){
   const preserveMsg=!!(opts&&opts.preserveMsg);
   if(bg && queueInteractionActive(fold)) return;
   try{
-    const st=await (await fetch('/api/abs/status',{cache:'no-store'})).json();
+    const stRes=await fetch('/api/abs/status',{cache:'no-store'});
+    let st=null; try{ st=await stRes.json(); }catch(e){}
+    if(!stRes.ok || !st || typeof st!=='object'){
+      throw new Error((st && (st.detail || st.message)) ? String(st.detail || st.message) : ('HTTP '+stRes.status));
+    }
     if(bg && queueInteractionActive(fold)) return;
     absPaintPrefs(st.prefs||{});
     if(!st.enabled){
@@ -3215,7 +3779,11 @@ async function loadAbsPanel(opts){
       absSetCount(0);
       return;
     }
-    const p=await (await fetch('/api/abs/preview?refresh=true',{cache:'no-store'})).json();
+    const pRes=await fetch('/api/abs/preview?refresh=true',{cache:'no-store'});
+    let p=null; try{ p=await pRes.json(); }catch(e){}
+    if(!pRes.ok || !p || typeof p!=='object'){
+      throw new Error((p && (p.detail || p.message)) ? String(p.detail || p.message) : ('HTTP '+pRes.status));
+    }
     // Re-check after async fetch so an armed Discard confirmation or active input is never wiped mid-fetch.
     if(bg && queueInteractionActive(fold)) return;
     const digest=JSON.stringify({total:p.total_pending_minutes,entries:p.entries});
@@ -3268,9 +3836,9 @@ async function absLogToTadoku(opts){
     const j=await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.detail||j.message||r.statusText);
     absSetMsg(j.message||(`Logged ${j.created_count||0}`),'ok');
-    if(mode==='all' || (opts&&opts.keys)) _absSelected=new Set();
-    else _absSelected=new Set();
+    _absSelected=new Set();
     if(typeof loadQueue==='function') loadQueue();
+    syncNavInboxBadge();
     await loadAbsPanel();
   }catch(e){
     absSetMsg(e.message||String(e),'bad');
@@ -3279,7 +3847,10 @@ async function absLogToTadoku(opts){
     absSyncSelectionUI();
   }
 }
+let _absSaveBusy=false;
 async function absSavePrefs(){
+  if(_absSaveBusy) return;
+  const saveBtn=document.getElementById('abs-auto-save');
   const modeBtn=document.querySelector('#abs-pref-mode [data-mode].on');
   const body={
     log_mode: modeBtn?modeBtn.getAttribute('data-mode'):'manual',
@@ -3288,18 +3859,23 @@ async function absSavePrefs(){
     auto_log_at_time_enabled: !!document.getElementById('abs-pref-daily')?.checked,
     auto_log_at_hour: Number(document.getElementById('abs-pref-hour')?.value||4),
   };
+  _absSaveBusy=true;
+  setQueueBtnBusy(saveBtn, true, 'Saving…');
   try{
     const r=await fetch('/api/abs/settings',{
       method:'PATCH',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify(body),
     });
-    const j=await r.json();
-    if(!r.ok) throw new Error(j.detail||r.statusText);
+    let j=null; try{ j=await r.json(); }catch(e){}
+    if(!r.ok) throw new Error((j && j.detail) || r.statusText || ('HTTP '+r.status));
     absPaintPrefs(j);
     absSetMsg('Auto logging saved','ok');
   }catch(e){
     absSetMsg(e.message||String(e),'bad');
+  }finally{
+    _absSaveBusy=false;
+    setQueueBtnBusy(saveBtn, false);
   }
 }
 function bindAbsPanel(){
@@ -3317,8 +3893,13 @@ function bindAbsPanel(){
   document.getElementById('abs-pref-mode')?.addEventListener('click',(ev)=>{
     const btn=ev.target.closest('[data-mode]');
     if(!btn) return;
-    document.querySelectorAll('#abs-pref-mode [data-mode]').forEach(b=>b.classList.toggle('on', b===btn));
+    document.querySelectorAll('#abs-pref-mode [data-mode]').forEach(b=>{
+      const on=b===btn;
+      b.classList.toggle('on', on);
+      if(typeof b.setAttribute==='function') b.setAttribute('aria-pressed', on?'true':'false');
+    });
   });
+  absPaintPrefs(_absPrefs);
   loadAbsPanel();
 }
 

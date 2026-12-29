@@ -755,5 +755,213 @@ def test_real_youtube_webhook_preserves_uc_case_populates_learned_and_skips_fail
         },
     )
     assert r_blk.status_code == 200
-    assert r_blk.json()["skipped_count"] == 1
+    blk_json = r_blk.json()
+    assert blk_json["skipped_count"] == 1
+    assert len(blk_json["skipped_log_ids"]) == 1
+    assert blk_json["skipped_entries"] == [
+        {
+            "id": blk_json["skipped_log_ids"][0],
+            "tadoku_status": "failed",
+            "tadoku_mode": "pending",
+        }
+    ]
+    assert blk_json["previous_state"] == {
+        "trusted": False,
+        "allowlisted": False,
+        "blocked": False,
+        "label": "",
+    }
+
+
+def test_block_channel_returns_previous_state_and_all_skipped_entries_beyond_200_and_undo_restores_rules(
+    yt_rules_client,
+):
+    """POST /api/settings/youtube-channel-rule returns accurate previous_state, skipped_log_ids,
+    and skipped_entries across >200 rows (pending/ready/failed), and unblock/trust/allow undo
+    preserves prior rules cleanly."""
+    cid = "UCBulkUndoChannel000001"
+    db = _open_db()
+    expected_entries: list[dict] = []
+    try:
+        # Seed 205 open logs across pending/ready/failed (> 200 UI page cap!) + 1 pushed (untouched)
+        rows = []
+        for idx in range(205):
+            if idx % 3 == 0:
+                st, mode = TadokuStatus.PENDING.value, TadokuMode.PENDING.value
+            elif idx % 3 == 1:
+                st, mode = TadokuStatus.READY.value, TadokuMode.AUTO.value
+            else:
+                st, mode = TadokuStatus.FAILED.value, TadokuMode.AUTO.value
+            row = LogEntry(
+                content_type="youtube",
+                title=f"Bulk Ep {idx + 1} — Bulk JP Channel",
+                series_key=f"yt:{cid}",
+                source="youtube",
+                source_ref=f"bulk_vid_{idx}",
+                amount=12.0,
+                unit="minutes",
+                language="ja",
+                activity="listening",
+                tadoku_mode=mode,
+                tadoku_status=st,
+            )
+            db.add(row)
+            rows.append((row, st, mode))
+        pushed_row = LogEntry(
+            content_type="youtube",
+            title="Already Pushed — Bulk JP Channel",
+            series_key=f"yt:{cid}",
+            source="youtube",
+            source_ref="bulk_vid_pushed",
+            amount=12.0,
+            unit="minutes",
+            language="ja",
+            activity="listening",
+            tadoku_mode=TadokuMode.AUTO.value,
+            tadoku_status=TadokuStatus.PUSHED.value,
+        )
+        db.add(pushed_row)
+        db.commit()
+        for row, st, mode in rows:
+            expected_entries.append(
+                {"id": int(row.id), "tadoku_status": st, "tadoku_mode": mode}
+            )
+        pushed_id = pushed_row.id
+    finally:
+        db.close()
+
+    # Pre-seed BOTH trusted and allowlisted state for cid, plus a separate trusted channel
+    r_other = yt_rules_client.post(
+        "/api/settings/youtube-channel-rule",
+        json={"channel_id": "UCKeepMeTrusted000001", "channel_title": "Keep JP", "action": "trust"},
+    )
+    assert r_other.status_code == 200
+    r_tr = yt_rules_client.post(
+        "/api/settings/youtube-channel-rule",
+        json={"channel_id": cid, "channel_title": "Bulk JP Channel", "action": "trust"},
+    )
+    assert r_tr.status_code == 200
+    r_al = yt_rules_client.post(
+        "/api/settings/youtube-channel-rule",
+        json={"channel_id": cid, "channel_title": "Bulk JP Channel", "action": "allow"},
+    )
+    assert r_al.status_code == 200
+
+    # Block with skip_pending=True -> must report exact previous_state and ALL 205 skipped entries
+    r_blk = yt_rules_client.post(
+        "/api/settings/youtube-channel-rule",
+        json={
+            "channel_id": cid,
+            "channel_title": "Bulk JP Channel",
+            "action": "block",
+            "skip_pending": True,
+        },
+    )
+    assert r_blk.status_code == 200
+    body = r_blk.json()
+    assert body["ok"] is True
+    assert body["skipped_count"] == 205
+    assert body["previous_state"] == {
+        "trusted": True,
+        "allowlisted": True,
+        "blocked": False,
+        "label": "Bulk JP Channel",
+    }
+    assert len(body["skipped_log_ids"]) == 205
+    assert body["skipped_log_ids"] == [e["id"] for e in expected_entries]
+    assert body["skipped_entries"] == expected_entries
+    assert cid in body["rules"]["channel_blocklist"]
+    assert all(tc["channel_id"] != cid for tc in body["rules"]["trusted_channels"])
+    assert cid not in body["rules"]["channel_allowlist"]
+
+    # Pushed row stays pushed
+    db = _open_db()
+    try:
+        assert db.get(LogEntry, pushed_id).tadoku_status == TadokuStatus.PUSHED.value
+    finally:
+        db.close()
+
+    # Undo: restore prior trust + allow rules (removes from blocklist, keeps other channels intact)
+    r_undo_trust = yt_rules_client.post(
+        "/api/settings/youtube-channel-rule",
+        json={
+            "channel_id": cid,
+            "channel_title": body["previous_state"]["label"],
+            "action": "trust",
+            "skip_pending": False,
+        },
+    )
+    assert r_undo_trust.status_code == 200
+    r_undo_allow = yt_rules_client.post(
+        "/api/settings/youtube-channel-rule",
+        json={
+            "channel_id": cid,
+            "channel_title": body["previous_state"]["label"],
+            "action": "allow",
+            "skip_pending": False,
+        },
+    )
+    assert r_undo_allow.status_code == 200
+    restored_rules = r_undo_allow.json()["rules"]
+    assert cid not in restored_rules["channel_blocklist"]
+    assert cid in restored_rules["channel_allowlist"]
+    trusted_map = {tc["channel_id"]: tc["title"] for tc in restored_rules["trusted_channels"]}
+    assert trusted_map[cid] == "Bulk JP Channel"
+    assert trusted_map["UCKeepMeTrusted000001"] == "Keep JP"
+
+
+def test_unblock_channel_preserves_other_rules_and_handles_yaml_blocklist(yt_rules_client):
+    """action='unblock' removes from DB & YAML blocklist without deleting trusted/allowlist rules."""
+    settings = get_settings()
+    settings.yaml_config.youtube.channel_blocklist = ["UCyamlBlkUndo1"]
+    settings.yaml_config.youtube.channel_allowlist = ["UCyamlAllowKeep1"]
+
+    # Trust a channel and block a plain channel
+    r_tr = yt_rules_client.post(
+        "/api/settings/youtube-channel-rule",
+        json={"channel_id": "UCtrustedKeep1", "channel_title": "Trusted JP", "action": "trust"},
+    )
+    assert r_tr.status_code == 200
+    r_blk = yt_rules_client.post(
+        "/api/settings/youtube-channel-rule",
+        json={"channel_id": "UCplainBlocked1", "channel_title": "Plain Ch", "action": "block"},
+    )
+    assert r_blk.status_code == 200
+    assert r_blk.json()["previous_state"] == {
+        "trusted": False,
+        "allowlisted": False,
+        "blocked": False,
+        "label": "",
+    }
+    assert "UCplainBlocked1" in r_blk.json()["rules"]["channel_blocklist"]
+
+    # Unblock DB-blocked channel -> removed from blocklist; trusted/allowlist & label preserved
+    r_unblk = yt_rules_client.post(
+        "/api/settings/youtube-channel-rule",
+        json={"channel_id": "UCplainBlocked1", "action": "unblock"},
+    )
+    assert r_unblk.status_code == 200
+    res_unblk = r_unblk.json()
+    assert res_unblk["previous_state"]["blocked"] is True
+    assert "UCplainBlocked1" not in res_unblk["rules"]["channel_blocklist"]
+    assert "UCyamlBlkUndo1" in res_unblk["rules"]["channel_blocklist"]
+    assert res_unblk["rules"]["channel_allowlist"] == ["UCyamlAllowKeep1"]
+    assert res_unblk["rules"]["trusted_channels"] == [
+        {"channel_id": "UCtrustedKeep1", "title": "Trusted JP"}
+    ]
+    assert res_unblk["rules"]["channel_labels"]["UCplainBlocked1"] == "Plain Ch"
+
+    # Unblock YAML-blocked channel -> tombstoned cleanly without wiping allowlist/trusted
+    r_unblk_yaml = yt_rules_client.post(
+        "/api/settings/youtube-channel-rule",
+        json={"channel_id": "UCyamlBlkUndo1", "action": "unblock"},
+    )
+    assert r_unblk_yaml.status_code == 200
+    rules_after = r_unblk_yaml.json()["rules"]
+    assert rules_after["channel_blocklist"] == []
+    assert rules_after["channel_allowlist"] == ["UCyamlAllowKeep1"]
+    assert rules_after["trusted_channels"] == [
+        {"channel_id": "UCtrustedKeep1", "title": "Trusted JP"}
+    ]
+
 

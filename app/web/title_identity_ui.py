@@ -6,6 +6,7 @@ const titlePreviewCache=new Map();
 const titleAutoSeen=new Set();
 const titleAcceptBusy=new Set();
 let titleAutoRunning=false;
+let titleIdentifyOpening=false;
 const titleAutoPending=new Map();
 function titlePreviewKey(entry){return JSON.stringify([entry.source,entry.content_type,entry.title]);}
 function cachedTitlePreview(entry){
@@ -48,7 +49,7 @@ function paintTitlePreview(entry){
         slot.after(accept);
       }
       const button=slot.parentElement.querySelector('button[onclick]');
-      if(button){
+      if(button&&button.getAttribute('aria-busy')!=='true'){
         if(alreadyMatches)button.textContent='Link';
         else if(data.candidates?.length)button.textContent='Review';
       }
@@ -111,7 +112,7 @@ function titleIdentityActionsHtml(entry){
   if(!TITLE_IDENTITY_TYPES.includes(entry.content_type))return '';
   return `<div class="title-identity-actions">
     ${!entry.title_identity?`<span class="ti-hint muted" data-title-preview-key="${escapeHtml(titlePreviewKey(entry))}"></span>`:''}
-    <button type="button" class="secondary ti-btn" onclick="identifyTitle(${entry.id})">${entry.title_identity?'Change':'Identify'}</button>
+    <button type="button" class="secondary ti-btn" onclick="identifyTitle(${entry.id}, this)">${entry.title_identity?'Change':'Identify'}</button>
     ${entry.title_identity?`<button type="button" class="secondary ti-btn" onclick="clearTitleIdentity(${entry.id}, this)">Remove</button>`:''}
   </div>`;
 }
@@ -124,44 +125,153 @@ function tiNotify(text){
   if(typeof window.showAppToast==='function') window.showAppToast(text,{ms:5000});
   else if(typeof setMsg==='function') setMsg(text);
 }
+function showTitleWebDisabledDialog(opener){
+  const dialog=document.createElement('dialog');
+  dialog.dataset.titleIdentification='true';
+  dialog.className='modal-dialog ti-dialog';
+  dialog.setAttribute('aria-labelledby','ti-disabled-title');
+
+  const head=document.createElement('div');
+  head.className='modal-head';
+  const heading=document.createElement('h2');
+  heading.id='ti-disabled-title';
+  heading.textContent='Title lookup disabled';
+  const closeX=document.createElement('button');
+  closeX.type='button';
+  closeX.className='secondary close-title';
+  closeX.setAttribute('aria-label','Close');
+  closeX.textContent='×';
+  head.append(heading,closeX);
+
+  const body=document.createElement('div');
+  body.className='modal-body';
+  const msg=document.createElement('p');
+  msg.className='ti-orig';
+  msg.textContent='Title provider lookup is disabled.';
+  const hint=document.createElement('p');
+  hint.className='muted';
+  hint.style.margin='0 0 0.85rem';
+  hint.textContent='Enable web title lookups in Settings to search AniList, Jiten, Steam, or Wikidata.';
+
+  const actions=document.createElement('div');
+  actions.className='btn-row';
+  const settingsLink=document.createElement('a');
+  settingsLink.setAttribute('href','/settings');
+  settingsLink.className='btn primary';
+  settingsLink.style.display='inline-flex';
+  settingsLink.style.alignItems='center';
+  settingsLink.style.padding='0.4rem 0.75rem';
+  settingsLink.style.minHeight='2rem';
+  settingsLink.style.borderRadius='var(--radius-inner)';
+  settingsLink.style.fontWeight='700';
+  settingsLink.style.fontSize='0.82rem';
+  settingsLink.style.textDecoration='none';
+  settingsLink.style.border='1px solid rgba(45, 212, 191, 0.45)';
+  settingsLink.textContent='Open Settings';
+  const closeBtn=document.createElement('button');
+  closeBtn.type='button';
+  closeBtn.className='secondary close-title-btn';
+  closeBtn.textContent='Close';
+  actions.append(settingsLink,closeBtn);
+
+  body.append(msg,hint,actions);
+  dialog.append(head,body);
+  document.body.appendChild(dialog);
+  dialog.showModal();
+
+  closeX.onclick=()=>dialog.close();
+  closeBtn.onclick=()=>dialog.close();
+  dialog.addEventListener('click',ev=>{if(ev.target===dialog)dialog.close();});
+  dialog.addEventListener('keydown',ev=>{if(typeof window.litTrapFocus==='function')window.litTrapFocus(dialog,ev);});
+  dialog.addEventListener('close',()=>{
+    dialog.remove();
+    if(opener&&typeof opener.focus==='function'&&opener.isConnected)opener.focus();
+  });
+  setTimeout(()=>settingsLink.focus(),20);
+}
 async function clearTitleIdentity(id, btn){
+  if(btn && btn.getAttribute('aria-busy')==='true')return;
   if(btn && btn.dataset.armed!=='1'){
     btn.dataset.armed='1';
     const prev=btn.textContent;
+    btn.dataset.origLabel=prev;
     btn.textContent='Confirm remove?';
-    btn.classList.add('is-armed');
+    if(btn.classList)btn.classList.add('is-armed');
     setTimeout(()=>{
       if(btn.isConnected && btn.dataset.armed==='1'){
         btn.dataset.armed='0';
         btn.textContent=prev;
-        btn.classList.remove('is-armed');
+        delete btn.dataset.origLabel;
+        if(btn.classList)btn.classList.remove('is-armed');
       }
     },4500);
     return;
   }
-  if(btn) btn.disabled=true;
-  const r=await fetch(`/api/logs/${id}/title-identity`,{method:'DELETE'});
-  if(!r.ok){
-    tiNotify('Could not remove saved title mapping.');
-    if(btn) btn.disabled=false;
-    return;
+  const origLabel=btn?(btn.dataset.origLabel!==undefined?btn.dataset.origLabel:btn.textContent):'';
+  if(btn){
+    btn.dataset.armed='0';
+    delete btn.dataset.origLabel;
+    if(btn.classList)btn.classList.remove('is-armed');
+    btn.disabled=true;
+    btn.setAttribute('aria-busy','true');
+    btn.textContent='Clearing…';
   }
-  tiNotify('Saved title mapping removed.');
-  refreshTitleIdentityViews();
+  try{
+    const r=await fetch(`/api/logs/${id}/title-identity`,{method:'DELETE'});
+    if(!r.ok){
+      let detail='';
+      try{
+        const body=await r.json();
+        if(body&&body.detail)detail=String(body.detail);
+      }catch(_e){}
+      throw new Error(detail||(r.status?`Could not remove saved title mapping (HTTP ${r.status}).`:'Could not remove saved title mapping.'));
+    }
+    tiNotify('Saved title mapping removed.');
+    refreshTitleIdentityViews();
+  }catch(err){
+    const msg=err&&err.message?err.message:'Network error';
+    tiNotify(msg.includes('Could not remove saved title mapping')?msg:`Could not remove saved title mapping: ${msg}`);
+  }finally{
+    if(btn){
+      btn.disabled=false;
+      btn.removeAttribute('aria-busy');
+      btn.textContent=origLabel;
+    }
+  }
 }
-async function identifyTitle(id){
+async function identifyTitle(id, triggerBtn){
+  if(titleIdentifyOpening||document.querySelector('dialog[data-title-identification]'))return;
+  titleIdentifyOpening=true;
+  const btn=(triggerBtn&&typeof triggerBtn==='object')?triggerBtn:null;
+  const opener=btn||document.activeElement;
+  const origLabel=btn?btn.textContent:'';
+  const origDisabled=btn?Boolean(btn.disabled):false;
+  if(btn){
+    btn.disabled=true;
+    btn.setAttribute('aria-busy','true');
+    btn.textContent='Loading…';
+  }
   let settings, entry;
   try{
     const sr=await fetch('/api/title-identification/settings');if(!sr.ok)throw new Error('Settings unavailable');
     settings=await sr.json();
     const er=await fetch(`/api/logs/${id}`);if(!er.ok)throw new Error('Log unavailable');
     entry=await er.json();
-  }catch(err){tiNotify(err.message);return;}
+  }catch(err){
+    tiNotify(err.message);
+    return;
+  }finally{
+    titleIdentifyOpening=false;
+    if(btn){
+      btn.disabled=origDisabled;
+      btn.removeAttribute('aria-busy');
+      btn.textContent=origLabel;
+    }
+  }
   if(document.querySelector('dialog[data-title-identification]'))return;
-  if(!settings.web_enabled){tiNotify('Title provider lookup is disabled — enable it in Settings.');return;}
+  if(!settings.web_enabled){showTitleWebDisabledDialog(opener);return;}
   const provider=entry.content_type==='game'?'Jiten, Steam, or Wikidata':(settings.provider_by_type?.[entry.content_type]==='jiten'?'Jiten':'AniList');
   const refPlaceholder=entry.content_type==='game'?'Paste Jiten, Steam, or Wikidata URL or ID':'Paste known work URL or ID';
-  const opener=document.activeElement;
   const dialog=document.createElement('dialog');
   dialog.dataset.titleIdentification='true';
   dialog.className='modal-dialog ti-dialog';
@@ -193,6 +303,7 @@ async function identifyTitle(id){
   dialog.querySelector('.close-title').onclick=()=>dialog.close();
   dialog.querySelector('.close-title-btn').onclick=()=>dialog.close();
   dialog.addEventListener('click',ev=>{if(ev.target===dialog)dialog.close();});
+  dialog.addEventListener('keydown',ev=>{if(typeof window!=='undefined'&&typeof window.litTrapFocus==='function')window.litTrapFocus(dialog,ev);});
   dialog.addEventListener('close',()=>{
     generation++;if(controller)controller.abort();dialog.remove();
     if(opener&&typeof opener.focus==='function'&&opener.isConnected)opener.focus();

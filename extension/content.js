@@ -50,6 +50,7 @@
     lastSampleWallMs: null,
     reported: false,
     localStatus: "", // watching | pending | accepted | duplicate | error | rejected
+    localReason: "",
     localKey: "",
     localLogId: null,
     title: "",
@@ -575,11 +576,18 @@
     };
   }
 
-  function applyLocalEntry(entry) {
+  function applyLocalEntry(entry, fallbackReason) {
     if (!entry) return;
     STATE.localStatus = entry.status || "";
     STATE.localKey = entry.key || "";
     STATE.localLogId = entry.logId != null ? entry.logId : null;
+    if (entry.serverReason || entry.lastError) {
+      STATE.localReason = String(entry.serverReason || entry.lastError);
+    } else if (fallbackReason) {
+      STATE.localReason = String(fallbackReason);
+    } else if (entry.status === "accepted" || entry.status === "duplicate") {
+      STATE.localReason = "";
+    }
     if (Number(entry.maxRatio) > STATE.maxRatio) {
       STATE.maxRatio = Number(entry.maxRatio) || 0;
     }
@@ -614,6 +622,43 @@
   let toastPrefLoaded = false;
   let toastFadeTimer = null;
   let toastHideTimer = null;
+  let toastHovered = false;
+  let toastFocused = false;
+  let toastTimerStartedAt = 0;
+  let toastRemainingMs = 0;
+  let toastMsgEl = null;
+  let toastDismissBtn = null;
+
+  function prefersReducedMotion() {
+    try {
+      return !!(
+        typeof window !== "undefined" &&
+        window &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function getToastMountParent() {
+    return (
+      document.fullscreenElement ||
+      document.webkitFullscreenElement ||
+      document.documentElement ||
+      document.body
+    );
+  }
+
+  function mountBadgeInCurrentRoot(el) {
+    if (!el) return;
+    const target = getToastMountParent();
+    if (!target || typeof target.appendChild !== "function") return;
+    if (el.parentNode !== target && el.parentElement !== target) {
+      target.appendChild(el);
+    }
+  }
 
   function clearToastTimers() {
     if (toastFadeTimer != null) {
@@ -628,20 +673,211 @@
 
   function dismissLoggedBadge() {
     clearToastTimers();
+    toastHovered = false;
+    toastFocused = false;
+    toastRemainingMs = 0;
     const existing = document.getElementById("immersion-tracker-badge");
     if (existing) {
       existing.style.opacity = "0";
+      existing.style.visibility = "hidden";
+      existing.style.pointerEvents = "none";
       existing.hidden = true;
+      if (toastMsgEl) toastMsgEl.textContent = "";
     }
+  }
+
+  function scheduleToastFade(remainingMs) {
+    clearToastTimers();
+    const el = document.getElementById("immersion-tracker-badge");
+    if (!el || el.hidden) return;
+    toastRemainingMs = Math.max(0, Number(remainingMs) || 0);
+    if (toastHovered || toastFocused) return;
+    toastTimerStartedAt = Date.now();
+    const reduced = prefersReducedMotion();
+    if (reduced) {
+      toastHideTimer = setTimeout(() => {
+        toastHideTimer = null;
+        toastRemainingMs = 0;
+        el.style.opacity = "0";
+        el.style.visibility = "hidden";
+        el.style.pointerEvents = "none";
+        el.hidden = true;
+        if (toastMsgEl) toastMsgEl.textContent = "";
+      }, toastRemainingMs);
+      return;
+    }
+    const fadeDelay = Math.max(0, toastRemainingMs - TOAST_FADE_MS);
+    toastFadeTimer = setTimeout(() => {
+      toastFadeTimer = null;
+      el.style.opacity = "0";
+      toastHideTimer = setTimeout(() => {
+        toastHideTimer = null;
+        toastRemainingMs = 0;
+        el.style.visibility = "hidden";
+        el.style.pointerEvents = "none";
+        el.hidden = true;
+        if (toastMsgEl) toastMsgEl.textContent = "";
+      }, TOAST_FADE_MS);
+    }, fadeDelay);
+  }
+
+  function pauseToastFade() {
+    if (toastFadeTimer != null || toastHideTimer != null) {
+      const elapsed = Math.max(0, Date.now() - toastTimerStartedAt);
+      toastRemainingMs = Math.max(TOAST_FADE_MS + 250, toastRemainingMs - elapsed);
+      clearToastTimers();
+    }
+    const el = document.getElementById("immersion-tracker-badge");
+    if (el && !el.hidden) {
+      el.style.opacity = "1";
+    }
+  }
+
+  function resumeToastFade() {
+    if (toastHovered || toastFocused) return;
+    const el = document.getElementById("immersion-tracker-badge");
+    if (!el || el.hidden) return;
+    scheduleToastFade(toastRemainingMs > 0 ? toastRemainingMs : TOAST_NORMAL_MS);
+  }
+
+  function formatRejectedToast(reason) {
+    const r = String(reason || "").trim();
+    const lower = r.toLowerCase();
+    if (!r) return "LiT · Rejected — open popup";
+    if (lower.includes("non_japanese") || lower.includes("non-japanese")) {
+      return "LiT · Rejected: non-Japanese";
+    }
+    if (lower.includes("music_category") || lower.includes("music category")) {
+      return "LiT · Rejected: Music category";
+    }
+    if (lower.includes("channel_blocked") || lower.includes("channel blocked")) {
+      return "LiT · Rejected: channel blocked";
+    }
+    if (
+      lower.includes("channel_not_allowlisted") ||
+      lower.includes("channel_unknown_with_allowlist")
+    ) {
+      return "LiT · Rejected: channel not allowed";
+    }
+    if (
+      lower.includes("viewer_not_allowlisted") ||
+      lower.includes("viewer_unknown_with_allowlist")
+    ) {
+      return "LiT · Rejected: viewer not allowed";
+    }
+    if (lower.includes("below_min_watched")) {
+      return "LiT · Rejected: under min watch";
+    }
+    if (lower.includes("below_threshold")) {
+      return "LiT · Rejected: under threshold";
+    }
+    const httpMatch = lower.match(/http_(\d{3})|\b(401|403|4\d\d|5\d\d)\b/);
+    if (httpMatch) {
+      const code = httpMatch[1] || httpMatch[2];
+      return "LiT · Rejected (" + code + ") — open popup";
+    }
+    const clean = r.replace(/_/g, " ");
+    return "LiT · Rejected: " + (clean.length > 28 ? clean.slice(0, 27) + "…" : clean);
+  }
+
+  function formatErrorToast(reason) {
+    const r = String(reason || "").trim();
+    const lower = r.toLowerCase();
+    const httpMatch = lower.match(/http_(\d{3})|\b(401|403|4\d\d|5\d\d)\b/);
+    if (httpMatch) {
+      const code = httpMatch[1] || httpMatch[2];
+      return "LiT · Log error (" + code + ") — open popup";
+    }
+    if (/offline|network|econn|fetch|timeout/i.test(lower)) {
+      return "LiT · Log error (offline) — open popup";
+    }
+    return "LiT · Log error — open popup";
+  }
+
+  function buildToastDescriptor() {
+    const st = STATE.localStatus || "";
+    const reason = STATE.localReason || "";
+    if (st === "accepted" || st === "duplicate") {
+      let text = "LiT · Already logged";
+      if (st !== "duplicate") {
+        const durSec = Number(STATE.duration) || Number(STATE.watchedContentSeconds) || 0;
+        const minText =
+          durSec >= 60
+            ? " " + Math.round(durSec / 60) + " min"
+            : durSec > 0
+              ? " " + Math.round(durSec) + "s"
+              : "";
+        text = "LiT · Logged" + minText;
+      }
+      return {
+        text,
+        bg: "#14532d",
+        border: "#34d399",
+        fg: "#ecfdf5",
+        isError: false,
+      };
+    }
+    if (st === "pending" || st === "ready") {
+      const offline = /offline|network|econn|fetch|queued_offline/i.test(reason);
+      return {
+        text: offline ? "LiT · Queued offline" : "LiT · Queued…",
+        bg: "#78350f",
+        border: "#fbbf24",
+        fg: "#fffbeb",
+        isError: false,
+      };
+    }
+    if (st === "rejected") {
+      return {
+        text: formatRejectedToast(reason),
+        bg: "#881337",
+        border: "#fb7185",
+        fg: "#fff1f2",
+        isError: true,
+      };
+    }
+    if (st === "error") {
+      return {
+        text: formatErrorToast(reason),
+        bg: "#881337",
+        border: "#fb7185",
+        fg: "#fff1f2",
+        isError: true,
+      };
+    }
+    if (STATE.reported) {
+      const durSec = Number(STATE.duration) || Number(STATE.watchedContentSeconds) || 0;
+      const minText =
+        durSec >= 60
+          ? " " + Math.round(durSec / 60) + " min"
+          : durSec > 0
+            ? " " + Math.round(durSec) + "s"
+            : "";
+      return {
+        text: "LiT · Logged" + minText,
+        bg: "#14532d",
+        border: "#34d399",
+        fg: "#ecfdf5",
+        isError: false,
+      };
+    }
+    return null;
   }
 
   /** On-page auto-fading toast so you can see logged / pending without opening the popup. */
   function ensureLoggedBadge() {
     let el = document.getElementById("immersion-tracker-badge");
-    if (el) return el;
+    if (el) {
+      mountBadgeInCurrentRoot(el);
+      return el;
+    }
+    const reduced = prefersReducedMotion();
     el = document.createElement("div");
     el.id = "immersion-tracker-badge";
     el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    el.setAttribute("aria-atomic", "true");
+    el.tabIndex = -1;
     el.title = "Click to dismiss";
     el.hidden = true;
     Object.assign(el.style, {
@@ -649,26 +885,106 @@
       top: "72px",
       right: "12px",
       zIndex: "2147483646",
-      padding: "6px 10px",
+      display: "inline-flex",
+      visibility: "hidden",
+      alignItems: "center",
+      gap: "4px",
+      padding: "4px 6px 4px 12px",
       borderRadius: "999px",
-      fontFamily: 'system-ui, "Segoe UI", sans-serif',
+      border: "1px solid #313f59",
+      fontFamily: '"IBM Plex Sans", "Segoe UI", system-ui, sans-serif',
       fontSize: "12px",
       fontWeight: "700",
-      letterSpacing: "0.02em",
-      boxShadow: "0 2px 10px rgba(0,0,0,0.35)",
-      pointerEvents: "auto",
+      letterSpacing: "0.01em",
+      boxShadow: "0 4px 16px rgba(0,0,0,0.45)",
+      pointerEvents: "none",
       cursor: "pointer",
       opacity: "0",
-      transition: "opacity " + TOAST_FADE_MS + "ms ease",
-      maxWidth: "min(220px, 70vw)",
+      transition: reduced ? "opacity 0ms" : "opacity " + TOAST_FADE_MS + "ms ease",
+      maxWidth: "min(340px, 85vw)",
       whiteSpace: "nowrap",
       overflow: "hidden",
-      textOverflow: "ellipsis",
     });
+
+    toastMsgEl = document.createElement("span");
+    toastMsgEl.id = "immersion-tracker-badge-msg";
+    Object.assign(toastMsgEl.style, {
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+    });
+
+    toastDismissBtn = document.createElement("button");
+    toastDismissBtn.id = "immersion-tracker-badge-dismiss";
+    toastDismissBtn.type = "button";
+    toastDismissBtn.setAttribute("aria-label", "Dismiss notification");
+    toastDismissBtn.title = "Dismiss notification";
+    toastDismissBtn.textContent = "×";
+    Object.assign(toastDismissBtn.style, {
+      appearance: "none",
+      border: "none",
+      background: "rgba(255,255,255,0.16)",
+      color: "inherit",
+      borderRadius: "999px",
+      minWidth: "24px",
+      minHeight: "24px",
+      width: "24px",
+      height: "24px",
+      padding: "0",
+      marginLeft: "4px",
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      fontSize: "14px",
+      fontWeight: "700",
+      lineHeight: "1",
+      cursor: "pointer",
+      flexShrink: "0",
+    });
+
+    if (typeof toastDismissBtn.addEventListener === "function") {
+      toastDismissBtn.addEventListener("click", (e) => {
+        if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+        dismissLoggedBadge();
+      });
+      toastDismissBtn.addEventListener("keydown", (e) => {
+        if (e && e.key === "Escape") {
+          if (typeof e.preventDefault === "function") e.preventDefault();
+          dismissLoggedBadge();
+        }
+      });
+    }
+
+    el.appendChild(toastMsgEl);
+    el.appendChild(toastDismissBtn);
+
     if (typeof el.addEventListener === "function") {
       el.addEventListener("click", dismissLoggedBadge);
+      el.addEventListener("mouseenter", () => {
+        toastHovered = true;
+        pauseToastFade();
+      });
+      el.addEventListener("mouseleave", () => {
+        toastHovered = false;
+        resumeToastFade();
+      });
+      el.addEventListener("focusin", () => {
+        toastFocused = true;
+        pauseToastFade();
+      });
+      el.addEventListener("focusout", () => {
+        toastFocused = false;
+        resumeToastFade();
+      });
+      el.addEventListener("keydown", (e) => {
+        if (e && e.key === "Escape") {
+          if (typeof e.preventDefault === "function") e.preventDefault();
+          dismissLoggedBadge();
+        }
+      });
     }
-    (document.documentElement || document.body).appendChild(el);
+
+    mountBadgeInCurrentRoot(el);
     return el;
   }
 
@@ -678,49 +994,32 @@
       dismissLoggedBadge();
       return;
     }
-    const st = STATE.localStatus || "";
-    let label = "";
-    let bg = "#1f2937";
-    let fg = "#f9fafb";
-    let isError = false;
-    if (st === "accepted" || st === "duplicate") {
-      label = st === "duplicate" ? "Already logged" : "Logged";
-      bg = "#166534";
-      fg = "#ecfdf5";
-    } else if (st === "pending" || st === "ready") {
-      label = "Queued…";
-      bg = "#a16207";
-      fg = "#fffbeb";
-    } else if (st === "error" || st === "rejected") {
-      label = st === "rejected" ? "Rejected" : "Log error";
-      bg = "#991b1b";
-      fg = "#fef2f2";
-      isError = st === "error";
-    } else if (STATE.reported) {
-      label = "Logged";
-      bg = "#166534";
-      fg = "#ecfdf5";
-    } else {
+    const desc = buildToastDescriptor();
+    if (!desc) {
       dismissLoggedBadge();
       return;
     }
     const el = ensureLoggedBadge();
-    el.textContent = "IT · " + label;
-    el.style.background = bg;
-    el.style.color = fg;
-    el.style.opacity = "1";
+    mountBadgeInCurrentRoot(el);
+    const reduced = prefersReducedMotion();
+    el.style.transition = reduced ? "opacity 0ms" : "opacity " + TOAST_FADE_MS + "ms ease";
+    el.style.background = desc.bg;
+    el.style.borderColor = desc.border;
+    el.style.color = desc.fg;
     el.hidden = false;
+    el.style.display = "inline-flex";
+    el.style.visibility = "visible";
+    el.style.pointerEvents = "auto";
+    el.style.opacity = "1";
+    if (toastMsgEl) {
+      toastMsgEl.textContent = desc.text;
+    } else {
+      el.textContent = desc.text;
+    }
+    el.setAttribute("data-message", desc.text);
 
-    const lingerMs = isError ? TOAST_ERROR_MS : TOAST_NORMAL_MS;
-    const fadeDelay = Math.max(0, lingerMs - TOAST_FADE_MS);
-    toastFadeTimer = setTimeout(() => {
-      toastFadeTimer = null;
-      el.style.opacity = "0";
-      toastHideTimer = setTimeout(() => {
-        toastHideTimer = null;
-        el.hidden = true;
-      }, TOAST_FADE_MS);
-    }, fadeDelay);
+    const lingerMs = desc.isError ? TOAST_ERROR_MS : TOAST_NORMAL_MS;
+    scheduleToastFade(lingerMs);
   }
 
   /**
@@ -834,6 +1133,7 @@
     STATE.lastSampleWallMs = null;
     STATE.reported = false;
     STATE.localStatus = "";
+    STATE.localReason = "";
     STATE.localKey = "";
     STATE.localLogId = null;
     STATE.metaVideoId = "";
@@ -949,6 +1249,7 @@
       // Mark reported immediately so we don't double-queue; local store is source of truth
       STATE.reported = true;
       STATE.localStatus = "pending";
+      STATE.localReason = "";
       updateLoggedBadge();
       const payload = {
         video_id: STATE.videoId,
@@ -971,19 +1272,23 @@
 
       sendMessage({ type: "YOUTUBE_COMPLETE", payload, config: cfg }).then((res) => {
         console.info("[immersion-tracker] report result", res);
+        const fallbackReason =
+          (res && res.body && res.body.reason) ||
+          (res && res.error) ||
+          "";
         if (res && res.entry) {
-          applyLocalEntry(res.entry);
+          applyLocalEntry(res.entry, fallbackReason);
         }
         if (!res || res.ok === false) {
           const reason =
-            (res && res.body && res.body.reason) ||
-            (res && res.error) ||
-            "";
+            (res && res.entry && (res.entry.serverReason || res.entry.lastError)) ||
+            fallbackReason;
           // Permanent rejects stay reported; network/transient stay reported too
           // (background retries). Only clear if we never enqueued.
           if (reason === "extension_disabled" || reason === "no_video_id") {
             STATE.reported = false;
             STATE.localStatus = "";
+            STATE.localReason = "";
           } else if (
             typeof reason === "string" &&
             reason.startsWith("below_min_watched")
@@ -991,13 +1296,16 @@
             // Can still earn more watch time — allow re-queue later
             STATE.reported = false;
             STATE.localStatus = "";
+            STATE.localReason = "";
           } else if (res && res.entry) {
             STATE.reported = true;
             STATE.localStatus = res.entry.status || "error";
+            STATE.localReason = String(reason || "");
           } else {
             // Message failed entirely — keep progress, allow re-queue next tick
             STATE.reported = false;
             STATE.localStatus = "error";
+            STATE.localReason = String(reason || "");
           }
         } else {
           STATE.reported = true;
@@ -1005,6 +1313,7 @@
             (res.entry && res.entry.status) ||
             (res.body && res.body.accepted ? "accepted" : "pending");
           STATE.localStatus = st;
+          if (st === "accepted" || st === "duplicate") STATE.localReason = "";
         }
         updateLoggedBadge();
       });
@@ -1020,6 +1329,7 @@
         STATE.videoId = null;
         STATE.reported = false;
         STATE.localStatus = "";
+        STATE.localReason = "";
         STATE.maxRatio = 0;
         STATE.watchedContentSeconds = 0;
         STATE.lastSampleTime = null;
@@ -1295,8 +1605,10 @@
         STATE.localStatus === "accepted" || STATE.localStatus === "duplicate";
       const allowRewatch = Boolean((opts && opts.allowRewatch) || alreadyLogged);
       if (!STATE.videoId) STATE.videoId = videoId;
+      if (duration > 0) STATE.duration = duration;
       STATE.reported = true;
       STATE.localStatus = "pending";
+      STATE.localReason = "";
       updateLoggedBadge();
       STATE.maxRatio = Math.max(STATE.maxRatio, ratio);
       // Force may pad watched_seconds up to minWatched, clamped to duration_seconds
@@ -1337,7 +1649,17 @@
         forceRedeliver: true,
       }).then((res) => {
         console.info("[immersion-tracker] force queue result", res);
-        if (res && res.entry) applyLocalEntry(res.entry);
+        const fallbackReason =
+          (res && res.body && res.body.reason) ||
+          (res && res.error) ||
+          "";
+        if (res && res.entry) {
+          applyLocalEntry(res.entry, fallbackReason);
+        } else if (res && res.ok === false) {
+          STATE.localStatus = "error";
+          STATE.localReason = String(fallbackReason || "");
+          updateLoggedBadge();
+        }
         return res || { ok: false, error: "no_response" };
       });
     });
@@ -1404,6 +1726,13 @@
     },
     true
   );
+
+  function onFullscreenChange() {
+    const existing = document.getElementById("immersion-tracker-badge");
+    if (existing) mountBadgeInCurrentRoot(existing);
+  }
+  document.addEventListener("fullscreenchange", onFullscreenChange);
+  document.addEventListener("webkitfullscreenchange", onFullscreenChange);
 
   storageGet({ showStatusToast: true }).then((res) => {
     toastPrefLoaded = true;

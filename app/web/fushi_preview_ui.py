@@ -34,6 +34,8 @@ def fushi_preview_page():
       font-size: 0.86rem;
     }
     .fushi-page .hint { font-size: var(--text-sm); color: var(--muted); margin: 0.45rem 0 0; }
+    .fushi-page .fushi-file-meta { font-family: var(--mono); font-size: var(--text-xs); color: var(--ink-soft); min-height: 1.1em; }
+    .fushi-page .fushi-file-meta.err { color: var(--red); }
     .fushi-page .fushi-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
     .fushi-page pre {
       white-space: pre-wrap;
@@ -49,10 +51,7 @@ def fushi_preview_page():
       overflow: auto;
     }
     .fushi-page #status {
-      font-family: var(--mono);
-      font-size: 0.86rem;
-      color: var(--ink-soft);
-      min-height: 1.2em;
+      border-radius: var(--radius-inner);
       margin: 0.75rem 0 0;
     }
     .fushi-page #warnings { margin: 0.5rem 0 0; padding-left: 1.25rem; color: var(--amber); }
@@ -110,11 +109,12 @@ def fushi_preview_page():
     <label>Optional explicit Mokuro links (JSON array; exact keys only)
       <textarea id="links" spellcheck="false" placeholder='[{"profileName":"","mediaKind":"book","mediaKey":"exact Fushi key","mokuroVolumeId":"exact Mokuro volume UUID"}]'>[]</textarea>
     </label>
+    <p id="files-meta" class="hint fushi-file-meta" aria-live="polite"></p>
     <p class="hint">Up to 8 files and 4 MiB total. ZIP backups are unsupported. Decoded in browser before upload.</p>
     <div class="fushi-actions">
       <button id="run" type="button" class="primary">Preview files</button>
     </div>
-    <p id="status" role="status" aria-live="polite"></p>
+    <p id="status" class="form-msg" role="status" aria-live="polite"></p>
   </div>
   <details class="help-fold">
     <summary>Notes &amp; limitations</summary>
@@ -135,16 +135,54 @@ def fushi_preview_page():
 </main>
 <script>
 const byId=id=>document.getElementById(id);
+function formatBytes(bytes){
+ const n=Math.max(0,Number(bytes)||0);
+ if(n<1024)return n+' B';
+ if(n<1024*1024)return (n<10*1024?(n/1024).toFixed(1):Math.round(n/1024))+' KB';
+ return (n/(1024*1024)).toFixed(2)+' MB';
+}
+function setStatus(text,kind){
+ const status=byId('status');
+ if(!status)return;
+ status.textContent=text||'';
+ status.className='form-msg'+(kind?' '+kind:'');
+ if(kind==='err'){status.setAttribute('role','alert');status.setAttribute('aria-live','assertive');}
+ else{status.setAttribute('role','status');status.setAttribute('aria-live','polite');}
+}
+function updateFilesMeta(){
+ const meta=byId('files-meta');
+ if(!meta)return;
+ const current=[...(byId('current')?.files||[])], baseline=[...(byId('baseline')?.files||[])];
+ const all=[...current,...baseline];
+ if(!all.length){meta.textContent='';meta.className='hint fushi-file-meta';return;}
+ const totalBytes=all.reduce((sum,f)=>sum+(Number(f.size)||0),0);
+ const over=all.length>8||totalBytes>4*1024*1024;
+ const split=baseline.length?` (${current.length} current, ${baseline.length} baseline)`:'';
+ meta.textContent=`${all.length} file${all.length===1?'':'s'}${split} · ${formatBytes(totalBytes)}`+(over?' — exceeds limit (max 8 files, 4 MiB)':'');
+ meta.className='hint fushi-file-meta'+(over?' err':'');
+}
+async function parseJsonFile(file){
+ const text=await file.text();
+ try{return JSON.parse(text);}
+ catch(_err){throw Error(`File '${file.name}' is not valid JSON (if you exported a .zip, extract the JSON first).`);}
+}
+function parseLinksJson(raw){
+ try{return JSON.parse(raw);}
+ catch(_err){throw Error('Optional explicit Mokuro links is not valid JSON (expected a JSON array, e.g. []).');}
+}
+byId('current').addEventListener('change',updateFilesMeta);
+byId('baseline').addEventListener('change',updateFilesMeta);
+updateFilesMeta();
 byId('run').onclick=async()=>{
- const button=byId('run'), status=byId('status'), result=byId('result');
+ const button=byId('run'), result=byId('result');
  button.disabled=true; byId('summary').hidden=true; byId('details').hidden=true;
- result.textContent=''; byId('warnings').replaceChildren(); status.textContent='Reading files…';
+ result.textContent=''; byId('warnings').replaceChildren(); setStatus('Reading files…','');
  try {
   const current=[...byId('current').files], baseline=[...byId('baseline').files], all=[...current,...baseline];
   if(!current.length) throw Error('Choose at least one current export.');
   if(all.length>8 || all.reduce((n,f)=>n+f.size,0)>4*1024*1024) throw Error('Limit: 8 files and 4 MiB total.');
-  const load=files=>Promise.all(files.map(async f=>JSON.parse(await f.text())));
-  const payload={snapshots:await load(current),baselineSnapshots:await load(baseline),mappings:JSON.parse(byId('links').value)};
+  const load=files=>Promise.all(files.map(parseJsonFile));
+  const payload={snapshots:await load(current),baselineSnapshots:await load(baseline),mappings:parseLinksJson(byId('links').value)};
   const body=JSON.stringify(payload);
   if(new TextEncoder().encode(body).length>4*1024*1024) throw Error('Preview envelope exceeds 4 MiB.');
   const response=await fetch('/api/fushi/preview',{method:'POST',headers:{'Content-Type':'application/json'},body});
@@ -162,10 +200,10 @@ byId('run').onclick=async()=>{
   for(const warning of data.warnings){const item=document.createElement('li');item.textContent=warning;byId('warnings').append(item)}
   byId('summary').hidden=false; byId('details').hidden=false;
   result.textContent=JSON.stringify(data,null,2);
-  status.textContent='Preview complete. Nothing saved. Results disappear when you leave or refresh.';
- }catch(error){status.textContent=error.message}finally{button.disabled=false}
+  setStatus('Preview complete. Nothing saved. Results disappear when you leave or refresh.','ok');
+ }catch(error){setStatus(error.message||'Preview failed.','err')}finally{button.disabled=false}
 };
 </script>
 '''
-    return _shell("Fushi activity preview · Immersion Tracker", body, active="reading", extra_css=css)
+    return _shell("Fushi activity preview · Immersion Tracker", body, active="", parent_active="reading", extra_css=css)
 

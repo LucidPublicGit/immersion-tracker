@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.api.schemas import (
     ActiveContestSummaryOut,
-    ActiveWorkOut,
+    ActiveWorkOut as _BaseActiveWorkOut,
     DailyGoalProgressOut,
     DashboardSummaryOut,
     GoalsOut,
@@ -34,8 +34,13 @@ from app.core.timezone import (
     set_app_timezone_name,
     to_local_date,
 )
-from app.db.models import CatalogItem, HoshiBookBucket, LogEntry
+from app.db.models import CatalogItem, HoshiBookBucket, LogEntry, MediaMetadata
 from app.db.session import get_db
+from app.media.season_progress import (
+    known_franchise_season_totals,
+    season_totals_from_metadata,
+    seasons_locked_from_metadata,
+)
 from app.sheets.state import get_state, set_state
 
 router = APIRouter()
@@ -50,13 +55,33 @@ _GOAL_FIELDS = (
     "monthly_characters",
 )
 _EXCLUDED_ACTIVE_STATUSES = frozenset({"finished", "dropped", "ignored"})
+_SEASON_ROLLOVER_EXCLUDED_TYPES = frozenset(
+    {
+        "movie",
+        "manga",
+        "book",
+        "novel",
+        "audiobook",
+        "visual_novel",
+        "web_novel",
+        "webnovel",
+    }
+)
 _MAX_ACTIVE_WORKS = 8
 _WEEKDAY_LABELS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+class ActiveWorkOut(_BaseActiveWorkOut):
+    last_season: Optional[int] = None
+    next_episode: Optional[int] = None
+    last_amount: Optional[float] = None
+    last_unit: Optional[str] = None
 
 
 class DayOfWeekPaceOut(BaseModel):
     day: str
     avg_points: float = 0.0
+    avg_minutes: float = 0.0
     active_weeks: int = 0
     total_weeks: int = 4
 
@@ -69,13 +94,19 @@ class ConsistencySummaryOut(BaseModel):
     pace_7d_avg: float = 0.0
     pace_30d_avg: float = 0.0
     pace_delta_pct: Optional[float] = None
+    pace_7d_minutes_avg: float = 0.0
+    pace_30d_minutes_avg: float = 0.0
+    pace_minutes_delta_pct: Optional[float] = None
     day_of_week: list[DayOfWeekPaceOut] = Field(default_factory=list)
     best_day: Optional[str] = None
     slump_day: Optional[str] = None
+    best_day_minutes: Optional[str] = None
+    slump_day_minutes: Optional[str] = None
     recovery_note: str = ""
 
 
 class DashboardSummaryWithConsistencyOut(DashboardSummaryOut):
+    active_works: list[ActiveWorkOut] = Field(default_factory=list)
     consistency: ConsistencySummaryOut = Field(default_factory=ConsistencySummaryOut)
 
 
@@ -124,6 +155,13 @@ class _WorkAcc:
     recent_30d_score: float = 0.0
     last_logged_date: Optional[date] = None
     last_logged_ts: Optional[datetime] = None
+    last_log_id: int = -1
+    last_season: Optional[int] = None
+    last_episode: Optional[int] = None
+    last_episode_ts: Optional[datetime] = None
+    last_episode_log_id: int = -1
+    last_amount: Optional[float] = None
+    last_unit: Optional[str] = None
     seen_titles: set[str] = field(default_factory=set)
 
 
@@ -460,6 +498,7 @@ def _match_hoshi_bucket(
 def _compute_consistency(
     *,
     daily_points: dict[date, float],
+    daily_minutes: Optional[dict[date, float]] = None,
     active_dates_30d: set[date],
     today_local: date,
     streaks: StreakSummaryOut,
@@ -468,6 +507,7 @@ def _compute_consistency(
     cutoff_7d = today_local - timedelta(days=6)
     cutoff_28d = today_local - timedelta(days=27)
     cutoff_30d = today_local - timedelta(days=29)
+    mins_map = daily_minutes or {}
 
     active_days_30d = len(active_dates_30d)
     active_rate_30d = round((active_days_30d / float(window_days)) * 100.0, 1)
@@ -491,6 +531,24 @@ def _compute_consistency(
     else:
         pace_delta_pct = None
 
+    total_7d_mins = sum(
+        mins for d, mins in mins_map.items() if cutoff_7d <= d <= today_local
+    )
+    total_30d_mins = sum(
+        mins for d, mins in mins_map.items() if cutoff_30d <= d <= today_local
+    )
+    raw_mins_7d = total_7d_mins / 7.0
+    raw_mins_30d = total_30d_mins / float(window_days)
+    pace_7d_minutes_avg = round(raw_mins_7d, 1)
+    pace_30d_minutes_avg = round(raw_mins_30d, 1)
+
+    if raw_mins_30d >= 0.1:
+        pace_minutes_delta_pct: Optional[float] = round(
+            ((raw_mins_7d - raw_mins_30d) / raw_mins_30d) * 100.0, 1
+        )
+    else:
+        pace_minutes_delta_pct = None
+
     # Last 28 days = exactly 4 occurrences per weekday (Mon=0..Sun=6)
     window_28d_dates = [today_local - timedelta(days=offset) for offset in range(28)]
     active_dates_28d = {d for d in active_dates_30d if cutoff_28d <= d <= today_local}
@@ -500,11 +558,14 @@ def _compute_consistency(
         total_weeks = len(wd_dates)
         active_weeks = sum(1 for d in wd_dates if d in active_dates_28d)
         wd_pts = sum(daily_points.get(d, 0.0) for d in wd_dates)
+        wd_mins = sum(mins_map.get(d, 0.0) for d in wd_dates)
         avg_pts = round(wd_pts / float(total_weeks), 1) if total_weeks > 0 else 0.0
+        avg_mins = round(wd_mins / float(total_weeks), 1) if total_weeks > 0 else 0.0
         day_of_week.append(
             DayOfWeekPaceOut(
                 day=_WEEKDAY_LABELS[wd],
                 avg_points=avg_pts,
+                avg_minutes=avg_mins,
                 active_weeks=active_weeks,
                 total_weeks=total_weeks,
             )
@@ -536,6 +597,36 @@ def _compute_consistency(
             )
             slump_day = slump_item.day
 
+    max_mins = max((item.avg_minutes for item in day_of_week), default=0.0)
+    min_mins = min((item.avg_minutes for item in day_of_week), default=0.0)
+
+    best_day_minutes: Optional[str] = None
+    if max_mins > 0.0:
+        best_m_item = max(
+            day_of_week,
+            key=lambda item: (item.avg_minutes, item.active_weeks),
+        )
+        best_day_minutes = best_m_item.day
+
+    slump_day_minutes: Optional[str] = None
+    if (
+        len(active_dates_28d) >= 2
+        and max_mins > 0.0
+        and max_mins > min_mins
+        and ((max_mins - min_mins) / max_mins) >= 0.15
+    ):
+        slump_m_candidates = [item for item in day_of_week if item.day != best_day_minutes]
+        if slump_m_candidates:
+            slump_m_item = min(
+                slump_m_candidates,
+                key=lambda item: (item.avg_minutes, item.active_weeks),
+            )
+            slump_day_minutes = slump_m_item.day
+
+    effective_delta = (
+        pace_delta_pct if pace_delta_pct is not None else pace_minutes_delta_pct
+    )
+
     # Non-punitive, data-grounded coaching / recovery line
     if active_days_30d == 0:
         recovery_note = (
@@ -554,9 +645,9 @@ def _compute_consistency(
                 "a light 10-min session today builds your rhythm."
             )
     elif not streaks.active_today:
-        if pace_delta_pct is not None and pace_delta_pct >= 10.0:
+        if effective_delta is not None and effective_delta >= 10.0:
             recovery_note = (
-                f"7-day pace is +{pace_delta_pct:.0f}% above your 30-day baseline — "
+                f"7-day pace is +{effective_delta:.0f}% above your 30-day baseline — "
                 f"a quick session today keeps your {streaks.current_days}-day rhythm going."
             )
         else:
@@ -565,14 +656,14 @@ def _compute_consistency(
                 f"a quick session today extends your {streaks.current_days}-day rhythm."
             )
     else:
-        if pace_delta_pct is not None and pace_delta_pct >= 10.0:
+        if effective_delta is not None and effective_delta >= 10.0:
             recovery_note = (
-                f"7-day pace is +{pace_delta_pct:.0f}% above your 30-day baseline "
+                f"7-day pace is +{effective_delta:.0f}% above your 30-day baseline "
                 f"({active_days_30d}/30 active days)."
             )
-        elif pace_delta_pct is not None and pace_delta_pct <= -15.0:
+        elif effective_delta is not None and effective_delta <= -15.0:
             recovery_note = (
-                f"Lighter week ({pace_delta_pct:.0f}% vs 30-day baseline), and you're still active "
+                f"Lighter week ({effective_delta:.0f}% vs 30-day baseline), and you're still active "
                 f"{active_days_30d}/30 days — steady beats burnout."
             )
         elif active_days_30d >= 24:
@@ -594,11 +685,62 @@ def _compute_consistency(
         pace_7d_avg=pace_7d_avg,
         pace_30d_avg=pace_30d_avg,
         pace_delta_pct=pace_delta_pct,
+        pace_7d_minutes_avg=pace_7d_minutes_avg,
+        pace_30d_minutes_avg=pace_30d_minutes_avg,
+        pace_minutes_delta_pct=pace_minutes_delta_pct,
         day_of_week=day_of_week,
         best_day=best_day,
         slump_day=slump_day,
+        best_day_minutes=best_day_minutes,
+        slump_day_minutes=slump_day_minutes,
         recovery_note=recovery_note,
     )
+
+
+def _resolve_work_season_totals(
+    work: _WorkAcc,
+    meta_by_sk: dict[str, MediaMetadata],
+) -> dict[int, int]:
+    ct_l = (work.content_type or "").strip().lower()
+    if ct_l in _SEASON_ROLLOVER_EXCLUDED_TYPES:
+        return {}
+
+    meta: Optional[MediaMetadata] = None
+    sk = (work.series_key or "").strip()
+    if sk:
+        meta = meta_by_sk.get(sk)
+        if meta is None and ":" in sk:
+            _pref, slug = sk.split(":", 1)
+            for alt_pref in ("anime", "show"):
+                cand = meta_by_sk.get(f"{alt_pref}:{slug}")
+                if cand is not None:
+                    meta = cand
+                    break
+
+    from app.media.progress import _meta_length_fits_content_type
+
+    meta_ok = _meta_length_fits_content_type(meta, ct_l)
+    season_totals = season_totals_from_metadata(meta) if meta_ok else {}
+    seasons_locked = seasons_locked_from_metadata(meta) if meta_ok else False
+    if not seasons_locked:
+        known_st = known_franchise_season_totals(
+            series_key=sk,
+            title=work.display_title,
+        )
+        if known_st:
+            total_units = (
+                int(meta.total_units) if (meta and meta_ok and meta.total_units) else 0
+            )
+            if not season_totals:
+                season_totals = known_st
+            elif len(season_totals) == 1 and len(known_st) > 1:
+                season_totals = known_st
+            elif (
+                sum(season_totals.values()) < sum(known_st.values())
+                and total_units <= max(season_totals.values())
+            ):
+                season_totals = known_st
+    return season_totals
 
 
 def compute_dashboard_summary(
@@ -657,10 +799,12 @@ def compute_dashboard_summary(
     active_dates: set[date] = set()
     active_dates_30d: set[date] = set()
     daily_points_30d: dict[date, float] = {}
+    daily_minutes_30d: dict[date, float] = {}
     works_by_key: dict[str, _WorkAcc] = {}
 
     rows = (
         db.query(
+            LogEntry.id,
             LogEntry.timestamp,
             LogEntry.content_type,
             LogEntry.title,
@@ -669,18 +813,34 @@ def compute_dashboard_summary(
             LogEntry.amount,
             LogEntry.unit,
             LogEntry.tadoku_score_estimate,
+            LogEntry.season,
+            LogEntry.episode,
         )
         .filter(LogEntry.timestamp.isnot(None))
         .all()
     )
 
-    for ts, content_type, title, series_key, source, amount, unit, score in rows:
+    for (
+        row_id,
+        ts,
+        content_type,
+        title,
+        series_key,
+        source,
+        amount,
+        unit,
+        score,
+        season,
+        episode,
+    ) in rows:
         if ts is None:
             continue
         ts_utc = _as_utc(ts)
         local_day = to_local_date(ts_utc, tz_obj)
         pts_val = float(score or 0.0)
         amt_val = float(amount or 0.0)
+        unit_clean = (unit or "").strip()
+        unit_l = unit_clean.lower()
         if amt_val > 0.0 or pts_val > 0.0:
             active_dates.add(local_day)
 
@@ -701,6 +861,8 @@ def compute_dashboard_summary(
                 active_dates_30d.add(local_day)
             if pts_val > 0.0:
                 daily_points_30d[local_day] = daily_points_30d.get(local_day, 0.0) + pts_val
+            if unit_l in ("minutes", "minutes_high_density", "minute") and amt_val > 0.0:
+                daily_minutes_30d[local_day] = daily_minutes_30d.get(local_day, 0.0) + amt_val
         if local_day.year == today_local.year and local_day.month == today_local.month:
             this_month_acc.add(unit, amount, score)
         if contest_window is not None:
@@ -747,12 +909,37 @@ def compute_dashboard_summary(
         if in_30d:
             work.recent_30d_logs += 1
             work.recent_30d_score += float(score or 0.0)
-        if work.last_logged_ts is None or ts_utc > work.last_logged_ts:
+        rid = int(row_id or 0)
+        is_newer = (
+            work.last_logged_ts is None
+            or ts_utc > work.last_logged_ts
+            or (ts_utc == work.last_logged_ts and rid > work.last_log_id)
+        )
+        if is_newer:
             work.last_logged_ts = ts_utc
+            work.last_log_id = rid
             work.last_logged_date = local_day
+            if amt_val > 0.0:
+                work.last_amount = round(amt_val, 2)
+            if unit_clean:
+                work.last_unit = unit_clean
             if not (work.series_key and work.series_key in catalog_by_sk):
                 work.display_title = title_clean
                 work.content_type = ct_key
+        if episode is not None and int(episode) >= 0:
+            is_newer_ep = (
+                work.last_episode_ts is None
+                or ts_utc > work.last_episode_ts
+                or (ts_utc == work.last_episode_ts and rid > work.last_episode_log_id)
+            )
+            if is_newer_ep:
+                work.last_episode_ts = ts_utc
+                work.last_episode_log_id = rid
+                work.last_episode = int(episode)
+                if season is not None:
+                    work.last_season = int(season)
+        elif season is not None and (is_newer or work.last_season is None):
+            work.last_season = int(season)
 
     today_bucket = today_acc.to_bucket()
     last_7d_bucket = last_7d_acc.to_bucket()
@@ -792,6 +979,7 @@ def compute_dashboard_summary(
     streaks = _compute_streaks(active_dates, today_local)
     consistency = _compute_consistency(
         daily_points=daily_points_30d,
+        daily_minutes=daily_minutes_30d,
         active_dates_30d=active_dates_30d,
         today_local=today_local,
         streaks=streaks,
@@ -832,8 +1020,39 @@ def compute_dashboard_summary(
         reverse=True,
     )
 
+    top_works = recent_works[:_MAX_ACTIVE_WORKS]
+
+    # Batch-load MediaMetadata once (at most 1 SQL query) for top episodic active works
+    # so season-boundary rollover matches /api/progress & Quick Log without N+1 queries.
+    meta_candidate_keys: set[str] = set()
+    for work in top_works:
+        if (
+            work.series_key
+            and work.last_season is not None
+            and work.last_episode is not None
+            and (work.content_type or "").strip().lower() not in _SEASON_ROLLOVER_EXCLUDED_TYPES
+        ):
+            sk = work.series_key.strip()
+            if sk:
+                meta_candidate_keys.add(sk)
+                if ":" in sk:
+                    _pref, slug = sk.split(":", 1)
+                    if slug:
+                        for alt_pref in ("anime", "show"):
+                            meta_candidate_keys.add(f"{alt_pref}:{slug}")
+
+    meta_by_sk: dict[str, MediaMetadata] = {}
+    if meta_candidate_keys:
+        for m in (
+            db.query(MediaMetadata)
+            .filter(MediaMetadata.series_key.in_(sorted(meta_candidate_keys)))
+            .all()
+        ):
+            if m.series_key:
+                meta_by_sk[m.series_key.strip()] = m
+
     active_works_out: list[ActiveWorkOut] = []
-    for work in recent_works[:_MAX_ACTIVE_WORKS]:
+    for work in top_works:
         bucket = _match_hoshi_bucket(work, hoshi_by_sk, hoshi_by_title)
         chars_per_hour: Optional[float] = None
         est_rem_hours: Optional[float] = None
@@ -863,6 +1082,19 @@ def compute_dashboard_summary(
                     rem_chars = max(0, total_book_chars - pos_chars)
                     est_rem_hours = round(rem_chars / chars_per_hour, 2)
 
+        cat_item = catalog_by_sk.get(work.series_key) if work.series_key else None
+        resolved_last_unit = work.last_unit or (
+            (cat_item.default_unit or "").strip() if cat_item else ""
+        ) or None
+        resolved_season = work.last_season
+        next_ep = (work.last_episode + 1) if work.last_episode is not None else None
+        if resolved_season is not None and next_ep is not None:
+            season_totals = _resolve_work_season_totals(work, meta_by_sk)
+            season_cap = season_totals.get(int(resolved_season))
+            if season_cap is not None and season_cap > 0 and next_ep > season_cap:
+                resolved_season = int(resolved_season) + 1
+                next_ep = 1
+
         active_works_out.append(
             ActiveWorkOut(
                 display_title=work.display_title,
@@ -882,6 +1114,10 @@ def compute_dashboard_summary(
                 position_chars=pos_chars,
                 book_total_chars=total_book_chars,
                 percent_complete=pct_complete,
+                last_season=resolved_season,
+                next_episode=next_ep,
+                last_amount=work.last_amount,
+                last_unit=resolved_last_unit,
             )
         )
 

@@ -493,6 +493,25 @@ PROGRESS_CSS = """
   background: var(--paper-2);
   outline: 1px dashed var(--line-strong);
 }
+.prog-card .card-head:has(.prog-title-edit) {
+  overflow: visible;
+}
+.prog-title-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0 0 0.2rem;
+}
+.prog-title-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.prog-title-edit-actions button {
+  font-size: 0.72rem;
+  padding: 0.2rem 0.5rem;
+  min-height: 1.7rem;
+}
 .prog-title-input, .prog-card .prog-title-input {
   width: 100%;
   font: inherit;
@@ -504,7 +523,7 @@ PROGRESS_CSS = """
   background: var(--panel-2);
   border-radius: 5px;
   padding: 0.15rem 0.35rem;
-  margin: 0 0 0.15rem;
+  margin: 0;
 }
 .prog-card .cpos {
   font-family: var(--mono);
@@ -561,15 +580,16 @@ PROGRESS_CSS = """
 .prog-card .cmeta .prog-type-select {
   flex: 1 1 auto;
   max-width: none;
-  min-width: 0;
+  min-width: 24px;
   width: auto;
   font-size: 0.65rem;
   padding: 0.2rem 1.1rem 0.2rem 0.3rem;
-  min-height: 1.7rem;
+  min-height: 24px;
 }
 .prog-card .btn-resync-tadoku {
   flex: 0 0 auto;
-  min-width: 1.7rem;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0.2rem 0.4rem;
   font-size: 0.72rem;
   line-height: 1;
@@ -579,6 +599,8 @@ PROGRESS_CSS = """
   width: auto;
   margin: 0;
   padding: 0.2rem 0.4rem;
+  min-height: 24px;
+  min-width: 24px;
   font-size: 0.65rem;
 }
 
@@ -677,7 +699,13 @@ PROGRESS_CSS = """
   font-size: 0.72rem;
   overflow-wrap: anywhere;
 }
-.prog-links a { margin-left: 0.4rem; }
+.prog-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  min-width: 24px;
+  margin-left: 0.4rem;
+}
 
 .prog-type-select {
   appearance: none;
@@ -691,6 +719,8 @@ PROGRESS_CSS = """
   border: 1px solid var(--line-strong);
   border-radius: 5px;
   padding: 0.15rem 1.15rem 0.15rem 0.35rem;
+  min-height: 24px;
+  min-width: 24px;
   cursor: pointer;
   background-image: linear-gradient(45deg, transparent 50%, var(--blue) 50%),
     linear-gradient(135deg, var(--blue) 50%, transparent 50%);
@@ -715,6 +745,8 @@ PROGRESS_CSS = """
   border: 1px solid var(--line-strong);
   border-radius: 4px;
   padding: 0.15rem 1.15rem 0.15rem 0.35rem;
+  min-height: 24px;
+  min-width: 24px;
   cursor: pointer;
   background-color: var(--panel-2);
   background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
@@ -752,6 +784,24 @@ PROGRESS_CSS = """
   outline-offset: 2px;
   background: rgba(45, 212, 191, 0.08);
   z-index: 1;
+}
+.page-progress.merge-mode {
+  padding-bottom: 5.5rem;
+}
+.page-progress.merge-mode :focus,
+.page-progress.merge-mode .prog-card,
+.page-progress.merge-mode .prog-row {
+  scroll-margin-bottom: 5.5rem;
+}
+@media (max-width: 959px) {
+  .page-progress.merge-mode {
+    padding-bottom: 9.5rem;
+  }
+  .page-progress.merge-mode :focus,
+  .page-progress.merge-mode .prog-card,
+  .page-progress.merge-mode .prog-row {
+    scroll-margin-bottom: 9.5rem;
+  }
 }
 .page-progress.merge-mode .prog-card:not(.selected),
 .page-progress.merge-mode .prog-row:not(.selected) {
@@ -917,6 +967,12 @@ PROGRESS_CSS = """
   border-color: var(--muted);
 }
 .prog-card .cmeta a.logs-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0 0.25rem;
   font-size: 0.68rem;
   font-weight: 700;
   color: var(--blue);
@@ -1100,6 +1156,10 @@ PROGRESS_CSS = """
   margin: 0 0 0.55rem;
 }
 .needs-form .hints a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  min-width: 24px;
   font-family: var(--mono);
   font-size: 0.68rem;
   font-weight: 700;
@@ -1172,10 +1232,15 @@ PROGRESS_CSS = """
 .needs-form .form-msg.err { color: var(--red); }
 .btn-resync-tadoku {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font: inherit;
   font-size: 0.68rem;
   font-weight: 700;
   padding: 0.2rem 0.45rem;
+  min-height: 24px;
+  min-width: 24px;
   border: 1px solid var(--line-strong);
   background: var(--panel-2);
   color: var(--ink);
@@ -1189,14 +1254,22 @@ PROGRESS_CSS = """
   margin-left: 0.25rem;
   padding: 0.12rem 0.35rem;
   font-size: 0.62rem;
+  min-height: 24px;
+  min-width: 24px;
 }
+.btn-fix-meta,
 .prog-card .btn-fix-meta,
 .prog-row .btn-fix-meta {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font: inherit;
   font-size: 0.68rem;
   font-weight: 700;
   padding: 0.2rem 0.45rem;
+  min-height: 24px;
+  min-width: 24px;
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--accent-ink);
@@ -1386,12 +1459,14 @@ PROGRESS_CSS = """
   .page-progress .prog-tab,
   .status-chip,
   .prog-card .btn-resync-tadoku,
+  .btn-fix-meta,
   .prog-card .btn-fix-meta,
   .prog-card .cmeta a.logs-link,
   .prog-row .btn-fix-meta,
   .btn-resync-tadoku,
   .needs-actions button,
   .needs-form .form-actions button,
+  .prog-title-edit-actions button,
   .sel-toast button {
     min-height: var(--hit);
   }
@@ -1458,7 +1533,10 @@ const state = {
   statusFilter: (function(){
     try {
       const u = new URL(window.location.href);
-      if (u.searchParams.has('status')) return u.searchParams.get('status') || '';
+      if (u.searchParams.has('status')) {
+        const s = u.searchParams.get('status') || '';
+        if (s === '' || s === 'active' || s === 'finished' || s === 'dropped' || s === 'ignored') return s;
+      }
     } catch(e) {}
     const saved = localStorage.getItem(STATUS_KEY);
     if (saved !== null) return saved;
@@ -1472,6 +1550,7 @@ const state = {
   mode: localStorage.getItem(MODE_KEY) || 'grid',
   bust: Date.now(),
   busy: false,
+  loaded: false,
   selected: new Set(),
   needsOpenKey: '',
 };
@@ -1479,6 +1558,9 @@ const state = {
 function $(id) { return document.getElementById(id); }
 
 function esc(s) {
+  if (typeof window !== 'undefined' && typeof window.litEsc === 'function') {
+    return window.litEsc(s);
+  }
   return String(s ?? '').replace(/[&<>"']/g, c => ({
     '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
   }[c]));
@@ -1518,6 +1600,7 @@ function setBusy(on) {
 /** Apply a /api/progress (or nested progress) payload and re-render in place. */
 function applyProgress(data, { quiet, keepSelection } = {}) {
   if (!data) return;
+  state.loaded = true;
   state.items = data.items || [];
   state.contentTypes = data.content_types || {};
   state.statusCounts = data.status_counts || { active: 0, finished: 0, dropped: 0, ignored: 0 };
@@ -1811,7 +1894,7 @@ function needsFormHtml(item) {
   const savedMsg = (state.needsSavedNote && state.needsSavedNote.key === item.series_key)
     ? state.needsSavedNote.text : '';
   return `
-    <div class="needs-form" data-needs-form="${fid}">
+    <form class="needs-form" data-needs-form="${fid}" autocomplete="off">
       <p class="form-hint" style="margin:0 0 0.4rem">Paste a page from a provider below (or a direct image URL), then adjust totals if needed.</p>
       <div class="hints">${hints || '<span class="form-hint">No provider shortcuts for this type.</span>'}</div>
       <div class="row">
@@ -1865,13 +1948,13 @@ function needsFormHtml(item) {
       </div>
       ${seasonDetailHtml(item)}
       <div class="form-actions">
-        <button type="button" class="primary" data-needs-save="${fid}">Save metadata</button>
+        <button type="submit" class="primary" data-needs-save="${fid}">Save metadata</button>
         <button type="button" data-needs-import="${fid}">Import URL only</button>
         <button type="button" data-needs-cancel="${fid}">Close</button>
         <span class="form-hint">Supported: AniList, MAL, jiten, Steam, VNDB, TVMaze, TMDB, Open Library, Wikipedia, direct image</span>
       </div>
       <div class="form-msg${savedMsg ? ' ok' : ''}" data-needs-msg="${fid}" role="status" aria-live="polite">${esc(savedMsg)}</div>
-    </div>`;
+    </form>`;
 }
 
 function renderNeeds() {
@@ -1957,94 +2040,103 @@ function bindNeeds(root) {
       }
     });
   });
-  root.querySelectorAll('[data-needs-save], [data-needs-import]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const key = btn.getAttribute('data-needs-save') || btn.getAttribute('data-needs-import');
-      const importOnly = btn.hasAttribute('data-needs-import');
-      if (!key || state.busy) return;
-      const card = root.querySelector(`.needs-card[data-needs-key="${CSS.escape(key)}"]`);
-      const form = card && card.querySelector('[data-needs-form]');
-      const msg = root.querySelector(`[data-needs-msg="${CSS.escape(key)}"]`);
-      if (!form) return;
-      const val = (name) => {
-        const el = form.querySelector(`[name="${name}"]`);
-        return el ? (el.value || '').trim() : '';
-      };
-      const numOrNull = (name) => {
-        const s = val(name);
-        if (s === '') return null;
-        const n = Number(s);
-        return Number.isFinite(n) ? Math.round(n) : null;
-      };
-      const body = {
-        action: 'set_metadata',
-        series_keys: [key],
-        content_type: val('content_type') || undefined,
-      };
-      const imp = val('import_url');
-      if (imp) body.import_url = imp;
-      if (!importOnly) {
-        const cov = val('cover_url');
-        if (cov) body.cover_url = cov;
-        const title = val('title');
-        if (title) body.title = title;
-        const tu = numOrNull('total_units');
-        if (tu != null) body.total_units = tu;
-        const label = val('total_units_label');
-        if (label) body.total_units_label = label;
-        const tm = numOrNull('total_minutes');
-        if (tm != null) body.total_minutes = tm;
-        const tc = numOrNull('total_characters');
-        if (tc != null) body.total_characters = tc;
-        const st = val('season_totals');
-        if (st) body.season_totals = st;
-      }
-      if (importOnly && !imp) {
-        if (msg) { msg.textContent = 'Paste a provider URL first.'; msg.className = 'form-msg err'; }
+  async function submitNeedsForm(key, importOnly) {
+    if (!key || state.busy) return;
+    const card = root.querySelector(`.needs-card[data-needs-key="${CSS.escape(key)}"]`);
+    const form = card && card.querySelector('[data-needs-form]');
+    const msg = root.querySelector(`[data-needs-msg="${CSS.escape(key)}"]`);
+    if (!form) return;
+    const val = (name) => {
+      const el = form.querySelector(`[name="${name}"]`);
+      return el ? (el.value || '').trim() : '';
+    };
+    const numOrNull = (name) => {
+      const s = val(name);
+      if (s === '') return null;
+      const n = Number(s);
+      return Number.isFinite(n) ? Math.round(n) : null;
+    };
+    const body = {
+      action: 'set_metadata',
+      series_keys: [key],
+      content_type: val('content_type') || undefined,
+    };
+    const imp = val('import_url');
+    if (imp) body.import_url = imp;
+    if (!importOnly) {
+      const cov = val('cover_url');
+      if (cov) body.cover_url = cov;
+      const title = val('title');
+      if (title) body.title = title;
+      const tu = numOrNull('total_units');
+      if (tu != null) body.total_units = tu;
+      const label = val('total_units_label');
+      if (label) body.total_units_label = label;
+      const tm = numOrNull('total_minutes');
+      if (tm != null) body.total_minutes = tm;
+      const tc = numOrNull('total_characters');
+      if (tc != null) body.total_characters = tc;
+      const st = val('season_totals');
+      if (st) body.season_totals = st;
+    }
+    if (importOnly && !imp) {
+      if (msg) { msg.textContent = 'Paste a provider URL first.'; msg.className = 'form-msg err'; }
+      return;
+    }
+    if (!importOnly && !imp && !val('cover_url') && numOrNull('total_units') == null
+        && numOrNull('total_minutes') == null && numOrNull('total_characters') == null
+        && !val('title') && !val('season_totals')) {
+      if (msg) { msg.textContent = 'Enter a URL and/or at least one field to save.'; msg.className = 'form-msg err'; }
+      return;
+    }
+    setBusy(true);
+    if (msg) { msg.textContent = importOnly ? 'Importing…' : 'Saving…'; msg.className = 'form-msg'; }
+    try {
+      const r = await fetch('/api/progress/fixup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || data.ok === false) {
+        const err = data.detail || data.error || ('HTTP ' + r.status);
+        if (msg) { msg.textContent = typeof err === 'string' ? err : JSON.stringify(err); msg.className = 'form-msg err'; }
+        setMsg('Metadata save failed', 'err');
         return;
       }
-      if (!importOnly && !imp && !val('cover_url') && numOrNull('total_units') == null
-          && numOrNull('total_minutes') == null && numOrNull('total_characters') == null
-          && !val('title') && !val('season_totals')) {
-        if (msg) { msg.textContent = 'Enter a URL and/or at least one field to save.'; msg.className = 'form-msg err'; }
-        return;
+      if (data.progress) applyProgress(data.progress, { quiet: true, keepSelection: true });
+      else await loadProgress({ quiet: true });
+      const still = (state.items || []).find(i => i.series_key === key);
+      if (still && still.needs_user_input) {
+        state.needsOpenKey = key;
+        const noteText = 'Saved — still missing ' + issueLabels(still.meta_issues).join(', ').toLowerCase() + '.';
+        state.needsSavedNote = { key, text: noteText };
+        setMsg(noteText, 'ok');
+        renderNeeds();
+      } else {
+        state.needsOpenKey = '';
+        state.needsSavedNote = null;
+        setMsg('Metadata saved for ' + key, 'ok');
+        renderNeeds();
       }
-      setBusy(true);
-      if (msg) { msg.textContent = importOnly ? 'Importing…' : 'Saving…'; msg.className = 'form-msg'; }
-      try {
-        const r = await fetch('/api/progress/fixup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
-        const data = await r.json().catch(() => ({}));
-        if (!r.ok || data.ok === false) {
-          const err = data.detail || data.error || ('HTTP ' + r.status);
-          if (msg) { msg.textContent = typeof err === 'string' ? err : JSON.stringify(err); msg.className = 'form-msg err'; }
-          setMsg('Metadata save failed', 'err');
-          return;
-        }
-        if (data.progress) applyProgress(data.progress, { quiet: true, keepSelection: true });
-        else await loadProgress({ quiet: true });
-        const still = (state.items || []).find(i => i.series_key === key);
-        if (still && still.needs_user_input) {
-          state.needsOpenKey = key;
-          const noteText = 'Saved — still missing ' + issueLabels(still.meta_issues).join(', ').toLowerCase() + '.';
-          state.needsSavedNote = { key, text: noteText };
-          setMsg(noteText, 'ok');
-          renderNeeds();
-        } else {
-          state.needsOpenKey = '';
-          state.needsSavedNote = null;
-          setMsg('Metadata saved for ' + key, 'ok');
-          renderNeeds();
-        }
-      } catch (e) {
-        if (msg) { msg.textContent = e.message || String(e); msg.className = 'form-msg err'; }
-        setMsg('Metadata save failed: ' + e.message, 'err');
-      } finally {
-        setBusy(false);
-      }
+    } catch (e) {
+      if (msg) { msg.textContent = e.message || String(e); msg.className = 'form-msg err'; }
+      setMsg('Metadata save failed: ' + e.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
+  root.querySelectorAll('form[data-needs-form]').forEach(form => {
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const key = form.getAttribute('data-needs-form');
+      submitNeedsForm(key, false);
+    });
+  });
+  root.querySelectorAll('[data-needs-import]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.getAttribute('data-needs-import');
+      submitNeedsForm(key, true);
     });
   });
 }
@@ -2092,9 +2184,10 @@ function progConfirmDialog(title, message, confirmLabel = 'Confirm') {
     dlg.querySelector('.confirm-ok').addEventListener('click', () => finish(true));
     dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); finish(false); });
     dlg.addEventListener('click', (ev) => { if (ev.target === dlg) finish(false); });
+    dlg.addEventListener('keydown', (ev) => { if (typeof window.litTrapFocus === 'function') window.litTrapFocus(dlg, ev); });
     document.body.appendChild(dlg);
     dlg.showModal();
-    setTimeout(() => dlg.querySelector('.confirm-ok')?.focus(), 20);
+    setTimeout(() => dlg.querySelector('.confirm-cancel')?.focus(), 20);
   });
 }
 
@@ -2153,8 +2246,16 @@ function syncUrl() {
     const u = new URL(window.location.href);
     if (state.filter) u.searchParams.set('type', state.filter);
     else u.searchParams.delete('type');
-    if (state.statusFilter) u.searchParams.set('status', state.statusFilter);
-    else u.searchParams.delete('status');
+    if (state.statusFilter && state.statusFilter !== '__auto_active__') {
+      u.searchParams.set('status', state.statusFilter);
+    } else {
+      u.searchParams.delete('status');
+    }
+    const qVal = (state.q || '').trim();
+    if (qVal) u.searchParams.set('q', qVal);
+    else u.searchParams.delete('q');
+    if (state.sort && state.sort !== 'last_logged') u.searchParams.set('sort', state.sort);
+    else u.searchParams.delete('sort');
     history.replaceState(null, '', u.pathname + u.search + u.hash);
   } catch (e) {}
 }
@@ -2163,9 +2264,15 @@ function readUrlFilters() {
     const u = new URL(window.location.href);
     const t = u.searchParams.get('type');
     const s = u.searchParams.get('status');
+    const q = u.searchParams.get('q');
+    const sort = u.searchParams.get('sort');
     if (t) state.filter = t;
-    if (s === 'active' || s === 'finished' || s === 'dropped' || s === '') {
+    if (s === 'active' || s === 'finished' || s === 'dropped' || s === 'ignored' || s === '') {
       state.statusFilter = s || '';
+    }
+    if (q !== null) state.q = q;
+    if (sort === 'title' || sort === 'last_logged') {
+      state.sort = sort;
     }
   } catch (e) {}
 }
@@ -2576,11 +2683,6 @@ function renderGrid(items) {
 }
 
 function bindItemClicks() {
-  // Event delegation — one listener on the items host (survives re-render when rebound)
-  const host = $('prog-items');
-  if (!host || host.dataset.bound === '1') {
-    // Still wire per-render for checkboxes after innerHTML replace
-  }
   // Selection is checkbox-only (no cover/row click) so browsing never accidental-selects
   document.querySelectorAll('.prog-check').forEach(cb => {
     cb.addEventListener('click', (e) => e.stopPropagation());
@@ -2726,42 +2828,60 @@ function beginTitleEdit(el) {
   const item = state.items.find(i => i.series_key === key);
   if (!item) return;
   el.dataset.editing = '1';
+  const wrap = document.createElement('div');
+  wrap.className = 'prog-title-edit';
+  wrap.addEventListener('click', (e) => e.stopPropagation());
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'prog-title-input';
   input.value = item.title || '';
   input.setAttribute('aria-label', 'Edit title');
+  const actions = document.createElement('div');
+  actions.className = 'prog-title-edit-actions';
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'primary prog-title-save';
+  saveBtn.textContent = 'Save';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'secondary prog-title-cancel';
+  cancelBtn.textContent = 'Cancel';
+  actions.append(saveBtn, cancelBtn);
+  wrap.append(input, actions);
   const parent = el.parentNode;
   const original = el;
-  parent.replaceChild(input, el);
+  parent.replaceChild(wrap, el);
   input.focus();
   input.select();
   let done = false;
-  const restoreNode = () => {
+  const restoreNode = (focusOriginal) => {
     original.dataset.editing = '';
     original.textContent = item.title || '';
-    if (input.parentNode) parent.replaceChild(original, input);
+    if (wrap.parentNode) parent.replaceChild(original, wrap);
+    if (focusOriginal && typeof original.focus === 'function') original.focus();
   };
   const finish = async (save) => {
     if (done) return;
     done = true;
     const next = input.value.trim();
     if (save && next && next !== item.title) {
+      input.disabled = true;
+      saveBtn.disabled = true;
+      cancelBtn.disabled = true;
+      saveBtn.textContent = 'Saving…';
       await inlineFixup('rename', { series_keys: [key], title: next });
-      return; // re-render replaces input
+      return; // re-render replaces editor
     }
     // Cancel or unchanged — restore the title node in place (no full reload)
-    restoreNode();
+    restoreNode(true);
   };
+  saveBtn.addEventListener('click', () => finish(true));
+  cancelBtn.addEventListener('click', () => finish(false));
+  wrap.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+  });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-    if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-  });
-  input.addEventListener('blur', () => {
-    // Only save on blur when the title actually changed
-    const next = input.value.trim();
-    if (next && next !== item.title) finish(true);
-    else finish(false);
   });
 }
 
@@ -2843,6 +2963,7 @@ function renderItems() {
     if (needN) parts.push(needN + ' need input');
     $('prog-count').textContent = parts.join(' · ');
   }
+  host.setAttribute('aria-busy', 'false');
   host.innerHTML = state.mode === 'list' ? renderList(items) : renderGrid(items);
   bindEmptyActions(host);
   bindItemClicks();
@@ -2856,7 +2977,7 @@ function renderItems() {
   syncSelectionUI();
 }
 
-function setMode(mode) {
+function setMode(mode, { skipRender } = {}) {
   state.mode = mode === 'list' ? 'list' : 'grid';
   try { localStorage.setItem(MODE_KEY, state.mode); } catch (e) {}
   document.querySelectorAll('.mode-toggle button').forEach(b => {
@@ -2864,7 +2985,7 @@ function setMode(mode) {
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
-  renderItems();
+  if (!skipRender && state.loaded) renderItems();
 }
 
 function needsEnrich() {
@@ -2874,6 +2995,11 @@ function needsEnrich() {
 }
 
 async function loadProgress({ quiet, autoEnrich } = {}) {
+  const host = $('prog-items');
+  if (!state.loaded && host) {
+    host.setAttribute('aria-busy', 'true');
+    host.innerHTML = '<div class="prog-empty prog-loading">Loading library shelf…</div>';
+  }
   if (!quiet) setMsg('Loading…');
   try {
     const r = await fetch('/api/progress');
@@ -2889,6 +3015,13 @@ async function loadProgress({ quiet, autoEnrich } = {}) {
       enrichMeta({ background: true });
     }
   } catch (e) {
+    if (host) {
+      host.setAttribute('aria-busy', 'false');
+      if (!state.loaded) {
+        host.innerHTML = `<div class="prog-empty" role="alert"><p><b>Failed to load library shelf.</b></p><p class="muted">${esc(e.message || 'Network error')}</p><div class="prog-empty-actions"><button type="button" class="primary" id="prog-retry-load">Retry</button></div></div>`;
+        host.querySelector('#prog-retry-load')?.addEventListener('click', () => loadProgress({ autoEnrich: true }));
+      }
+    }
     setMsg('Failed to load progress: ' + e.message, 'err');
   }
 }
@@ -3107,7 +3240,9 @@ async function runFixup(action) {
 
 function init() {
   readUrlFilters();
-  setMode(state.mode);
+  setMode(state.mode, { skipRender: true });
+  const qEl = $('prog-q');
+  if (qEl && state.q) qEl.value = state.q;
   const sortEl = $('prog-sort');
   if (sortEl) sortEl.value = state.sort === 'title' ? 'title' : 'last_logged';
   $('btn-pull')?.addEventListener('click', pullTadoku);
@@ -3130,6 +3265,7 @@ function init() {
   sortEl?.addEventListener('change', (e) => {
     state.sort = e.target.value === 'title' ? 'title' : 'last_logged';
     try { localStorage.setItem(SORT_KEY, state.sort); } catch (err) {}
+    syncUrl();
     renderItems();
   });
   document.querySelectorAll('.mode-toggle button').forEach(b => {
@@ -3139,10 +3275,11 @@ function init() {
     });
   });
   let t = null;
-  $('prog-q')?.addEventListener('input', (e) => {
+  qEl?.addEventListener('input', (e) => {
     clearTimeout(t);
     t = setTimeout(() => {
       state.q = e.target.value || '';
+      syncUrl();
       renderItems();
     }, 120);
   });
@@ -3164,7 +3301,7 @@ function init() {
   // Esc clears selection when not editing a title
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (document.activeElement && document.activeElement.classList.contains('prog-title-input')) return;
+    if (document.activeElement && (document.activeElement.classList.contains('prog-title-input') || document.activeElement.closest('.prog-title-edit'))) return;
     if (state.selected.size) {
       e.preventDefault();
       clearSelection();
@@ -3254,7 +3391,9 @@ def progress_page(
     </details>
   </div>
   <details class="prog-needs" id="prog-needs" hidden></details>
-  <div id="prog-items"></div>
+  <div id="prog-items" aria-busy="true">
+    <div class="prog-empty prog-loading">Loading library shelf…</div>
+  </div>
 
   <!-- Fixed selection bar — checkbox multi-select only -->
   <div class="sel-toast" id="sel-toast" role="region" aria-label="Selection actions" aria-hidden="true">

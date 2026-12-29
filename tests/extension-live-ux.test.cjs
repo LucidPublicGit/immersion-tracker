@@ -88,26 +88,49 @@ function createContentHarness(opts = {}) {
     const el = {
       tagName: String(tag || "DIV").toUpperCase(),
       id: "",
+      type: "",
+      tabIndex: 0,
       hidden: false,
       title: "",
       textContent: "",
       style: {},
       attrs: {},
+      children: [],
+      parentNode: null,
+      parentElement: null,
       setAttribute(k, v) {
         this.attrs[k] = String(v);
+        if (k === "id") this.id = String(v);
       },
       getAttribute(k) {
-        return this.attrs[k] || "";
+        return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : "";
       },
       addEventListener(type, fn) {
         listeners[type] = listeners[type] || [];
         listeners[type].push(fn);
       },
+      dispatch(type, evt) {
+        const e = Object.assign(
+          { target: el, preventDefault() {}, stopPropagation() {} },
+          evt || {}
+        );
+        for (const fn of listeners[type] || []) fn(e);
+        return e;
+      },
       click() {
-        for (const fn of listeners.click || []) fn({ target: el });
+        return el.dispatch("click");
       },
       appendChild(child) {
-        if (child && child.id) elementsById.set(child.id, child);
+        if (child && child.parentNode && Array.isArray(child.parentNode.children)) {
+          const idx = child.parentNode.children.indexOf(child);
+          if (idx >= 0) child.parentNode.children.splice(idx, 1);
+        }
+        if (child) {
+          child.parentNode = el;
+          child.parentElement = el;
+          el.children.push(child);
+          if (child.id) elementsById.set(child.id, child);
+        }
         return child;
       },
     };
@@ -146,17 +169,18 @@ function createContentHarness(opts = {}) {
       return Promise.resolve({ ok: true });
     });
 
-  const documentElement = {
-    appendChild(child) {
-      if (child && child.id) elementsById.set(child.id, child);
-      return child;
-    },
-  };
+  const documentElement = makeElement("html");
+  const initialFsEl = opts.startFullscreen ? makeElement("div") : opts.fullscreenElement || null;
+  let fullscreenEl = initialFsEl;
+  let reducedMotion = !!opts.reducedMotion;
 
   const document = {
     title: (opts.title || "日本語のテスト動画") + " - YouTube",
     documentElement,
     body: documentElement,
+    get fullscreenElement() {
+      return fullscreenEl;
+    },
     createElement: makeElement,
     getElementById(id) {
       return elementsById.get(id) || null;
@@ -182,6 +206,12 @@ function createContentHarness(opts = {}) {
   };
 
   const windowObj = {
+    matchMedia(query) {
+      return {
+        matches:
+          String(query || "").includes("prefers-reduced-motion: reduce") && reducedMotion,
+      };
+    },
     addEventListener(type, fn) {
       winListeners[type] = winListeners[type] || [];
       winListeners[type].push(fn);
@@ -275,12 +305,33 @@ function createContentHarness(opts = {}) {
     });
   }
 
+  function setFullscreenElement(el) {
+    fullscreenEl = el || null;
+    for (const fn of docListeners.fullscreenchange || []) {
+      fn({ target: document });
+    }
+  }
+
   return {
     store,
     videoEl,
     sentMessages,
     createdElements,
+    documentElement,
+    initialFsEl,
+    makeElement,
     getBadge: () => elementsById.get("immersion-tracker-badge") || null,
+    getBadgeMessage: () => {
+      const msg = elementsById.get("immersion-tracker-badge-msg");
+      if (msg) return msg.textContent;
+      const b = elementsById.get("immersion-tracker-badge");
+      return b ? b.textContent : "";
+    },
+    getBadgeDismiss: () => elementsById.get("immersion-tracker-badge-dismiss") || null,
+    setFullscreenElement,
+    setReducedMotion: (v) => {
+      reducedMotion = !!v;
+    },
     tick: () => intervalFn && intervalFn(),
     advanceTime,
     flushMicrotasks,
@@ -312,7 +363,7 @@ test("toast auto-fades after 4s for normal status, resets cleanly on new status,
   });
   await h.flushMicrotasks();
 
-  // Trigger a manual Force Queue -> shows "IT · Queued…"
+  // Trigger a manual Force Queue -> shows "LiT · Queued…"
   const fqPromise = h.sendRuntimeToContent({
     type: "FORCE_QUEUE",
     opts: { forceComplete: true },
@@ -321,12 +372,15 @@ test("toast auto-fades after 4s for normal status, resets cleanly on new status,
 
   const badge = h.getBadge();
   assert.ok(badge, "toast element should be created when showStatusToast is true");
+  assert.equal(badge.getAttribute("role"), "status");
+  assert.equal(badge.getAttribute("aria-live"), "polite");
+  assert.equal(badge.getAttribute("aria-atomic"), "true");
   assert.equal(badge.hidden, false);
   assert.equal(badge.style.opacity, "1");
-  assert.equal(badge.textContent, "IT · Queued…");
+  assert.equal(h.getBadgeMessage(), "LiT · Queued…");
   assert.equal(badge.style.pointerEvents, "auto");
 
-  // At 3000ms (still visible), completion arrives -> resets timer for "IT · Logged"
+  // At 3000ms (still visible), completion arrives -> resets timer for "LiT · Logged 20 min"
   h.advanceTime(3000);
   assert.equal(badge.hidden, false);
 
@@ -338,7 +392,7 @@ test("toast auto-fades after 4s for normal status, resets cleanly on new status,
   await fqPromise;
   await h.flushMicrotasks();
 
-  assert.equal(badge.textContent, "IT · Logged");
+  assert.equal(h.getBadgeMessage(), "LiT · Logged 20 min");
   assert.equal(badge.hidden, false);
   assert.equal(badge.style.opacity, "1");
 
@@ -366,19 +420,162 @@ test("toast auto-fades after 4s for normal status, resets cleanly on new status,
   await fq2;
 });
 
-test("error toast lingers 8s before fading out", async () => {
-  const h = createContentHarness({
+test("error and rejected toasts linger 8s with actionable LiT copy", async () => {
+  // 1) HTTP 401 log error
+  const hErr = createContentHarness({
     storage: { showStatusToast: true },
     onSendMessage(msg) {
       if (msg.type === "YOUTUBE_COMPLETE") {
         return Promise.resolve({
           ok: false,
-          error: "network_down",
-          entry: { videoId: "testVid1234", status: "error", key: "k1" },
+          error: "http_401",
+          entry: {
+            videoId: "testVid1234",
+            status: "error",
+            serverReason: "http_401",
+            key: "k1",
+          },
         });
       }
       return Promise.resolve({ ok: true, entry: null });
     },
+  });
+  await hErr.flushMicrotasks();
+
+  await hErr.sendRuntimeToContent({ type: "FORCE_QUEUE", opts: { forceComplete: true } });
+  await hErr.flushMicrotasks();
+
+  const errBadge = hErr.getBadge();
+  assert.ok(errBadge);
+  assert.equal(hErr.getBadgeMessage(), "LiT · Log error (401) — open popup");
+  assert.equal(errBadge.hidden, false);
+
+  // Still visible at 5000ms (> 4s normal duration)
+  hErr.advanceTime(5000);
+  assert.equal(errBadge.hidden, false);
+  assert.equal(errBadge.style.opacity, "1");
+
+  // Hidden at 8000ms
+  hErr.advanceTime(3000);
+  assert.equal(errBadge.style.opacity, "0");
+  assert.equal(errBadge.hidden, true);
+
+  // 2) Rejected: non-Japanese also lingers 8s
+  const hRej = createContentHarness({
+    storage: { showStatusToast: true },
+    onSendMessage(msg) {
+      if (msg.type === "YOUTUBE_COMPLETE") {
+        return Promise.resolve({
+          ok: false,
+          body: { reason: "non_japanese_language:en" },
+          entry: {
+            videoId: "testVid1234",
+            status: "rejected",
+            serverReason: "non_japanese_language:en",
+            key: "k2",
+          },
+        });
+      }
+      return Promise.resolve({ ok: true, entry: null });
+    },
+  });
+  await hRej.flushMicrotasks();
+  await hRej.sendRuntimeToContent({ type: "FORCE_QUEUE", opts: { forceComplete: true } });
+  await hRej.flushMicrotasks();
+
+  const rejBadge = hRej.getBadge();
+  assert.ok(rejBadge);
+  assert.equal(hRej.getBadgeMessage(), "LiT · Rejected: non-Japanese");
+  assert.equal(rejBadge.hidden, false);
+
+  hRej.advanceTime(5000);
+  assert.equal(rejBadge.hidden, false);
+  assert.equal(rejBadge.style.opacity, "1");
+
+  hRej.advanceTime(3000);
+  assert.equal(rejBadge.style.opacity, "0");
+  assert.equal(rejBadge.hidden, true);
+
+  // 3) Queued offline & Logged 18 min copy
+  const hCopy = createContentHarness({
+    video: { tagName: "VIDEO", currentTime: 1080, duration: 1080, paused: false, ended: true, playbackRate: 1 },
+    storage: { showStatusToast: true },
+    onSendMessage(msg) {
+      if (msg.type === "YOUTUBE_COMPLETE") {
+        return Promise.resolve({
+          ok: true,
+          entry: {
+            videoId: "testVid1234",
+            status: "pending",
+            serverReason: "queued_offline",
+            key: "k3",
+          },
+        });
+      }
+      return Promise.resolve({ ok: true, entry: null });
+    },
+  });
+  await hCopy.flushMicrotasks();
+  await hCopy.sendRuntimeToContent({ type: "FORCE_QUEUE", opts: { forceComplete: true } });
+  await hCopy.flushMicrotasks();
+  assert.equal(hCopy.getBadgeMessage(), "LiT · Queued offline");
+
+  // Complete with 18 min (1080s) duration
+  const h18 = createContentHarness({
+    video: { tagName: "VIDEO", currentTime: 1080, duration: 1080, paused: false, ended: true, playbackRate: 1 },
+    storage: { showStatusToast: true },
+  });
+  await h18.flushMicrotasks();
+  await h18.sendRuntimeToContent({ type: "FORCE_QUEUE", opts: { forceComplete: true } });
+  await h18.flushMicrotasks();
+  assert.equal(h18.getBadgeMessage(), "LiT · Logged 18 min");
+});
+
+test("toast reparents into document.fullscreenElement on fullscreenchange and back on exit", async () => {
+  const h = createContentHarness({ storage: { showStatusToast: true } });
+  await h.flushMicrotasks();
+
+  await h.sendRuntimeToContent({ type: "FORCE_QUEUE", opts: { forceComplete: true } });
+  await h.flushMicrotasks();
+
+  const badge = h.getBadge();
+  assert.ok(badge);
+  assert.equal(badge.parentNode, h.documentElement, "initially mounted in documentElement");
+
+  const playerFs = h.makeElement("div");
+  h.setFullscreenElement(playerFs);
+  assert.equal(
+    badge.parentNode,
+    playerFs,
+    "fullscreenchange must reparent toast into document.fullscreenElement"
+  );
+
+  h.setFullscreenElement(null);
+  assert.equal(
+    badge.parentNode,
+    h.documentElement,
+    "exiting fullscreen must reparent toast back into document.documentElement"
+  );
+
+  // Also test creation directly while already fullscreen
+  const hFsInit = createContentHarness({
+    storage: { showStatusToast: true },
+    startFullscreen: true,
+  });
+  await hFsInit.flushMicrotasks();
+  await hFsInit.sendRuntimeToContent({ type: "FORCE_QUEUE", opts: { forceComplete: true } });
+  await hFsInit.flushMicrotasks();
+  assert.equal(
+    hFsInit.getBadge().parentNode,
+    hFsInit.initialFsEl,
+    "toast created during fullscreen mounts directly inside fullscreenElement"
+  );
+});
+
+test("toast respects prefers-reduced-motion with 0ms transition and instant hide", async () => {
+  const h = createContentHarness({
+    storage: { showStatusToast: true },
+    reducedMotion: true,
   });
   await h.flushMicrotasks();
 
@@ -387,18 +584,65 @@ test("error toast lingers 8s before fading out", async () => {
 
   const badge = h.getBadge();
   assert.ok(badge);
-  assert.equal(badge.textContent, "IT · Log error");
+  assert.equal(badge.style.transition, "opacity 0ms");
   assert.equal(badge.hidden, false);
 
-  // Still visible at 5000ms (> 4s normal duration)
-  h.advanceTime(5000);
-  assert.equal(badge.hidden, false);
+  // Still fully opaque just before 4000ms (no 250ms fade-out ramp)
+  h.advanceTime(3900);
   assert.equal(badge.style.opacity, "1");
+  assert.equal(badge.hidden, false);
 
-  // Hidden at 8000ms
-  h.advanceTime(3000);
+  // Instant hide at 4000ms
+  h.advanceTime(100);
   assert.equal(badge.style.opacity, "0");
   assert.equal(badge.hidden, true);
+});
+
+test("toast pauses auto-fade on hover/focus, resumes on leave/blur, and dismisses via button or Escape", async () => {
+  const h = createContentHarness({ storage: { showStatusToast: true } });
+  await h.flushMicrotasks();
+
+  await h.sendRuntimeToContent({ type: "FORCE_QUEUE", opts: { forceComplete: true } });
+  await h.flushMicrotasks();
+
+  const badge = h.getBadge();
+  const dismissBtn = h.getBadgeDismiss();
+  assert.ok(badge && dismissBtn);
+  assert.equal(dismissBtn.tagName, "BUTTON");
+  assert.equal(dismissBtn.type, "button");
+  assert.equal(dismissBtn.getAttribute("aria-label"), "Dismiss notification");
+  assert.equal(dismissBtn.textContent, "×");
+
+  // Hover at 2000ms -> pauses auto-fade indefinitely while hovered
+  h.advanceTime(2000);
+  badge.dispatch("mouseenter");
+  h.advanceTime(10_000);
+  assert.equal(badge.hidden, false, "toast must stay visible while hovered");
+  assert.equal(badge.style.opacity, "1");
+
+  // Mouse leaves -> resumes remaining ~2000ms fade
+  badge.dispatch("mouseleave");
+  h.advanceTime(1000);
+  assert.equal(badge.hidden, false, "still visible midway through resumed timer");
+  h.advanceTime(1500);
+  assert.equal(badge.hidden, true, "hides after resumed remaining duration");
+
+  // Focus pause + dedicated dismiss button
+  await h.sendRuntimeToContent({ type: "FORCE_QUEUE", opts: { forceComplete: true } });
+  await h.flushMicrotasks();
+  assert.equal(badge.hidden, false);
+  badge.dispatch("focusin");
+  h.advanceTime(10_000);
+  assert.equal(badge.hidden, false, "toast must stay visible while focused");
+  dismissBtn.click();
+  assert.equal(badge.hidden, true, "dedicated dismiss button hides toast immediately");
+
+  // Escape key dismiss when focused
+  await h.sendRuntimeToContent({ type: "FORCE_QUEUE", opts: { forceComplete: true } });
+  await h.flushMicrotasks();
+  assert.equal(badge.hidden, false);
+  badge.dispatch("keydown", { key: "Escape" });
+  assert.equal(badge.hidden, true, "Escape key hides toast immediately");
 });
 
 test("showStatusToast=false never creates or shows the on-page badge; live storage toggle hides active toast", async () => {

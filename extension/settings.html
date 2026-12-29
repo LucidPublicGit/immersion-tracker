@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="dark" />
     <title>Lucid Immersion — Settings</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -14,11 +14,18 @@
           <img src="icons/icon-48.png" width="32" height="32" alt="" />
         </div>
         <div class="brand-text">
-          <strong>Lucid Immersion</strong>
+          <h1>Lucid Immersion</h1>
           <span>Settings</span>
         </div>
         <div class="topbar-actions">
-          <div id="serverChip" class="server-chip warn">…</div>
+          <span id="settingsSaveState" class="server-chip" role="status" aria-live="polite" hidden></span>
+          <button
+            type="button"
+            id="serverChip"
+            class="server-chip warn"
+            title="Tracker server status: checking — click to refresh"
+            aria-label="Tracker server status: checking — click to refresh"
+          >…</button>
           <button
             type="button"
             id="openHistory"
@@ -35,7 +42,7 @@
       </header>
 
       <main class="page">
-        <p class="hint" style="margin:0 0 0.75rem">
+        <p class="hint hint-lead">
           Advanced options for the YouTube extension. Changes auto-save to this browser only
           (<code>storage.local</code>). Open the toolbar popup for live watch status.
         </p>
@@ -43,10 +50,10 @@
         <!-- Who can log -->
         <details class="settings-block detect-panel warn" id="secViewer" open>
           <summary>
-            <span class="sum-left">
+            <h2 class="sum-left">
               Who can log (you)
               <span class="sum-hint">detect + viewer list</span>
-            </span>
+            </h2>
           </summary>
           <div class="panel-b">
             <div id="detected" class="detect-main">Not checked yet</div>
@@ -62,7 +69,7 @@
               </button>
             </div>
 
-            <label class="field" style="margin-top:0.75rem">Only log when signed in as
+            <label class="field field-spaced">Only log when signed in as
               <textarea id="allowedViewers" placeholder="@YourHandle or UCxxxxxxxx"></textarea>
             </label>
             <p class="hint">
@@ -71,7 +78,7 @@
             </p>
             <label class="field" for="historyAuthUser">History import account
               <select id="historyAuthUser">
-                <option value="">Auto — the account YouTube is using</option>
+                <option value="">Auto — match the viewer list</option>
               </select>
             </label>
             <p class="hint" id="historyAccountHint">
@@ -85,7 +92,7 @@
         <!-- Channel filters -->
         <details class="settings-block" id="secChannels" open>
           <summary>
-            <span class="sum-left">Which channels auto-log</span>
+            <h2 class="sum-left">Which channels auto-log</h2>
           </summary>
           <div class="panel-b">
             <div class="radio-row">
@@ -106,6 +113,9 @@
               <textarea id="channelAllowlist" placeholder="@ComprehensibleJapanese&#10;UCxxxxxxxx"></textarea>
             </label>
             <p class="hint">Only used in Allowlist only mode.</p>
+            <div id="allowlistEmptyWarn" class="queue-banner" role="alert" hidden>
+              Allowlist only mode is active, but your uploader allowlist is empty — no channels will auto-log until you add one.
+            </div>
 
             <label class="field">Uploader blocklist
               <textarea id="channelBlocklist" placeholder="@SomeEnglishChannel"></textarea>
@@ -116,20 +126,25 @@
               <textarea id="videoBlocklist" placeholder="dQw4w9WgXcQ"></textarea>
             </label>
             <p class="hint">Single-video skips. Toggle from the popup while watching.</p>
+
+            <div id="serverRulesSummary" class="import-meta" aria-live="polite">
+              <div class="server-rules-title">Active server rules</div>
+              <div id="serverRulesBody" class="hint">Not synced from server yet.</div>
+            </div>
           </div>
         </details>
 
         <!-- Content filters -->
         <details class="settings-block" id="secContent" open>
           <summary>
-            <span class="sum-left">Content filters</span>
+            <h2 class="sum-left">Content filters</h2>
           </summary>
           <div class="panel-b">
             <label class="row-check">
               <input id="preferJapanese" type="checkbox" checked />
               Japanese only (skip English &amp; other languages)
             </label>
-            <p class="hint">Uses captions/audio language from the page. Title Japanese characters count as Japanese when unknown.</p>
+            <p class="hint" id="preferJapaneseHint">Uses captions/audio language from the page. Title Japanese characters count as Japanese when unknown.</p>
 
             <label class="field">When language is unknown
               <select id="languageUnknownPolicy">
@@ -153,28 +168,85 @@
             <p class="hint" id="skipMusicHint">Skips videos categorized as Music by YouTube.</p>
             <p class="hint">These apply to every video globally.</p>
 
-            <label class="field" for="minDurationSeconds">Minimum video length (seconds)
+            <label class="field" for="minDurationSeconds">
+              <span class="field-label-row">
+                <span>Minimum video length (seconds)</span>
+                <span class="live" id="minDurationEquiv">1 min</span>
+              </span>
               <input id="minDurationSeconds" type="number" min="0" max="36000" step="1" value="60" />
             </label>
             <p class="hint">0 = no minimum. Default 60 skips very short clips (by duration).</p>
 
-            <label class="field" for="minWatchedSeconds">Minimum watch time (seconds)
+            <label class="field" for="minWatchedSeconds">
+              <span class="field-label-row">
+                <span>Minimum watch time (seconds)</span>
+                <span class="live" id="minWatchedEquiv">5 min</span>
+              </span>
               <input id="minWatchedSeconds" type="number" min="0" max="36000" step="1" value="300" />
             </label>
             <p class="hint">In addition to the % threshold. Default 300 (5 min). 0 = ratio only. Videos shorter than this can never auto-log.</p>
           </div>
         </details>
 
+        <!-- Mobile / TV history catch-up (static to prevent post-load layout shift) -->
+        <details class="settings-block" id="secHistoryAutoScan" open>
+          <summary>
+            <h2 class="sum-left">
+              Mobile / TV history catch-up
+              <span class="sum-hint">scheduled scan, badge &amp; /queue auto-forward</span>
+            </h2>
+          </summary>
+          <div class="panel-b">
+            <label class="row-check">
+              <input id="historyAutoScanEnabled" type="checkbox" />
+              Periodic watch history catch-up scan (shows badge count)
+            </label>
+            <p class="hint">
+              Uses browser alarms to periodically scan YouTube watch history in the background, excludes already-logged videos via the server, and displays the count of new ready videos on the extension icon for 1-click approval in Activity → From history.
+            </p>
+            <label class="field" for="historyAutoScanHours">Scan interval (hours)
+              <input id="historyAutoScanHours" type="number" min="1" max="72" step="1" value="6" />
+            </label>
+            <p class="hint" id="historyAutoScanMeta">Disabled.</p>
+
+            <p class="hint"><strong>Auto-forward to /queue Inbox</strong></p>
+            <label class="row-check">
+              <input id="historyAutoForwardEnabled" type="checkbox" />
+              Automatically send eligible Japanese history watches to the /queue Inbox
+            </label>
+            <label class="row-check" id="rowAutoForwardUnknown">
+              <input id="historyAutoForwardUnknownProgress" type="checkbox" disabled />
+              Include mobile/TV watches with unknown progress (trusted/learned channels or high-confidence Japanese; marked Unfinished for review)
+            </label>
+            <label class="row-check" id="rowAutoForwardTrusted">
+              <input id="historyAutoForwardTrustedAuto" type="checkbox" disabled />
+              Finished watches from server-trusted channels skip review (Tadoku auto)
+            </label>
+            <p class="hint">
+              Runs on the scan interval above (and once at browser start if a scan was missed). Never forwards Shorts, live streams, blocked channels, non-Japanese or too-short videos. If the tracker server is unreachable, nothing is sent.
+            </p>
+            <p class="hint" id="historyAutoForwardMeta">Auto-forward off. Enable to send eligible phone/TV watches to the /queue Inbox automatically.</p>
+            <div class="buttons tight">
+              <button type="button" id="runHistoryAutoScanNow" class="secondary mini">Scan history now</button>
+            </div>
+          </div>
+        </details>
+
         <!-- Logging + connection -->
         <details class="settings-block" id="secConnection" open>
           <summary>
-            <span class="sum-left">Logging &amp; connection</span>
+            <h2 class="sum-left">Logging &amp; connection</h2>
           </summary>
           <div class="panel-b">
-            <label class="field">Server URL
-              <input id="serverUrl" type="text" placeholder="http://127.0.0.1:8000" autocomplete="off" />
+            <label class="field" for="serverUrl">Server URL
+              <input id="serverUrl" type="text" placeholder="http://127.0.0.1:8000" autocomplete="off" aria-describedby="serverUrlError" />
             </label>
-            <p class="hint">
+            <p class="hint" id="serverUrlError" role="alert" hidden></p>
+            <div id="hostPermissionBanner" class="queue-banner" role="alert" hidden>
+              <span id="hostPermissionText">Host permission required</span>
+              <button type="button" id="grantHostPermission" class="secondary mini">Grant access</button>
+            </div>
+            <p class="hint" id="serverUrlHint">
               Base URL of the running tracker. When the app is on the Mac mini, use its
                 HTTPS Tailscale URL. Remote trackers require HTTPS; HTTP is allowed only on localhost.
                 <code>127.0.0.1:8000</code> is only for a tracker running on this PC.
@@ -210,7 +282,15 @@
               </span>
             </label>
             <div class="threshold-row">
-              <input id="thresholdRange" type="range" min="50" max="100" step="1" value="90" />
+              <input
+                id="thresholdRange"
+                type="range"
+                min="50"
+                max="100"
+                step="1"
+                value="90"
+                aria-label="Minimum watch threshold percentage"
+              />
               <input id="thresholdPct" type="number" min="50" max="100" step="1" value="90" />
               <span class="unit">%</span>
             </div>
@@ -232,16 +312,16 @@
               <button id="save" type="button">Save all</button>
               <button id="test" type="button" class="secondary">Test server</button>
             </div>
-            <div id="status" class="status-line"></div>
+            <div id="status" class="status-line" role="status" aria-live="polite"></div>
           </div>
         </details>
 
         <div class="links">
           <a href="privacy.html">Privacy</a>
-          <a href="#" id="linkHistory">Activity history</a>
-          <a id="linkHome" href="#" target="_blank" rel="noopener">Dashboard</a>
-          <a id="linkQueue" href="#" target="_blank" rel="noopener">Tadoku queue</a>
-          <a id="linkLogs" href="#" target="_blank" rel="noopener">Tracker logs</a>
+          <a href="history.html#activity" id="linkHistory">Activity history</a>
+          <a id="linkHome" href="http://127.0.0.1:8000/" target="_blank" rel="noopener">Dashboard</a>
+          <a id="linkQueue" href="http://127.0.0.1:8000/queue" target="_blank" rel="noopener">Tadoku queue</a>
+          <a id="linkLogs" href="http://127.0.0.1:8000/api/logs?source=youtube&limit=20" target="_blank" rel="noopener">Tracker logs</a>
         </div>
         <p class="footer-note">Lucid Immersion Tracker · YouTube extension settings</p>
       </main>

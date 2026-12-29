@@ -46,7 +46,7 @@ class YouTubeRulesUpdateIn(BaseModel):
 class YouTubeChannelRuleActionIn(BaseModel):
     channel_id: str = Field(..., min_length=1, max_length=128)
     channel_title: str = Field(default="", max_length=256)
-    action: Literal["block", "trust", "allow", "clear"]
+    action: Literal["block", "unblock", "trust", "allow", "clear"]
     skip_pending: bool = False
 
 
@@ -470,6 +470,37 @@ def _apply_channel_rule_action(
     db_rules = _load_db_rules(db, yd)
 
     existing_label = _get_label_ci(db_rules["channel_labels"], cid)
+    prev_trusted_entry = next(
+        (
+            tc
+            for tc in db_rules["trusted_channels"]
+            if tc["channel_id"].lower() == cid.lower()
+        ),
+        None,
+    )
+    prev_blocklist = _merge_list_with_tombstones(
+        yd["channel_blocklist"],
+        db_rules["channel_blocklist"],
+        db_rules["removed_yaml_blocklist"],
+    )
+    prev_allowlist = _merge_list_with_tombstones(
+        yd["channel_allowlist"],
+        db_rules["channel_allowlist"],
+        db_rules["removed_yaml_allowlist"],
+    )
+    prev_blocked = _contains_ci(prev_blocklist, cid)
+    prev_allowlisted = (not prev_blocked) and _contains_ci(prev_allowlist, cid)
+    prev_trusted = (not prev_blocked) and (prev_trusted_entry is not None)
+    prev_label = existing_label or (
+        str(prev_trusted_entry.get("title") or "").strip() if prev_trusted_entry else ""
+    )
+    previous_state = {
+        "trusted": bool(prev_trusted),
+        "allowlisted": bool(prev_allowlisted),
+        "blocked": bool(prev_blocked),
+        "label": prev_label,
+    }
+
     if title:
         _set_label_ci(db_rules["channel_labels"], cid, title)
     elif not existing_label:
@@ -480,6 +511,8 @@ def _apply_channel_rule_action(
     resolved_title = title or existing_label
 
     skipped_count = 0
+    skipped_log_ids: list[int] = []
+    skipped_entries: list[dict[str, Any]] = []
 
     if body.action == "block":
         if not _contains_ci(db_rules["channel_blocklist"], cid):
@@ -513,14 +546,34 @@ def _apply_channel_rule_action(
                     ),
                     func.lower(LogEntry.series_key) == target_series_key,
                 )
+                .order_by(LogEntry.id.asc())
                 .all()
             )
             now = utcnow()
             for entry in open_logs:
+                skipped_log_ids.append(int(entry.id))
+                skipped_entries.append(
+                    {
+                        "id": int(entry.id),
+                        "tadoku_status": str(
+                            entry.tadoku_status or TadokuStatus.PENDING.value
+                        ),
+                        "tadoku_mode": str(
+                            entry.tadoku_mode or TadokuMode.PENDING.value
+                        ),
+                    }
+                )
                 entry.tadoku_status = TadokuStatus.SKIPPED.value
                 entry.tadoku_mode = TadokuMode.NEVER.value
                 entry.updated_at = now
                 skipped_count += 1
+
+    elif body.action == "unblock":
+        db_rules["channel_blocklist"] = _remove_ci(db_rules["channel_blocklist"], cid)
+        if _contains_ci(yd["channel_blocklist"], cid) and not _contains_ci(
+            db_rules["removed_yaml_blocklist"], cid
+        ):
+            db_rules["removed_yaml_blocklist"].append(cid)
 
     elif body.action == "trust":
         db_rules["channel_blocklist"] = _remove_ci(db_rules["channel_blocklist"], cid)
@@ -585,6 +638,9 @@ def _apply_channel_rule_action(
         "channel_id": cid,
         "channel_title": resolved_title,
         "skipped_count": skipped_count,
+        "skipped_log_ids": skipped_log_ids,
+        "skipped_entries": skipped_entries,
+        "previous_state": previous_state,
         "rules": _build_rules_api_response(db),
     }
 
@@ -720,7 +776,7 @@ def post_settings_youtube_channel_rule(
     body: YouTubeChannelRuleActionIn,
     db: Session = Depends(get_db),
 ):
-    """Apply a 1-click channel rule action (block/trust/allow/clear) from UI (behind UI Basic Auth)."""
+    """Apply a 1-click channel rule action (block/unblock/trust/allow/clear) from UI (behind UI Basic Auth)."""
     return _apply_channel_rule_action(db, body)
 
 

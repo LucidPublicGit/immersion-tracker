@@ -167,6 +167,7 @@ class MetricsOut(BaseModel):
     tadoku_pending: int
     tadoku_ready: int
     tadoku_pushed: int
+    tadoku_failed: int = 0
     by_content_type: dict[str, dict[str, float]]
     # unit -> sum of amounts (e.g. minutes, characters, pages)
     by_unit: dict[str, float]

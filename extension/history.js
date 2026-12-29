@@ -94,11 +94,22 @@ async function load() {
   }
 }
 
-document.getElementById("refreshHistory").addEventListener("click", () => {
-  runtimeSend({ type: "LOCAL_LOG_FLUSH" }).finally(() => {
-    refreshServerAndHistory();
+const refreshHistoryBtn = document.getElementById("refreshHistory");
+if (refreshHistoryBtn) {
+  refreshHistoryBtn.addEventListener("click", async () => {
+    if (refreshHistoryBtn.disabled) return;
+    const origLabel = refreshHistoryBtn.textContent || "Refresh";
+    refreshHistoryBtn.disabled = true;
+    refreshHistoryBtn.textContent = "Refreshing…";
+    try {
+      await Promise.resolve(runtimeSend({ type: "LOCAL_LOG_FLUSH" })).catch(() => {});
+      await Promise.resolve(refreshServerAndHistory());
+    } finally {
+      refreshHistoryBtn.disabled = false;
+      refreshHistoryBtn.textContent = origLabel;
+    }
   });
-});
+}
 document.getElementById("clearHistory").addEventListener("click", () => clearHistoryList());
 document.getElementById("retryAllPending").addEventListener("click", () => retryAllPending());
 const queueBannerRetry = document.getElementById("queueBannerRetry");

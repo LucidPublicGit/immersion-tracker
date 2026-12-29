@@ -1,7 +1,7 @@
 /* global
   loadSettingsIntoCache, applyConfigToForm, updateDashboardLinks,
   runtimeSend, wireNavButtons, setStatus, setServerChip, checkServerHealth,
-  storageGet, storageSet,
+  storageGet, storageSet, renderStatusWithUndo,
   openHistoryPage, openSettingsPage, openImportPage, cachedSettings,
   grantConfiguredServer, validRuleChannelId, syncChannelRuleToServer,
   patchCachedServerYoutubeRules, addTokensToList, removeTokensFromList, trackerFetch
@@ -155,16 +155,85 @@ async function persistRejectedVideoIds(videoIds) {
   return { ok: false, count: 0 };
 }
 
+async function unpersistRejectedVideoIds(videoIds) {
+  const ids = (Array.isArray(videoIds) ? videoIds : [videoIds])
+    .map((v) => String(v || "").trim())
+    .filter(Boolean);
+  if (!ids.length) return { ok: true, removed: 0 };
+
+  if (typeof runtimeSend === "function") {
+    try {
+      const res = await runtimeSend({ type: "HISTORY_UNREJECT", videoIds: ids });
+      if (res && res.ok) return res;
+    } catch (_) {}
+  }
+
+  // Fallback: remove directly from ytHistoryRejectedIds in storage.local
+  if (typeof storageGet === "function" && typeof storageSet === "function") {
+    try {
+      const data = await storageGet({ [HISTORY_REJECTED_KEY]: {} });
+      const raw = data && data[HISTORY_REJECTED_KEY];
+      const map = raw && typeof raw === "object" && !Array.isArray(raw) ? Object.assign({}, raw) : {};
+      let removed = 0;
+      for (const vid of ids) {
+        if (map[vid]) {
+          delete map[vid];
+          removed++;
+        }
+      }
+      await storageSet({ [HISTORY_REJECTED_KEY]: map });
+      return { ok: true, removed };
+    } catch (_) {}
+  }
+  return { ok: false, removed: 0 };
+}
+
+function restoreRemovedCandidates(removedReady, removedUnf) {
+  const readyIds = new Set(readyCandidates.map((c) => c.videoId));
+  for (const entry of removedReady || []) {
+    if (!entry || !entry.item || readyIds.has(entry.item.videoId)) continue;
+    const idx = Math.min(Math.max(0, entry.index), readyCandidates.length);
+    readyCandidates.splice(idx, 0, entry.item);
+    readyIds.add(entry.item.videoId);
+  }
+  const unfIds = new Set(unfinishedCandidates.map((c) => c.videoId));
+  for (const entry of removedUnf || []) {
+    if (!entry || !entry.item || unfIds.has(entry.item.videoId)) continue;
+    const idx = Math.min(Math.max(0, entry.index), unfinishedCandidates.length);
+    unfinishedCandidates.splice(idx, 0, entry.item);
+    unfIds.add(entry.item.videoId);
+  }
+}
+
 async function rejectCandidateImmediately(videoId) {
   const vid = String(videoId || "").trim();
   if (!vid) return;
+  const removedReady = [];
+  const removedUnf = [];
+  readyCandidates.forEach((c, index) => {
+    if (c.videoId === vid) removedReady.push({ index, item: c });
+  });
+  unfinishedCandidates.forEach((c, index) => {
+    if (c.videoId === vid) removedUnf.push({ index, item: c });
+  });
   readyCandidates = readyCandidates.filter((c) => c.videoId !== vid);
   unfinishedCandidates = unfinishedCandidates.filter((c) => c.videoId !== vid);
   renderList();
   syncImportBadgeCount();
   await persistRejectedVideoIds([vid]);
   await persistScanCache();
-  setImportStatus("Rejected — hidden on future scans.", "ok");
+  setImportStatus("Rejected — hidden on future scans.", "ok", {
+    label: "Undo",
+    timeoutMs: 9000,
+    onUndo: async () => {
+      await unpersistRejectedVideoIds([vid]);
+      restoreRemovedCandidates(removedReady, removedUnf);
+      renderList();
+      syncImportBadgeCount();
+      await persistScanCache();
+      setImportStatus("Restored rejected video.", "ok");
+    },
+  });
 }
 
 function addLocalToken(raw, value) {
@@ -188,19 +257,55 @@ function removeLocalToken(raw, value) {
     .join("\n");
 }
 
-function updateTrustedButtonsForChannel(channelId) {
+function updateTrustedButtonsForChannel(channelId, trusted) {
+  const isTrusted = trusted !== false;
   const key = normChannelKey(channelId);
   if (!key || typeof document.querySelectorAll !== "function") return;
   const btns = document.querySelectorAll("button.import-ch-trust");
   for (const btn of btns) {
     if (normChannelKey(btn.dataset && btn.dataset.channelId) === key) {
-      btn.textContent = "Trusted";
-      btn.classList.add("active", "is-trusted");
-      btn.disabled = true;
-      btn.setAttribute("aria-pressed", "true");
-      btn.title = "Trusted Japanese channel";
+      const chLabel = (btn.dataset && btn.dataset.channelLabel) || channelId;
+      if (isTrusted) {
+        btn.textContent = "Trusted";
+        btn.classList.add("active", "is-trusted");
+        btn.disabled = true;
+        btn.setAttribute("aria-pressed", "true");
+        btn.setAttribute("aria-label", "Trusted channel " + chLabel);
+        btn.title = "Trusted Japanese channel: " + chLabel;
+      } else {
+        btn.textContent = "Trust ch";
+        btn.classList.remove("active", "is-trusted");
+        btn.disabled = false;
+        btn.setAttribute("aria-pressed", "false");
+        btn.setAttribute("aria-label", "Trust channel " + chLabel);
+        btn.title = "Trust channel " + chLabel + " as Japanese (syncs to server)";
+      }
     }
   }
+}
+
+function localListHasChannel(raw, targetKey) {
+  if (!targetKey) return false;
+  const items = Array.isArray(raw)
+    ? raw
+    : String(raw || "")
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+  return items.some((item) => normChannelKey(item) === targetKey);
+}
+
+function serverRulesEntryKey(entry) {
+  const raw =
+    entry && typeof entry === "object"
+      ? entry.channel_id || entry.channelId || entry.id || ""
+      : entry;
+  return normChannelKey(raw);
+}
+
+function serverRulesListHasChannel(list, targetKey) {
+  if (!targetKey || !Array.isArray(list)) return false;
+  return list.some((entry) => serverRulesEntryKey(entry) === targetKey);
 }
 
 async function blockChannelFromImport(channelId, channelTitle) {
@@ -219,6 +324,17 @@ async function blockChannelFromImport(channelId, channelTitle) {
 
   const key = normChannelKey(cid);
   const label = String(channelTitle || "").trim() || cid;
+  let restoreTitle = String(channelTitle || "").trim();
+  let wasTrusted = trustedChannelIds.has(key);
+  let wasAllowlisted = false;
+  const removedReady = [];
+  const removedUnf = [];
+  readyCandidates.forEach((c, index) => {
+    if (normChannelKey(c.channelId) === key) removedReady.push({ index, item: c });
+  });
+  unfinishedCandidates.forEach((c, index) => {
+    if (normChannelKey(c.channelId) === key) removedUnf.push({ index, item: c });
+  });
 
   // Local-first immediate UI update: hide all rows from this channel across Ready & Unfinished.
   trustedChannelIds.delete(key);
@@ -227,34 +343,173 @@ async function blockChannelFromImport(channelId, channelTitle) {
   renderList();
   syncImportBadgeCount();
 
-  // Persist local channel blocklist immediately.
-  if (typeof storageGet === "function" && typeof storageSet === "function") {
+  // Persist local channel blocklist immediately (capturing prior local & server rules for Undo).
+  let prevStorage = null;
+  if (typeof storageGet === "function") {
     try {
       const stored = await storageGet({
         channelBlocklist: "",
         channelAllowlist: "",
         trustedChannels: "",
+        serverYoutubeRules: null,
       });
-      const nextBlock = addLocalToken(stored.channelBlocklist || "", cid);
-      const nextAllow = removeLocalToken(stored.channelAllowlist || "", cid);
-      const nextTrusted = removeLocalToken(
-        Array.isArray(stored.trustedChannels)
-          ? stored.trustedChannels.join("\n")
-          : stored.trustedChannels || "",
-        cid
-      );
-      await storageSet({
-        channelBlocklist: nextBlock,
-        channelAllowlist: nextAllow,
-        trustedChannels: nextTrusted,
-      });
+      const rules = stored && stored.serverYoutubeRules;
+      const localBlock = Array.isArray(stored.channelBlocklist)
+        ? stored.channelBlocklist.join("\n")
+        : stored.channelBlocklist || "";
+      const localAllow = Array.isArray(stored.channelAllowlist)
+        ? stored.channelAllowlist.join("\n")
+        : stored.channelAllowlist || "";
+      const localTrusted = Array.isArray(stored.trustedChannels)
+        ? stored.trustedChannels.join("\n")
+        : stored.trustedChannels || "";
+
+      if (
+        localListHasChannel(localTrusted, key) ||
+        serverRulesListHasChannel(rules && rules.trusted_channels, key)
+      ) {
+        wasTrusted = true;
+      }
+      if (
+        localListHasChannel(localAllow, key) ||
+        serverRulesListHasChannel(rules && rules.channel_allowlist, key)
+      ) {
+        wasAllowlisted = true;
+      }
+      if (!restoreTitle && rules && Array.isArray(rules.trusted_channels)) {
+        const match = rules.trusted_channels.find((e) => serverRulesEntryKey(e) === key);
+        if (match && typeof match === "object" && match.title) {
+          restoreTitle = String(match.title).trim();
+        }
+      }
+
+      prevStorage = {
+        channelBlocklist: localBlock,
+        channelAllowlist: localAllow,
+        trustedChannels: localTrusted,
+      };
+      if (typeof storageSet === "function") {
+        const nextBlock = addLocalToken(prevStorage.channelBlocklist, cid);
+        const nextAllow = removeLocalToken(prevStorage.channelAllowlist, cid);
+        const nextTrusted = removeLocalToken(prevStorage.trustedChannels, cid);
+        await storageSet({
+          channelBlocklist: nextBlock,
+          channelAllowlist: nextAllow,
+          trustedChannels: nextTrusted,
+        });
+      }
     } catch (_) {}
   }
   if (typeof patchCachedServerYoutubeRules === "function") {
-    await patchCachedServerYoutubeRules(cid, channelTitle || "", "block");
+    await patchCachedServerYoutubeRules(cid, restoreTitle, "block");
   }
   await persistScanCache();
-  setImportStatus("Blocked channel " + label + "…", "");
+
+  let undone = false;
+  const onUndoBlock = () => {
+    if (undone) return;
+    undone = true;
+    // Firefox requires host permission requests synchronously on the Undo click stack BEFORE any await.
+    let undoPermPromise = Promise.resolve(true);
+    if (typeof grantConfiguredServer === "function") {
+      try {
+        undoPermPromise = grantConfiguredServer();
+      } catch (_) {
+        undoPermPromise = Promise.resolve(false);
+      }
+    }
+    return (async () => {
+      if (wasTrusted) trustedChannelIds.add(key);
+      else trustedChannelIds.delete(key);
+      restoreRemovedCandidates(removedReady, removedUnf);
+      renderList();
+      syncImportBadgeCount();
+
+      if (typeof storageGet === "function" && typeof storageSet === "function") {
+        try {
+          const cur = await storageGet({
+            channelBlocklist: "",
+            channelAllowlist: "",
+            trustedChannels: "",
+          });
+          await storageSet({
+            channelBlocklist: prevStorage
+              ? prevStorage.channelBlocklist
+              : removeLocalToken(cur.channelBlocklist || "", cid),
+            channelAllowlist: prevStorage
+              ? prevStorage.channelAllowlist
+              : cur.channelAllowlist || "",
+            trustedChannels: prevStorage
+              ? prevStorage.trustedChannels
+              : Array.isArray(cur.trustedChannels)
+                ? cur.trustedChannels.join("\n")
+                : cur.trustedChannels || "",
+          });
+        } catch (_) {}
+      }
+      if (typeof patchCachedServerYoutubeRules === "function") {
+        if (wasTrusted) {
+          await patchCachedServerYoutubeRules(cid, restoreTitle, "trust");
+          if (wasAllowlisted) {
+            await patchCachedServerYoutubeRules(cid, restoreTitle, "allow");
+          }
+        } else if (wasAllowlisted) {
+          await patchCachedServerYoutubeRules(cid, restoreTitle, "allow");
+        } else {
+          await patchCachedServerYoutubeRules(cid, restoreTitle, "unblock");
+        }
+      }
+      await persistScanCache();
+
+      if (typeof syncChannelRuleToServer === "function") {
+        const restoreActions = [];
+        if (wasTrusted) {
+          restoreActions.push("trust");
+          if (wasAllowlisted) restoreActions.push("allow");
+        } else if (wasAllowlisted) {
+          restoreActions.push("allow");
+        } else {
+          restoreActions.push("unblock");
+        }
+
+        let syncRes = { ok: true };
+        for (let i = 0; i < restoreActions.length; i++) {
+          const act = restoreActions[i];
+          syncRes = await syncChannelRuleToServer({
+            channelId: cid,
+            channelTitle: restoreTitle,
+            action: act,
+            skipPending: false,
+            permissionPromise: undoPermPromise,
+            skipPull: i < restoreActions.length - 1,
+          });
+          if (act === "unblock" && syncRes && !syncRes.ok && syncRes.status === 422) {
+            // Backwards-compatibility fallback for older servers without action="unblock"
+            syncRes = await syncChannelRuleToServer({
+              channelId: cid,
+              channelTitle: restoreTitle,
+              action: "clear",
+              skipPending: false,
+              permissionPromise: undoPermPromise,
+              skipPull: false,
+            });
+          }
+          if (!syncRes || !syncRes.ok) break;
+        }
+        if (syncRes && syncRes.ok) {
+          setImportStatus("Undid block for " + label + " (synced to server).", "ok");
+        } else {
+          const reason = (syncRes && syncRes.shortReason) || "server offline";
+          setImportStatus("Undid block for " + label + " locally (" + reason + ").", "");
+        }
+      } else {
+        setImportStatus("Undid block for " + label + ".", "ok");
+      }
+    })();
+  };
+
+  const undoOpts = { label: "Undo", timeoutMs: 9000, onUndo: onUndoBlock };
+  setImportStatus("Blocked channel " + label + "…", "", undoOpts);
 
   if (typeof syncChannelRuleToServer === "function") {
     const syncRes = await syncChannelRuleToServer({
@@ -264,14 +519,15 @@ async function blockChannelFromImport(channelId, channelTitle) {
       skipPending: true,
       permissionPromise,
     });
+    if (undone) return;
     if (syncRes && syncRes.ok) {
-      setImportStatus("Blocked channel " + label + " (synced to server).", "ok");
+      setImportStatus("Blocked channel " + label + " (synced to server).", "ok", undoOpts);
     } else {
       const reason = (syncRes && syncRes.shortReason) || "server offline";
-      setImportStatus("Blocked channel " + label + " locally (" + reason + ").", "");
+      setImportStatus("Blocked channel " + label + " locally (" + reason + ").", "", undoOpts);
     }
-  } else {
-    setImportStatus("Blocked channel " + label + " locally.", "ok");
+  } else if (!undone) {
+    setImportStatus("Blocked channel " + label + " locally.", "ok", undoOpts);
   }
 }
 
@@ -291,11 +547,13 @@ async function trustChannelFromImport(channelId, channelTitle) {
 
   const key = normChannelKey(cid);
   const label = String(channelTitle || "").trim() || cid;
+  const wasTrusted = trustedChannelIds.has(key);
 
   // Local-first immediate UI update: mark all rows from this channel as Trusted.
   trustedChannelIds.add(key);
-  updateTrustedButtonsForChannel(cid);
+  updateTrustedButtonsForChannel(cid, true);
 
+  let prevStorage = null;
   if (typeof storageGet === "function" && typeof storageSet === "function") {
     try {
       const stored = await storageGet({
@@ -304,17 +562,19 @@ async function trustChannelFromImport(channelId, channelTitle) {
         channelMode: "all",
         trustedChannels: "",
       });
+      prevStorage = {
+        channelBlocklist: stored.channelBlocklist || "",
+        channelAllowlist: stored.channelAllowlist || "",
+        trustedChannels: Array.isArray(stored.trustedChannels)
+          ? stored.trustedChannels.join("\n")
+          : stored.trustedChannels || "",
+      };
       const patch = {
-        channelBlocklist: removeLocalToken(stored.channelBlocklist || "", cid),
-        trustedChannels: addLocalToken(
-          Array.isArray(stored.trustedChannels)
-            ? stored.trustedChannels.join("\n")
-            : stored.trustedChannels || "",
-          cid
-        ),
+        channelBlocklist: removeLocalToken(prevStorage.channelBlocklist, cid),
+        trustedChannels: addLocalToken(prevStorage.trustedChannels, cid),
       };
       if (stored.channelMode === "allowlist") {
-        patch.channelAllowlist = addLocalToken(stored.channelAllowlist || "", cid);
+        patch.channelAllowlist = addLocalToken(prevStorage.channelAllowlist, cid);
       }
       await storageSet(patch);
     } catch (_) {}
@@ -322,7 +582,71 @@ async function trustChannelFromImport(channelId, channelTitle) {
   if (typeof patchCachedServerYoutubeRules === "function") {
     await patchCachedServerYoutubeRules(cid, channelTitle || "", "trust");
   }
-  setImportStatus("Trusted channel " + label + "…", "");
+
+  let undone = false;
+  const onUndoTrust = () => {
+    if (undone) return;
+    undone = true;
+    // Firefox requires host permission requests synchronously on the Undo click stack BEFORE any await.
+    let undoPermPromise = Promise.resolve(true);
+    if (typeof grantConfiguredServer === "function") {
+      try {
+        undoPermPromise = grantConfiguredServer();
+      } catch (_) {
+        undoPermPromise = Promise.resolve(false);
+      }
+    }
+    return (async () => {
+      if (!wasTrusted) {
+        trustedChannelIds.delete(key);
+        updateTrustedButtonsForChannel(cid, false);
+      }
+      if (typeof storageGet === "function" && typeof storageSet === "function") {
+        try {
+          const cur = await storageGet({
+            channelBlocklist: "",
+            channelAllowlist: "",
+            trustedChannels: "",
+          });
+          await storageSet({
+            channelBlocklist: prevStorage ? prevStorage.channelBlocklist : cur.channelBlocklist || "",
+            channelAllowlist: prevStorage ? prevStorage.channelAllowlist : cur.channelAllowlist || "",
+            trustedChannels: prevStorage
+              ? prevStorage.trustedChannels
+              : removeLocalToken(
+                  Array.isArray(cur.trustedChannels)
+                    ? cur.trustedChannels.join("\n")
+                    : cur.trustedChannels || "",
+                  cid
+                ),
+          });
+        } catch (_) {}
+      }
+      if (typeof patchCachedServerYoutubeRules === "function") {
+        await patchCachedServerYoutubeRules(cid, channelTitle || "", "clear");
+      }
+      if (typeof syncChannelRuleToServer === "function") {
+        const syncRes = await syncChannelRuleToServer({
+          channelId: cid,
+          channelTitle: channelTitle || "",
+          action: "clear",
+          skipPending: false,
+          permissionPromise: undoPermPromise,
+        });
+        if (syncRes && syncRes.ok) {
+          setImportStatus("Undid trust for " + label + " (synced to server).", "ok");
+        } else {
+          const reason = (syncRes && syncRes.shortReason) || "server offline";
+          setImportStatus("Undid trust for " + label + " locally (" + reason + ").", "");
+        }
+      } else {
+        setImportStatus("Undid trust for " + label + ".", "ok");
+      }
+    })();
+  };
+
+  const undoOpts = { label: "Undo", timeoutMs: 9000, onUndo: onUndoTrust };
+  setImportStatus("Trusted channel " + label + "…", "", undoOpts);
 
   if (typeof syncChannelRuleToServer === "function") {
     const syncRes = await syncChannelRuleToServer({
@@ -332,14 +656,15 @@ async function trustChannelFromImport(channelId, channelTitle) {
       skipPending: false,
       permissionPromise,
     });
+    if (undone) return;
     if (syncRes && syncRes.ok) {
-      setImportStatus("Trusted channel " + label + " (synced to server).", "ok");
+      setImportStatus("Trusted channel " + label + " (synced to server).", "ok", undoOpts);
     } else {
       const reason = (syncRes && syncRes.shortReason) || "server offline";
-      setImportStatus("Trusted channel " + label + " locally (" + reason + ").", "");
+      setImportStatus("Trusted channel " + label + " locally (" + reason + ").", "", undoOpts);
     }
-  } else {
-    setImportStatus("Trusted channel " + label + " locally.", "ok");
+  } else if (!undone) {
+    setImportStatus("Trusted channel " + label + " locally.", "ok", undoOpts);
   }
 }
 
@@ -379,16 +704,70 @@ async function persistSectionCollapsed() {
   } catch (_) {}
 }
 
-function setImportStatus(text, kind) {
+let _importUndoTimer = null;
+
+function setImportStatus(text, kind, undoOpts) {
   const el =
     document.getElementById("importStatus") || document.getElementById("status");
   if (!el) {
-    setStatus(text, kind);
+    setStatus(text, kind, undoOpts);
     return;
   }
+  if (typeof renderStatusWithUndo === "function") {
+    renderStatusWithUndo(el, text, kind, undoOpts);
+    return;
+  }
+  // Standalone pure-DOM fallback when import.js is loaded without shared.js.
+  if (_importUndoTimer != null) {
+    try {
+      clearTimeout(_importUndoTimer);
+    } catch (_) {}
+    _importUndoTimer = null;
+  }
+  if (typeof el.replaceChildren === "function") el.replaceChildren();
   el.textContent = text || "";
-  el.classList.remove("ok", "err");
-  if (kind === "ok" || kind === "err") el.classList.add(kind);
+  if (el.classList) {
+    el.classList.remove("ok", "err", "has-undo");
+    if (kind === "ok" || kind === "err") el.classList.add(kind);
+  }
+  if (
+    undoOpts &&
+    typeof undoOpts.onUndo === "function" &&
+    typeof document !== "undefined" &&
+    typeof document.createElement === "function" &&
+    typeof el.appendChild === "function"
+  ) {
+    if (el.classList) el.classList.add("has-undo");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "secondary mini undo-btn";
+    if (btn.dataset) btn.dataset.action = "undo";
+    btn.textContent = undoOpts.label || "Undo";
+    let clicked = false;
+    btn.addEventListener("click", (ev) => {
+      if (clicked) return;
+      clicked = true;
+      btn.disabled = true;
+      if (_importUndoTimer != null) {
+        try {
+          clearTimeout(_importUndoTimer);
+        } catch (_) {}
+        _importUndoTimer = null;
+      }
+      undoOpts.onUndo(ev);
+    });
+    el.appendChild(btn);
+    if (typeof setTimeout === "function") {
+      const t = setTimeout(() => {
+        _importUndoTimer = null;
+        if (typeof el.replaceChildren === "function") el.replaceChildren();
+        el.textContent = text || "";
+        if (el.classList) el.classList.remove("has-undo");
+      }, Number(undoOpts.timeoutMs) > 0 ? Number(undoOpts.timeoutMs) : 9000);
+      if (t && typeof t.unref === "function") t.unref();
+      _importUndoTimer = t;
+    }
+  }
 }
 
 function fmtDuration(sec) {
@@ -446,6 +825,13 @@ function updateTabChrome() {
     );
     unfinishedBtn.tabIndex = activeTab === "unfinished" ? 0 : -1;
   }
+  const importPanel = document.getElementById("importPanel");
+  if (importPanel && typeof importPanel.setAttribute === "function") {
+    importPanel.setAttribute(
+      "aria-labelledby",
+      activeTab === "unfinished" ? "tabUnfinished" : "tabReady"
+    );
+  }
   const rc = document.getElementById("readyCount");
   if (rc) rc.textContent = String(readyCandidates.length);
   const uc = document.getElementById("unfinishedCount");
@@ -493,10 +879,22 @@ function updateSummary() {
   updateTabChrome();
   const list = activeList();
   const visible = visibleList();
+  const readyCounts = decisionCounts(readyCandidates);
+  const unfinishedCounts = decisionCounts(unfinishedCandidates);
   const { approve, reject, pending } = decisionCounts(list);
+  const compact = isCompactImport();
+
+  // Compact: only log ready approvals; full page can log both buckets
+  const approvePool = compact
+    ? readyCounts.approve
+    : readyCounts.approve + unfinishedCounts.approve;
+  const rejectPool = compact
+    ? 0
+    : readyCounts.reject + unfinishedCounts.reject;
+
   const sum = document.getElementById("decisionSummary");
   if (sum) {
-    if (isCompactImport()) {
+    if (compact) {
       sum.textContent =
         readyCandidates.length +
         " ready" +
@@ -509,21 +907,41 @@ function updateSummary() {
         searchQuery.trim() && visible.length !== list.length
           ? " · showing " + visible.length + " of " + list.length
           : "";
+      const otherName = activeTab === "unfinished" ? "Ready" : "Unfinished";
+      const otherCounts = activeTab === "unfinished" ? readyCounts : unfinishedCounts;
+      const otherBits = [];
+      if (otherCounts.approve > 0) otherBits.push(otherCounts.approve + " approve");
+      if (otherCounts.reject > 0) otherBits.push(otherCounts.reject + " reject");
+      const otherNote = otherBits.length
+        ? " · +" + otherBits.join(", ") + " in " + otherName + " (included in batch)"
+        : "";
       sum.textContent =
-        approve + " approve · " + reject + " reject · " + pending + " undecided (this tab)" + filterNote;
+        approve +
+        " approve · " +
+        reject +
+        " reject · " +
+        pending +
+        " undecided (this tab)" +
+        filterNote +
+        otherNote;
     }
   }
-  // Compact: only log ready approvals; full page can log both buckets
-  const approvePool = isCompactImport()
-    ? decisionCounts(readyCandidates).approve
-    : decisionCounts(allCandidates()).approve;
-  const rejectPool = isCompactImport()
-    ? 0
-    : decisionCounts(allCandidates()).reject;
   const batch = document.getElementById("batchLog");
-  if (batch) batch.disabled = logging || approvePool === 0;
+  if (batch) {
+    batch.disabled = logging || approvePool === 0;
+    if (compact) {
+      batch.textContent = approvePool > 0 ? "Log (" + approvePool + ")" : "Log";
+    } else {
+      batch.textContent =
+        approvePool > 0 ? "Log approved (" + approvePool + ")" : "Log approved";
+    }
+  }
   const rej = document.getElementById("saveRejects");
-  if (rej) rej.disabled = logging || rejectPool === 0;
+  if (rej) {
+    rej.disabled = logging || rejectPool === 0;
+    rej.textContent =
+      rejectPool > 0 ? "Save rejects (" + rejectPool + ")" : "Save rejects";
+  }
 }
 
 function findCandidate(videoId) {
@@ -649,6 +1067,9 @@ function renderList() {
     thumbWrap.target = "_blank";
     thumbWrap.rel = "noopener";
     thumbWrap.title = "Open on YouTube";
+    thumbWrap.tabIndex = -1;
+    thumbWrap.setAttribute("tabindex", "-1");
+    thumbWrap.setAttribute("aria-hidden", "true");
     const img = document.createElement("img");
     img.className = "import-thumb";
     img.alt = "";
@@ -716,122 +1137,119 @@ function renderList() {
       main.appendChild(bar);
     }
 
-    // Inline partial-minutes override for partial VODs / livestreams
-    const fullMin =
-      c.durationSeconds > 0
-        ? Math.round((Number(c.durationSeconds) / 60) * 10) / 10
-        : 0;
-    const minRow = document.createElement("div");
-    minRow.className = "import-partial-row";
-    minRow.style.display = "flex";
-    minRow.style.alignItems = "center";
-    minRow.style.gap = "0.35rem";
-    minRow.style.marginTop = "0.3rem";
-    minRow.style.fontSize = "11px";
+    const videoLabel = String(c.title || c.videoId || "video").trim();
 
-    const partialInputId =
-      "partialMin-" + String(c.videoId || "").replace(/[^A-Za-z0-9_-]/g, "");
-    const minLabel = document.createElement("label");
-    minLabel.textContent = "Log min:";
-    minLabel.htmlFor = partialInputId;
-    minLabel.setAttribute("for", partialInputId);
-    minLabel.style.opacity = "0.8";
+    // Inline partial-minutes override on full history.html page (kept off compact popup so more rows fit in 400px)
+    if (!compact) {
+      const fullMin =
+        c.durationSeconds > 0
+          ? Math.round((Number(c.durationSeconds) / 60) * 10) / 10
+          : 0;
+      const minRow = document.createElement("div");
+      minRow.className = "import-partial-row";
 
-    const minInput = document.createElement("input");
-    minInput.id = partialInputId;
-    minInput.type = "number";
-    minInput.className = "import-partial-input";
-    minInput.min = "0.5";
-    minInput.step = "0.5";
-    if (fullMin > 0) minInput.max = String(fullMin);
-    minInput.placeholder = fullMin > 0 ? String(fullMin) : "min";
-    minInput.title =
-      fullMin > 0
-        ? "Leave blank for full duration (" + fullMin + " min), or enter partial minutes"
-        : "Enter watched minutes to log a partial VOD / livestream";
-    minInput.style.width = "4.6rem";
-    minInput.style.padding = "2px 4px";
-    minInput.style.fontSize = "11px";
-    if (c.partialMinutes != null && Number(c.partialMinutes) > 0) {
-      minInput.value = String(c.partialMinutes);
-    }
+      const partialInputId =
+        "partialMin-" + String(c.videoId || "").replace(/[^A-Za-z0-9_-]/g, "");
+      const minLabel = document.createElement("label");
+      minLabel.className = "import-partial-label";
+      minLabel.textContent = "Log min:";
+      minLabel.htmlFor = partialInputId;
+      minLabel.setAttribute("for", partialInputId);
 
-    const minUnit = document.createElement("span");
-    minUnit.style.opacity = "0.75";
-    const updateMinNote = () => {
+      const minInput = document.createElement("input");
+      minInput.id = partialInputId;
+      minInput.type = "number";
+      minInput.className = "import-partial-input";
+      minInput.min = "0.5";
+      minInput.step = "0.5";
+      if (fullMin > 0) minInput.max = String(fullMin);
+      minInput.placeholder = fullMin > 0 ? String(fullMin) : "min";
+      minInput.title =
+        fullMin > 0
+          ? "Leave blank for full duration (" + fullMin + " min), or enter partial minutes"
+          : "Enter watched minutes to log a partial VOD / livestream";
       if (c.partialMinutes != null && Number(c.partialMinutes) > 0) {
-        minUnit.textContent =
-          fullMin > 0
-            ? "/ " + fullMin + " min (partial)"
-            : "min (partial)";
-      } else {
-        minUnit.textContent = fullMin > 0 ? "min (full)" : "min";
+        minInput.value = String(c.partialMinutes);
       }
-    };
-    updateMinNote();
 
-    minInput.addEventListener("input", () => {
-      const raw = minInput.value.trim();
-      if (!raw) {
-        c.partialMinutes = null;
-      } else {
-        const parsed = parseFloat(raw);
-        if (Number.isFinite(parsed) && parsed > 0) {
-          if (fullMin > 0 && parsed >= fullMin - 0.05) {
-            c.partialMinutes = null;
-          } else {
-            c.partialMinutes = Math.round(parsed * 100) / 100;
-          }
+      const minUnit = document.createElement("span");
+      minUnit.className = "import-partial-unit";
+      const updateMinNote = () => {
+        if (c.partialMinutes != null && Number(c.partialMinutes) > 0) {
+          minUnit.textContent =
+            fullMin > 0
+              ? "/ " + fullMin + " min (partial)"
+              : "min (partial)";
         } else {
-          c.partialMinutes = null;
+          minUnit.textContent = fullMin > 0 ? "min (full)" : "min";
         }
-      }
+      };
       updateMinNote();
-      schedulePersistScan();
-    });
 
-    minRow.appendChild(minLabel);
-    minRow.appendChild(minInput);
-    minRow.appendChild(minUnit);
-
-    const estMin =
-      c.watchedSeconds >= 60 && c.durationSeconds > 0
-        ? Math.round((Number(c.watchedSeconds) / 60) * 10) / 10
-        : 0;
-    if (estMin > 0 && fullMin > 0 && estMin < fullMin - 0.5) {
-      const useEstBtn = document.createElement("button");
-      useEstBtn.type = "button";
-      useEstBtn.className = "mini secondary";
-      useEstBtn.textContent = "Use ~" + estMin + "m";
-      useEstBtn.title = "Fill estimated watched minutes from history bar";
-      useEstBtn.addEventListener("click", () => {
-        c.partialMinutes = estMin;
-        minInput.value = String(estMin);
+      minInput.addEventListener("input", () => {
+        const raw = minInput.value.trim();
+        if (!raw) {
+          c.partialMinutes = null;
+        } else {
+          const parsed = parseFloat(raw);
+          if (Number.isFinite(parsed) && parsed > 0) {
+            if (fullMin > 0 && parsed >= fullMin - 0.05) {
+              c.partialMinutes = null;
+            } else {
+              c.partialMinutes = Math.round(parsed * 100) / 100;
+            }
+          } else {
+            c.partialMinutes = null;
+          }
+        }
         updateMinNote();
         schedulePersistScan();
       });
-      minRow.appendChild(useEstBtn);
+
+      minRow.appendChild(minLabel);
+      minRow.appendChild(minInput);
+      minRow.appendChild(minUnit);
+
+      const estMin =
+        c.watchedSeconds >= 60 && c.durationSeconds > 0
+          ? Math.round((Number(c.watchedSeconds) / 60) * 10) / 10
+          : 0;
+      if (estMin > 0 && fullMin > 0 && estMin < fullMin - 0.5) {
+        const useEstBtn = document.createElement("button");
+        useEstBtn.type = "button";
+        useEstBtn.className = "mini secondary";
+        useEstBtn.textContent = "Use ~" + estMin + "m";
+        useEstBtn.title = "Fill estimated watched minutes from history bar";
+        useEstBtn.setAttribute(
+          "aria-label",
+          "Use estimated " + estMin + " minutes for " + videoLabel
+        );
+        useEstBtn.addEventListener("click", () => {
+          c.partialMinutes = estMin;
+          minInput.value = String(estMin);
+          updateMinNote();
+          schedulePersistScan();
+        });
+        minRow.appendChild(useEstBtn);
+      }
+      main.appendChild(minRow);
     }
-    main.appendChild(minRow);
 
     const rowChannelId = ruleChannelId(c.channelId);
     if (rowChannelId) {
       const chRow = document.createElement("div");
       chRow.className = "import-channel-actions";
-      chRow.style.display = "flex";
-      chRow.style.alignItems = "center";
-      chRow.style.gap = "0.3rem";
-      chRow.style.marginTop = "0.25rem";
-      chRow.style.flexWrap = "wrap";
 
-      const chLabel = c.channelTitle || rowChannelId;
+      const chLabel = String(c.channelTitle || rowChannelId).trim();
 
       const blockBtn = document.createElement("button");
       blockBtn.type = "button";
       blockBtn.className = "mini secondary import-ch-block";
       blockBtn.dataset.channelAction = "block";
       blockBtn.dataset.channelId = rowChannelId;
+      blockBtn.dataset.channelLabel = chLabel;
       blockBtn.textContent = "Block ch";
+      blockBtn.setAttribute("aria-label", "Block channel " + chLabel);
       blockBtn.title =
         "Block channel " + chLabel + " (hides all videos from this channel and syncs to server)";
       blockBtn.addEventListener("click", () =>
@@ -842,16 +1260,19 @@ function renderList() {
       trustBtn.type = "button";
       trustBtn.dataset.channelAction = "trust";
       trustBtn.dataset.channelId = rowChannelId;
+      trustBtn.dataset.channelLabel = chLabel;
       if (isChannelTrusted(rowChannelId)) {
         trustBtn.className = "mini secondary active import-ch-trust is-trusted";
         trustBtn.textContent = "Trusted";
         trustBtn.disabled = true;
         trustBtn.setAttribute("aria-pressed", "true");
-        trustBtn.title = "Trusted Japanese channel";
+        trustBtn.setAttribute("aria-label", "Trusted channel " + chLabel);
+        trustBtn.title = "Trusted Japanese channel: " + chLabel;
       } else {
         trustBtn.className = "mini secondary import-ch-trust";
         trustBtn.textContent = "Trust ch";
         trustBtn.setAttribute("aria-pressed", "false");
+        trustBtn.setAttribute("aria-label", "Trust channel " + chLabel);
         trustBtn.title = "Trust channel " + chLabel + " as Japanese (syncs to server)";
       }
       trustBtn.addEventListener("click", () =>
@@ -885,16 +1306,14 @@ function renderList() {
       btn.dataset.decision = dec;
       const ariaName =
         dec === "approve"
-          ? "Approve"
+          ? "Approve " + videoLabel
           : dec === "reject"
             ? compact
-              ? "Reject and hide permanently"
-              : "Reject"
-            : "Skip";
+              ? "Reject and hide permanently " + videoLabel
+              : "Reject " + videoLabel
+            : "Skip " + videoLabel;
       btn.title = ariaName;
-      if (compact) {
-        btn.setAttribute("aria-label", ariaName);
-      }
+      btn.setAttribute("aria-label", ariaName);
       btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
       btn.textContent = label;
       btn.addEventListener("click", () => {
@@ -1295,17 +1714,34 @@ async function batchLog() {
 async function saveRejectsOnly() {
   const rejected = allCandidates().filter((c) => c.decision === "reject");
   if (!rejected.length) return;
-  await runtimeSend({
-    type: "HISTORY_REJECT",
-    videoIds: rejected.map((c) => c.videoId),
+  const videoIds = rejected.map((c) => c.videoId);
+  const removedReady = [];
+  const removedUnf = [];
+  readyCandidates.forEach((c, index) => {
+    if (c.decision === "reject") removedReady.push({ index, item: Object.assign({}, c, { decision: "pending" }) });
   });
-  const ids = new Set(rejected.map((c) => c.videoId));
+  unfinishedCandidates.forEach((c, index) => {
+    if (c.decision === "reject") removedUnf.push({ index, item: Object.assign({}, c, { decision: "pending" }) });
+  });
+  await persistRejectedVideoIds(videoIds);
+  const ids = new Set(videoIds);
   readyCandidates = readyCandidates.filter((c) => !ids.has(c.videoId));
   unfinishedCandidates = unfinishedCandidates.filter((c) => !ids.has(c.videoId));
-  setImportStatus("Saved " + rejected.length + " reject(s). Hidden on future scans.", "ok");
   renderList();
   await persistScanCache();
   syncImportBadgeCount();
+  setImportStatus("Saved " + rejected.length + " reject(s). Hidden on future scans.", "ok", {
+    label: "Undo",
+    timeoutMs: 9000,
+    onUndo: async () => {
+      await unpersistRejectedVideoIds(videoIds);
+      restoreRemovedCandidates(removedReady, removedUnf);
+      renderList();
+      await persistScanCache();
+      syncImportBadgeCount();
+      setImportStatus("Restored " + rejected.length + " rejected video(s).", "ok");
+    },
+  });
 }
 
 async function restoreScanCache() {
@@ -1434,6 +1870,15 @@ function wireImportUi() {
       searchQuery = searchInput.value || "";
       if (searchClear) searchClear.hidden = !searchQuery.trim();
       renderList();
+    });
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && (searchInput.value || searchQuery)) {
+        e.preventDefault();
+        searchQuery = "";
+        searchInput.value = "";
+        if (searchClear) searchClear.hidden = true;
+        renderList();
+      }
     });
   }
   if (searchClear) {

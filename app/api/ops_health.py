@@ -7,7 +7,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -773,6 +773,81 @@ def _build_jellyfin_health(db: Session) -> dict[str, Any]:
     }
 
 
+def _build_youtube_health(db: Session) -> dict[str, Any]:
+    cfg = get_settings().yaml_config.youtube
+    last_wh = _last_webhook_at(db, ("youtube",))
+    ops_err = _ops_last_error(db, "youtube")
+    has_rules = bool(
+        get_state(db, "youtube:rules")
+        or cfg.channel_allowlist
+        or cfg.channel_blocklist
+        or cfg.viewer_allowlist
+    )
+    configured = bool(last_wh or has_rules)
+    last_error: Optional[str] = None
+    if ops_err:
+        status = "error"
+        last_error = ops_err
+        detail = ops_err
+    elif last_wh:
+        status = "healthy"
+        detail = "Extension webhook active"
+    elif configured:
+        status = "healthy"
+        detail = "Rules configured · awaiting webhook"
+    else:
+        status = "unconfigured"
+        detail = "Webhook receiver available"
+    return {
+        "name": "youtube",
+        "label": "YouTube Extension",
+        "category": "webhook",
+        "enabled": True,
+        "configured": configured,
+        "status": status,
+        "last_run_at": last_wh,
+        "last_webhook_at": last_wh,
+        "last_error": last_error,
+        "detail": detail,
+        "can_sync": False,
+    }
+
+
+def _build_asbplayer_health(db: Session) -> dict[str, Any]:
+    cfg = get_settings().yaml_config.asbplayer
+    enabled = bool(cfg.enabled)
+    last_wh = _last_webhook_at(db, ("asbplayer",))
+    ops_err = _ops_last_error(db, "asbplayer")
+    configured = bool(last_wh)
+    last_error: Optional[str] = None
+    if not enabled:
+        status = "disabled"
+        detail = "asbplayer disabled (webhook still accepts events)"
+    elif ops_err:
+        status = "error"
+        last_error = ops_err
+        detail = ops_err
+    elif last_wh:
+        status = "healthy"
+        detail = "Webhook receiver active"
+    else:
+        status = "unconfigured"
+        detail = "Webhook receiver available"
+    return {
+        "name": "asbplayer",
+        "label": "asbplayer",
+        "category": "webhook",
+        "enabled": enabled,
+        "configured": configured,
+        "status": status,
+        "last_run_at": last_wh,
+        "last_webhook_at": last_wh,
+        "last_error": last_error,
+        "detail": detail,
+        "can_sync": False,
+    }
+
+
 @router.get("/health/integrations")
 def health_integrations(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Unified live operational health summary across all integrations + Tadoku + Sheets."""
@@ -787,6 +862,8 @@ def health_integrations(db: Session = Depends(get_db)) -> dict[str, Any]:
         _build_abs_health(db),
         _build_plex_health(db),
         _build_jellyfin_health(db),
+        _build_youtube_health(db),
+        _build_asbplayer_health(db),
         _build_steam_health(db),
         _build_anki_health(db),
         _build_spotify_health(db),
@@ -1051,6 +1128,86 @@ def put_runtime_settings(
 
 
 @router.post("/alerts/test")
-def alerts_test_route(db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Send a test outbound alert immediately (bypasses cooldown)."""
-    return send_test_alert(db)
+def alerts_test_route(
+    body: Optional[dict[str, Any]] = Body(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Send a test outbound alert immediately (bypasses cooldown).
+
+    Accepts optional unsaved alert overrides in the JSON body (flat fields or
+    nested under ``alerts``) and dispatches against them without mutating
+    persisted runtime settings. Falls back to saved alert settings when omitted.
+    """
+    raw_overrides: Optional[dict[str, Any]] = None
+    if body is not None:
+        if not isinstance(body, dict):
+            raise HTTPException(
+                status_code=400, detail="Request body must be a JSON object"
+            )
+        candidate = body.get("alerts") if "alerts" in body else body
+        if candidate is not None:
+            if not isinstance(candidate, dict):
+                raise HTTPException(
+                    status_code=400, detail="alerts config must be a JSON object"
+                )
+            if candidate:
+                raw_overrides = candidate
+
+    if not raw_overrides:
+        return send_test_alert(db)
+
+    from app.core import alerts as alerts_mod
+
+    try:
+        cfg = build_validated_alerts_config(get_alerts_config(db), raw_overrides)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    webhook_url = (cfg.get("webhook_url") or "").strip()
+    if not webhook_url:
+        return {
+            "ok": False,
+            "sent": False,
+            "error": "Alert webhook URL is not configured",
+            "unsaved_override": True,
+        }
+
+    try:
+        validated_url = validate_http_url(webhook_url, allow_empty=False)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    provider = alerts_mod.detect_provider(
+        validated_url, str(cfg.get("provider") or "auto")
+    )
+    now_iso = _utc_now_iso()
+    headers, json_body, text_body = alerts_mod.build_alert_request(
+        provider,
+        validated_url,
+        source="test",
+        title="Test alert",
+        message="Immersion Tracker outbound alerts are configured and working.",
+        severity="info",
+        timestamp=now_iso,
+    )
+    try:
+        delivery = alerts_mod._send_http(
+            validated_url,
+            headers,
+            json_body,
+            text_body,
+            alerts_mod._ALERT_TIMEOUT_SECONDS,
+        )
+    except Exception as exc:  # noqa: BLE001
+        delivery = {
+            "ok": False,
+            "sent": False,
+            "error": f"Alert dispatch error ({type(exc).__name__})",
+        }
+    return {
+        **delivery,
+        "source": "test",
+        "provider": provider,
+        "suppressed": False,
+        "unsaved_override": True,
+    }

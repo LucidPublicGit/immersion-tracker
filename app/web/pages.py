@@ -87,6 +87,10 @@ _OPS_BANNER_CSS = """
 .ops-health-banner .ops-hb-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--red); flex: 0 0 8px; }
 .ops-health-banner .ops-hb-actions { display: flex; align-items: center; gap: 0.55rem; flex: 0 0 auto; }
 .ops-health-banner a { color: var(--ink); font-weight: 600; text-decoration: underline; }
+@media (max-width: 768px), (pointer: coarse) {
+  .ops-health-banner a,
+  .ops-health-banner button { display: inline-flex; align-items: center; min-height: var(--hit); }
+}
 .ops-health-banner button {
   background: transparent;
   border: 1px solid var(--line-strong);
@@ -144,10 +148,11 @@ _OPS_BANNER_HTML = """
 """
 
 
-def _shell(title: str, body: str, active: str = "", extra_css: str = "") -> str:
+def _shell(title: str, body: str, active: str = "", extra_css: str = "", *, parent_active: str = "") -> str:
     urls = _tool_urls()
     nav = nav_html(
         active,
+        parent_active=parent_active,
         tautulli=escape(urls["tautulli"], quote=True),
         tadoku=escape(urls["tadoku"], quote=True),
         sheets=escape(urls["sheets"], quote=True),
@@ -194,7 +199,6 @@ def _queue_chrome(
     urls: dict[str, str],
     *,
     mode: str = "embed",
-    full_page_link: bool = True,
 ) -> str:
     """Queue UI chrome for Home embed (details) or /queue page (section).
 
@@ -241,9 +245,9 @@ def _queue_chrome(
 """
 
 
-def _queue_fold_html(urls: dict[str, str], *, full_page_link: bool = True) -> str:
+def _queue_fold_html(urls: dict[str, str]) -> str:
     """Back-compat wrapper → embed mode."""
-    return _queue_chrome(urls, mode="embed", full_page_link=full_page_link)
+    return _queue_chrome(urls, mode="embed")
 
 
 def _recent_logs_fold_html(*, default_open: bool = False) -> str:
@@ -599,6 +603,40 @@ def home_page() -> str:
 
     home_css = """
 /* ── Dashboard: rollups, streaks, goals, immersion mix, active works ── */
+a.ledger-cell {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+a.ledger-cell:hover {
+  border-color: var(--accent);
+  text-decoration: none;
+}
+a.ledger-cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ledger-cell.ledger-alltime {
+  border-style: dashed;
+  background: var(--paper-2);
+}
+.dash-cta[hidden] { display: none; }
+a.immersion-card {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+a.immersion-card:hover {
+  background: var(--panel-2);
+  text-decoration: none;
+}
+a.immersion-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  z-index: 1;
+}
 .dash-section {
   margin-top: 1.05rem;
   border: 1px solid var(--line);
@@ -657,6 +695,49 @@ def home_page() -> str:
 }
 a.rollup-card:hover {
   border-color: var(--accent);
+  text-decoration: none;
+}
+a.rollup-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rollup-card.contest-card-split {
+  gap: 0.42rem;
+}
+.rollup-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  text-decoration: none;
+  color: inherit;
+}
+.rollup-card-main:hover {
+  text-decoration: none;
+}
+.rollup-card-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.contest-race-cta {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--blue);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.contest-race-cta:hover,
+.contest-race-cta:focus-visible {
+  background: var(--blue);
+  color: var(--paper);
   text-decoration: none;
 }
 .rollup-card .rk {
@@ -892,6 +973,12 @@ a.rollup-card:hover {
   font-weight: 700;
   color: var(--ink-soft);
 }
+.consistency-dow-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
 .consistency-dow-tags {
   display: inline-flex;
   flex-wrap: wrap;
@@ -983,6 +1070,8 @@ a.rollup-card:hover {
   font-family: var(--mono);
   font-size: 0.72rem;
   font-weight: 700;
+  min-height: 24px;
+  min-width: 24px;
   padding: 0.28rem 0.56rem;
   cursor: pointer;
   margin: 0;
@@ -1023,6 +1112,20 @@ a.rollup-card:hover {
   border-radius: 6px;
   background: var(--paper-2);
   border: 1px solid var(--line);
+}
+a.mix-row {
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+a.mix-row:hover {
+  border-color: var(--accent);
+  background: var(--panel-2);
+  text-decoration: none;
+}
+a.mix-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .mix-row-label {
   display: flex;
@@ -1196,6 +1299,135 @@ a.rollup-card:hover {
   color: var(--accent);
 }
 .heat-cell[data-date] { cursor: pointer; }
+.heat-cell.is-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  z-index: 2;
+  position: relative;
+}
+.heat-selected-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
+  margin-top: 0.5rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid rgba(45, 212, 191, 0.35);
+  border-radius: var(--radius-inner);
+  background: var(--paper-2);
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--ink-soft);
+}
+.heat-selected-bar[hidden] { display: none; }
+.heat-selected-bar .heat-sel-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.heat-selected-bar .heat-sel-date { font-weight: 700; color: var(--ink); }
+.heat-selected-bar .heat-sel-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0.18rem 0.58rem;
+  border-radius: var(--radius-inner);
+  border: 1px solid rgba(45, 212, 191, 0.45);
+  background: rgba(45, 212, 191, 0.14);
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.heat-selected-bar .heat-sel-link:hover,
+.heat-selected-bar .heat-sel-link:focus-visible {
+  background: var(--accent);
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+.series-chip-ytd {
+  font-family: var(--mono);
+  font-size: 0.69rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-left: 0.15rem;
+}
+.series-chip.on .series-chip-ytd { color: var(--ink-soft); }
+.chart-data-summary {
+  margin-top: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--paper-2);
+}
+.chart-data-summary > summary {
+  cursor: pointer;
+  padding: 0.45rem 0.7rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.chart-data-summary[open] > summary {
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-soft);
+}
+.chart-data-table-wrap {
+  overflow-x: auto;
+  padding: 0.45rem 0.65rem 0.6rem;
+}
+.chart-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+}
+.chart-data-table th,
+.chart-data-table td {
+  padding: 0.3rem 0.48rem;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+.chart-data-table th:first-child,
+.chart-data-table td:first-child {
+  text-align: left;
+}
+.chart-data-table thead th {
+  color: var(--muted);
+  font-weight: 700;
+}
+.chart-data-table tfoot td {
+  font-weight: 700;
+  color: var(--ink);
+  border-top: 1px solid var(--line-strong);
+  border-bottom: none;
+}
+.chart-data-table a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+.chart-data-table a:hover,
+.chart-data-table a:focus-visible {
+  text-decoration: underline;
+}
+.goals-modal-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.7rem;
+}
+.goals-modal-hint {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.goals-form-field input[aria-invalid="true"] {
+  border-color: var(--red);
+  box-shadow: 0 0 0 1px rgba(251, 113, 133, 0.35);
+}
 
 /* Goals modal */
 .goals-modal-backdrop {
@@ -1270,7 +1502,8 @@ a.rollup-card:hover {
   color: var(--muted);
 }
 .goals-modal-msg.err { color: var(--red); }
-.timeline-error-banner {
+.timeline-error-banner,
+.dash-error-banner {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1284,7 +1517,12 @@ a.rollup-card:hover {
   color: var(--ink);
   font-size: var(--text-sm);
 }
-.timeline-error-banner[hidden] { display: none; }
+.timeline-error-banner[hidden],
+.dash-error-banner[hidden] { display: none; }
+.immersion-grid .dash-error-banner {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 """
 
     body_html = f"""
@@ -1300,26 +1538,26 @@ a.rollup-card:hover {
   </div>
 
   <div class="ledger ledger-queue" aria-label="Tadoku queue pulse">
-    <div class="ledger-cell priority" id="cell-pending">
+    <a class="ledger-cell priority" id="cell-pending" href="/queue" title="Open Inbox to review pending items">
       <div class="k">Pending review</div>
       <div class="v" id="s-pending">—</div>
-      <div class="s">needs approve / skip</div>
-    </div>
-    <div class="ledger-cell priority ready-cell" id="cell-ready">
+      <div class="s">needs approve / skip · Inbox →</div>
+    </a>
+    <a class="ledger-cell priority ready-cell" id="cell-ready" href="/queue" title="Open Inbox to submit ready items">
       <div class="k">Ready</div>
       <div class="v" id="s-ready">—</div>
-      <div class="s">can submit</div>
-    </div>
-    <div class="ledger-cell" id="cell-score">
-      <div class="k">Score est.</div>
+      <div class="s">can submit · Inbox →</div>
+    </a>
+    <a class="ledger-cell ledger-alltime" id="cell-score" href="/logs" title="Open all immersion logs">
+      <div class="k">All-time score</div>
       <div class="v" id="s-score">—</div>
-      <div class="s">local estimate</div>
-    </div>
+      <div class="s">Tadoku est. · open logs →</div>
+    </a>
   </div>
 
-  <div class="dash-cta" id="dash-cta">
-    <a class="primary dash-cta-btn" href="/queue" id="dash-inbox-link">Open Inbox</a>
-    <span class="dash-cta-hint" id="dash-cta-hint">Clear pending media, GSM, and reading in one place</span>
+  <div class="dash-cta" id="dash-cta" hidden>
+    <a class="primary dash-cta-btn" href="/queue" id="dash-inbox-link">Triage Inbox →</a>
+    <span class="dash-cta-hint" id="dash-cta-hint">Approve pending media, GSM, ABS, and reading logs</span>
   </div>
 
   <section class="dash-section" id="dash-pulse-section" aria-label="Today, streaks, and immersion goals">
@@ -1445,6 +1683,7 @@ a.rollup-card:hover {
             <div class="immersion-chart-tip" id="immersion-heat-tip"></div>
             <div class="immersion-chart-empty" id="immersion-heat-empty">No logs yet for this year</div>
           </div>
+          <div class="heat-selected-bar" id="heat-selected-bar" role="status" aria-live="polite" hidden></div>
           <div class="immersion-heat-legend" id="immersion-heat-legend">
             <span>Less</span>
             <span class="heat-swatch l0"></span>
@@ -1464,13 +1703,19 @@ a.rollup-card:hover {
         </summary>
         <div class="immersion-chart-body">
           <div class="immersion-chart-toolbar" id="chart-series-toggles" aria-label="Series toggles">
-            <span class="hint" id="chart-scale-hint">lines scaled independently</span>
+            <span class="hint" id="chart-scale-hint">lines scaled independently · click chart to view day logs</span>
           </div>
           <div class="immersion-chart-wrap">
             <canvas id="immersion-canvas" aria-label="Immersion over time"></canvas>
             <div class="immersion-chart-tip" id="immersion-chart-tip"></div>
             <div class="immersion-chart-empty" id="immersion-chart-empty">No logs yet for this year</div>
           </div>
+          <details class="chart-data-summary" id="chart-accessible-summary">
+            <summary>Accessible data table (monthly &amp; YTD totals)</summary>
+            <div class="chart-data-table-wrap" id="chart-accessible-table">
+              <div class="dash-empty-note">Open chart to load yearly totals.</div>
+            </div>
+          </details>
         </div>
       </details>
     </div>
@@ -1495,31 +1740,35 @@ a.rollup-card:hover {
       <h3 id="goals-modal-title">Edit Immersion Goals</h3>
       <button type="button" class="secondary" id="goals-modal-close" aria-label="Close">Close</button>
     </div>
-    <form id="goals-form">
+    <form id="goals-form" novalidate>
+      <div class="goals-modal-toolbar">
+        <span class="goals-modal-hint">Leave blank to clear a goal. Values must be &gt; 0.</span>
+        <button type="button" class="secondary" id="btn-goals-use-30d">Use 30d avg</button>
+      </div>
       <div class="goals-form-grid">
         <div class="goals-form-field">
           <label for="goal-daily-minutes">Daily minutes</label>
-          <input type="number" id="goal-daily-minutes" min="0" step="any" placeholder="e.g. 60"/>
+          <input type="text" inputmode="decimal" autocomplete="off" id="goal-daily-minutes" placeholder="e.g. 60"/>
         </div>
         <div class="goals-form-field">
           <label for="goal-daily-characters">Daily characters</label>
-          <input type="number" id="goal-daily-characters" min="0" step="any" placeholder="e.g. 10000"/>
+          <input type="text" inputmode="decimal" autocomplete="off" id="goal-daily-characters" placeholder="e.g. 10000"/>
         </div>
         <div class="goals-form-field">
           <label for="goal-daily-score">Daily Tadoku score</label>
-          <input type="number" id="goal-daily-score" min="0" step="any" placeholder="e.g. 30"/>
+          <input type="text" inputmode="decimal" autocomplete="off" id="goal-daily-score" placeholder="e.g. 30"/>
         </div>
         <div class="goals-form-field">
           <label for="goal-monthly-score">Monthly Tadoku score</label>
-          <input type="number" id="goal-monthly-score" min="0" step="any" placeholder="e.g. 1000"/>
+          <input type="text" inputmode="decimal" autocomplete="off" id="goal-monthly-score" placeholder="e.g. 1000"/>
         </div>
         <div class="goals-form-field">
           <label for="goal-monthly-minutes">Monthly minutes</label>
-          <input type="number" id="goal-monthly-minutes" min="0" step="any" placeholder="e.g. 1800"/>
+          <input type="text" inputmode="decimal" autocomplete="off" id="goal-monthly-minutes" placeholder="e.g. 1800"/>
         </div>
         <div class="goals-form-field">
           <label for="goal-monthly-characters">Monthly characters</label>
-          <input type="number" id="goal-monthly-characters" min="0" step="any" placeholder="e.g. 300000"/>
+          <input type="text" inputmode="decimal" autocomplete="off" id="goal-monthly-characters" placeholder="e.g. 300000"/>
         </div>
         <div class="goals-form-field full">
           <label for="goal-timezone">Timezone (IANA, e.g. America/Los_Angeles)</label>
@@ -1557,6 +1806,143 @@ function fmtNum(n, d) {
   return Number(n).toLocaleString(undefined, { maximumFractionDigits: d == null ? 1 : d });
 }
 
+function isoDateShift(isoDate, deltaDays) {
+  if (!isoDate || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(isoDate))) return '';
+  const parts = String(isoDate).split('-').map(Number);
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  dt.setUTCDate(dt.getUTCDate() + Number(deltaDays || 0));
+  return dt.toISOString().slice(0, 10);
+}
+
+function isCoarsePointer() {
+  return Boolean(typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+}
+
+const metricsState = {
+  data: null,
+  lastDigest: null,
+  pendingData: null,
+  pendingDigest: null,
+};
+
+const pollGuardState = {
+  heatHovered: false,
+  chartHovered: false,
+};
+
+function isDashboardDomRebuildDeferred(scope) {
+  const active = document.activeElement;
+  const modal = document.getElementById('goals-modal');
+  if (modal && !modal.hidden) return true;
+  if (modal && active && typeof modal.contains === 'function' && modal.contains(active)) return true;
+
+  const heatEl = document.getElementById('immersion-heat') || document.getElementById('immersion-heatmap');
+  if (heatEl && active && typeof heatEl.contains === 'function' && heatEl.contains(active)) return true;
+  const heatBar = document.getElementById('heat-selected-bar');
+  if (heatBar && !heatBar.hidden && active && typeof heatBar.contains === 'function' && heatBar.contains(active)) return true;
+
+  const heatTip = document.getElementById('immersion-heat-tip');
+  if (heatTip && heatTip.style && heatTip.style.display === 'block') return true;
+  const chartTip = document.getElementById('immersion-chart-tip');
+  if (chartTip && chartTip.style && chartTip.style.display === 'block') return true;
+  if (pollGuardState.heatHovered || pollGuardState.chartHovered) return true;
+
+  if (scope === 'summary' && active && active !== document.body) {
+    const guardedIds = ['dash-pulse-section', 'dash-consistency-section', 'dash-mix-section', 'dash-active-works-section'];
+    for (const id of guardedIds) {
+      const el = document.getElementById(id);
+      if (el && typeof el.contains === 'function' && el.contains(active)) return true;
+    }
+  }
+  return false;
+}
+
+function applyMetricsPayload(m, digest) {
+  metricsState.data = m;
+  metricsState.lastDigest = digest;
+  metricsState.pendingData = null;
+  metricsState.pendingDigest = null;
+  const fmt = (n, d=1) => n != null ? Number(n).toLocaleString(undefined, {maximumFractionDigits: d}) : '—';
+  const pendingN = Number(m.tadoku_pending ?? 0);
+  const readyN = Number(m.tadoku_ready ?? 0);
+  const failedN = Number(m.tadoku_failed ?? 0);
+  const elP = document.getElementById('s-pending');
+  const elR = document.getElementById('s-ready');
+  const elS = document.getElementById('s-score');
+  if (elP) elP.textContent = m.tadoku_pending ?? '—';
+  if (elR) elR.textContent = m.tadoku_ready ?? '—';
+  const cellP = document.getElementById('cell-pending');
+  const cellR = document.getElementById('cell-ready');
+  if (cellP) cellP.classList.toggle('has-work', pendingN > 0);
+  if (cellR) cellR.classList.toggle('has-work', readyN > 0);
+  if (elS) elS.textContent = fmt(m.tadoku_score_estimate);
+  const cta = document.getElementById('dash-cta');
+  const hint = document.getElementById('dash-cta-hint');
+  const link = document.getElementById('dash-inbox-link');
+  const hasWork = (pendingN + readyN + failedN) > 0;
+  if (cta) cta.hidden = !hasWork;
+  if (hasWork) {
+    if (link) link.textContent = 'Triage Inbox →';
+    if (hint) {
+      if (pendingN === 0 && readyN === 0 && failedN > 0) {
+        hint.textContent = `Retry ${failedN} failed Tadoku submission${failedN === 1 ? '' : 's'} in Inbox`;
+      } else {
+        const baseHint = pendingN > 0 && readyN > 0
+          ? 'Approve pending items and submit ready logs in Inbox'
+          : (pendingN > 0 ? 'Approve or skip pending items in Inbox' : 'Submit ready logs to Tadoku from Inbox');
+        hint.textContent = failedN > 0 ? `${baseHint} (${failedN} failed)` : baseHint;
+      }
+    }
+  }
+  renderImmersion(m);
+  const ageEl = document.getElementById('stats-age');
+  if (ageEl) ageEl.textContent = 'updated just now';
+}
+
+function applySummaryPayload(data, digest) {
+  summaryState.data = data;
+  summaryState.lastDigest = digest;
+  summaryState.pendingData = null;
+  summaryState.pendingDigest = null;
+  renderRollupsAndStreak(data);
+  renderGoalsProgress(data);
+  renderConsistencyInsights(data);
+  renderImmersionMix();
+  renderActiveWorks(data);
+}
+
+function applyTimelinePayload(data, digest) {
+  chartState.data = data;
+  chartState.lastDigest = digest;
+  chartState.pendingData = null;
+  chartState.pendingDigest = null;
+  chartState.selectedYear = data.year;
+  chartState.loaded = true;
+  chartState.error = null;
+  renderTimelineError();
+  updateTimelineSubs(data);
+  renderTimelineYearSwitcher();
+  renderSeriesChips();
+  renderHeatMetricChips();
+  renderChartAccessibleSummary(data);
+  const chartFold = document.getElementById('immersion-chart-fold');
+  const heatFold = document.getElementById('immersion-heat-fold');
+  if (!chartFold || chartFold.open) drawImmersionChart();
+  if (!heatFold || heatFold.open) drawImmersionHeatmap();
+}
+
+function flushDeferredDashboardUpdates() {
+  if (metricsState.pendingData && !isDashboardDomRebuildDeferred('metrics')) {
+    applyMetricsPayload(metricsState.pendingData, metricsState.pendingDigest);
+  }
+  if (summaryState.pendingData && !isDashboardDomRebuildDeferred('summary')) {
+    applySummaryPayload(summaryState.pendingData, summaryState.pendingDigest);
+  }
+  if (chartState.pendingData && !isDashboardDomRebuildDeferred('visuals')) {
+    applyTimelinePayload(chartState.pendingData, chartState.pendingDigest);
+  }
+}
+
 function fmtBucketSummary(b) {
   if (!b) return { main: '0 pts', sub: '0 logs' };
   const parts = [];
@@ -1576,34 +1962,54 @@ function fmtBucketSummary(b) {
   return { main, sub: subBits.join(' · ') };
 }
 
-async function refreshMetrics() {
+async function refreshMetrics(opts) {
+  const isBg = Boolean(opts && opts.background);
+  const forceRender = Boolean(opts && opts.forceRender);
   try {
     const r = await fetch('/api/metrics');
     if (!r.ok) throw new Error('metrics ' + r.status);
     const m = await r.json();
-    const fmt = (n, d=1) => n != null ? Number(n).toLocaleString(undefined, {maximumFractionDigits: d}) : '—';
-    const pendingN = Number(m.tadoku_pending ?? 0);
-    const readyN = Number(m.tadoku_ready ?? 0);
-    document.getElementById('s-pending').textContent = m.tadoku_pending ?? '—';
-    document.getElementById('s-ready').textContent = m.tadoku_ready ?? '—';
-    const cellP = document.getElementById('cell-pending');
-    const cellR = document.getElementById('cell-ready');
-    if (cellP) cellP.classList.toggle('has-work', pendingN > 0);
-    if (cellR) cellR.classList.toggle('has-work', readyN > 0);
-    document.getElementById('s-score').textContent = fmt(m.tadoku_score_estimate);
-    const hint = document.getElementById('dash-cta-hint');
-    const link = document.getElementById('dash-inbox-link');
-    if (pendingN + readyN > 0) {
-      if (hint) hint.textContent = `${pendingN} pending · ${readyN} ready — clear the Inbox`;
-      if (link) link.textContent = 'Open Inbox · work waiting';
-    } else {
-      if (hint) hint.textContent = 'Inbox clear · media, GSM, and reading live there';
-      if (link) link.textContent = 'Open Inbox';
+    const digest = JSON.stringify(m);
+    if (!forceRender && digest === metricsState.lastDigest) {
+      return false;
     }
-    renderImmersion(m);
-    document.getElementById('stats-age').textContent = 'updated just now';
+    if (isBg && isDashboardDomRebuildDeferred('metrics')) {
+      metricsState.pendingData = m;
+      metricsState.pendingDigest = digest;
+      return 'deferred';
+    }
+    applyMetricsPayload(m, digest);
+    return true;
   } catch (e) {
-    document.getElementById('stats-age').textContent = 'metrics unavailable';
+    const ageEl = document.getElementById('stats-age');
+    if (ageEl) ageEl.textContent = 'metrics unavailable';
+    if (!metricsState.lastDigest) {
+      const grid = document.getElementById('immersion-grid');
+      if (grid) {
+        grid.innerHTML = `<div class="dash-error-banner" id="metrics-error" role="alert">
+          <span>Could not load immersion totals.</span>
+          <button type="button" class="secondary" id="btn-metrics-retry">Retry</button>
+        </div>`;
+        const retryBtn = document.getElementById('btn-metrics-retry');
+        if (retryBtn) {
+          retryBtn.addEventListener('click', async () => {
+            retryBtn.disabled = true;
+            retryBtn.setAttribute('aria-busy', 'true');
+            retryBtn.textContent = 'Retrying…';
+            try {
+              await refreshMetrics({ forceRender: true });
+            } finally {
+              if (retryBtn.isConnected !== false) {
+                retryBtn.disabled = false;
+                retryBtn.removeAttribute('aria-busy');
+                retryBtn.textContent = 'Retry';
+              }
+            }
+          });
+        }
+      }
+    }
+    return false;
   }
 }
 
@@ -1651,55 +2057,55 @@ function renderImmersion(m) {
 
   const cards = [
     {
-      key: 'listening', tone: 'listen',
+      key: 'listening', tone: 'listen', href: '/logs?activity=listening',
       label: 'Listening', value: fmtHrs(listenMins), unit: 'hours',
       detail: listenMins ? `${fmtInt(listenMins)} min` : '',
       show: true,
     },
     {
-      key: 'chars', tone: 'chars',
+      key: 'chars', tone: 'chars', href: '/logs?activity=reading',
       label: 'Characters', value: fmtInt(readChars), unit: 'chars',
       detail: writeChars > 0 && readCharsAct > 0 ? 'reading' : '',
       show: true,
     },
     {
-      key: 'pages', tone: 'pages',
+      key: 'pages', tone: 'pages', href: '/logs?activity=reading',
       label: 'Pages', value: fmtInt(readPages), unit: 'pages',
       detail: '',
       show: true,
     },
     {
-      key: 'comic', tone: 'comic',
+      key: 'comic', tone: 'comic', href: '/logs?content_type=manga',
       label: 'Comic pages', value: fmtInt(comicPages), unit: 'pages',
       detail: 'manga / comics',
       show: comicPages > 0,
     },
     {
-      key: 'sentences', tone: 'sent',
+      key: 'sentences', tone: 'sent', href: '/logs',
       label: 'Sentences', value: fmtInt(sentences), unit: 'sentences',
       detail: '',
       show: sentences > 0,
     },
     {
-      key: 'writing', tone: 'write',
+      key: 'writing', tone: 'write', href: '/logs?activity=writing',
       label: 'Writing', value: fmtInt(writeChars), unit: 'chars',
       detail: 'characters written',
       show: writeChars > 0,
     },
     {
-      key: 'speaking', tone: 'speak',
+      key: 'speaking', tone: 'speak', href: '/logs?activity=speaking',
       label: 'Speaking', value: fmtHrs(speakMins), unit: 'hours',
       detail: speakMins ? `${fmtInt(speakMins)} min` : '',
       show: speakMins > 0,
     },
     {
-      key: 'study', tone: 'study',
+      key: 'study', tone: 'study', href: '/logs?activity=study',
       label: 'Study', value: fmtHrs(studyMins), unit: 'hours',
       detail: studyMins ? `${fmtInt(studyMins)} min` : '',
       show: studyMins > 0,
     },
     {
-      key: 'other-time', tone: 'other',
+      key: 'other-time', tone: 'other', href: '/logs',
       label: 'Other time', value: fmtHrs(otherMins), unit: 'hours',
       detail: otherMins ? `${fmtInt(otherMins)} min` : '',
       show: otherMins > 0,
@@ -1709,11 +2115,11 @@ function renderImmersion(m) {
   const grid = document.getElementById('immersion-grid');
   if (!grid) return;
   grid.innerHTML = cards.map(c => `
-    <div class="immersion-card tone-${c.tone}" data-key="${c.key}">
+    <a class="immersion-card tone-${c.tone}" data-key="${c.key}" href="${escHtml(c.href)}" title="Open ${escHtml(c.label)} logs">
       <div class="ik">${c.label}</div>
       <div class="iv">${c.value}</div>
       <div class="iu">${c.unit}${c.detail ? ` · ${c.detail}` : ''}</div>
-    </div>
+    </a>
   `).join('');
 
   const hours = m.total_hours != null
@@ -1732,8 +2138,12 @@ const MIX_COLORS = [
 ];
 const summaryState = {
   data: null,
+  lastDigest: null,
+  pendingData: null,
+  pendingDigest: null,
   mixWindow: '30d',
   mixMode: 'content_type',
+  consistencyMetric: null,
 };
 
 function loadMixPrefs() {
@@ -1776,6 +2186,17 @@ function renderRollupsAndStreak(s) {
     : (st.current_days > 0 ? 'log today' : 'start today');
   const streakSub = `Best ${st.longest_days || 0}d` + (st.last_active_date ? ` · last ${st.last_active_date}` : '');
   const todayHref = s.today_date ? `/logs?date=${encodeURIComponent(s.today_date)}` : '/logs';
+  const start7d = isoDateShift(s.today_date, -6);
+  const start30d = isoDateShift(s.today_date, -29);
+  const href7d = (start7d && s.today_date)
+    ? `/logs?date_from=${encodeURIComponent(start7d)}&date_to=${encodeURIComponent(s.today_date)}`
+    : '/logs';
+  const href30d = (start30d && s.today_date)
+    ? `/logs?date_from=${encodeURIComponent(start30d)}&date_to=${encodeURIComponent(s.today_date)}`
+    : '/logs';
+  const streakHref = st.last_active_date
+    ? `/logs?date=${encodeURIComponent(st.last_active_date)}`
+    : '/logs';
 
   let html = `
     <a class="rollup-card" href="${todayHref}" title="Open today's logs">
@@ -1783,34 +2204,49 @@ function renderRollupsAndStreak(s) {
       <div class="rv">${escHtml(t.main)}</div>
       <div class="rs">${escHtml(t.sub)}</div>
     </a>
-    <div class="rollup-card">
+    <a class="rollup-card" href="${href7d}" title="Open last 7 days logs">
       <div class="rk"><span>Last 7 days</span></div>
       <div class="rv">${escHtml(w7.main)}</div>
       <div class="rs">${escHtml(w7.sub)}</div>
-    </div>
-    <div class="rollup-card">
+    </a>
+    <a class="rollup-card" href="${href30d}" title="Open last 30 days logs">
       <div class="rk"><span>Last 30 days</span></div>
       <div class="rv">${escHtml(w30.main)}</div>
       <div class="rs">${escHtml(w30.sub)}</div>
-    </div>
-    <div class="rollup-card streak-card">
+    </a>
+    <a class="rollup-card streak-card" href="${streakHref}" title="Open latest active day logs">
       <div class="rk"><span>Streak</span><span class="streak-pill ${streakClass}">${streakBadge}</span></div>
       <div class="rv">${st.current_days || 0}d</div>
       <div class="rs">${escHtml(streakSub)}</div>
-    </div>
+    </a>
   `;
 
   if (s.active_contest) {
     const c = s.active_contest;
     const cs = fmtBucketSummary(c);
     const remTxt = c.ended ? 'ended' : `${c.days_remaining}d left`;
-    html += `
-      <div class="rollup-card contest-card">
-        <div class="rk"><span>${escHtml(c.contest_name || 'Active Contest')}</span><span>${escHtml(remTxt)}</span></div>
-        <div class="rv">${escHtml(cs.main)}</div>
-        <div class="rs">${escHtml(cs.sub)} · ${escHtml(c.start_date)}→${escHtml(c.end_date)}</div>
-      </div>
-    `;
+    if (c.start_date) {
+      const cLogsHref = `/logs?date_from=${encodeURIComponent(c.start_date)}`
+        + (c.end_date ? `&date_to=${encodeURIComponent(c.end_date)}` : '');
+      html += `
+        <div class="rollup-card contest-card contest-card-split">
+          <a class="rollup-card-main" href="${cLogsHref}" title="Open contest period logs">
+            <div class="rk"><span>${escHtml(c.contest_name || 'Active Contest')}</span><span>${escHtml(remTxt)}</span></div>
+            <div class="rv">${escHtml(cs.main)}</div>
+            <div class="rs">${escHtml(cs.sub)} · ${escHtml(c.start_date)}→${escHtml(c.end_date)}</div>
+          </a>
+          <a class="contest-race-cta" href="/race">Open Race →</a>
+        </div>
+      `;
+    } else {
+      html += `
+        <a class="rollup-card contest-card" href="/race" title="Open Race standings">
+          <div class="rk"><span>${escHtml(c.contest_name || 'Active Contest')}</span><span>${escHtml(remTxt)}</span></div>
+          <div class="rv">${escHtml(cs.main)}</div>
+          <div class="rs">${escHtml(cs.sub)}</div>
+        </a>
+      `;
+    }
   }
   host.innerHTML = html;
 }
@@ -1882,6 +2318,26 @@ function renderGoalsProgress(s) {
   host.innerHTML = cards.join('');
 }
 
+function mixRowHref(itemKey) {
+  const params = new URLSearchParams();
+  const keyStr = String(itemKey || 'other');
+  params.set(summaryState.mixMode === 'source' ? 'source' : 'content_type', keyStr);
+  const todayIso = (summaryState.data && summaryState.data.today_date) || activeTodayDateStr();
+  if (summaryState.mixWindow === '7d') {
+    const df = isoDateShift(todayIso, -6);
+    if (df) params.set('date_from', df);
+    if (todayIso) params.set('date_to', todayIso);
+  } else if (summaryState.mixWindow === '30d') {
+    const df = isoDateShift(todayIso, -29);
+    if (df) params.set('date_from', df);
+    if (todayIso) params.set('date_to', todayIso);
+  } else if (summaryState.mixWindow === 'year' && todayIso) {
+    params.set('date_from', todayIso.slice(0, 4) + '-01-01');
+    params.set('date_to', todayIso);
+  }
+  return '/logs?' + params.toString();
+}
+
 function renderImmersionMix() {
   const stack = document.getElementById('mix-bar-stack');
   const list = document.getElementById('mix-list');
@@ -1908,6 +2364,7 @@ function renderImmersionMix() {
   list.innerHTML = slices.slice(0, 8).map((item, idx) => {
     const color = MIX_COLORS[idx % MIX_COLORS.length];
     const label = String(item.key || 'other').replace(/_/g, ' ');
+    const href = mixRowHref(item.key);
     const volBits = [];
     if (item.minutes > 0) volBits.push(`${fmtNum(item.minutes / 60, 1)} h`);
     if (item.characters > 0) volBits.push(`${fmtNum(item.characters, 0)} chars`);
@@ -1915,11 +2372,11 @@ function renderImmersionMix() {
     if (item.comic_pages > 0) volBits.push(`${fmtNum(item.comic_pages, 0)} cp`);
     if (item.score > 0) volBits.push(`${fmtNum(item.score, 1)} pts`);
     return `
-      <div class="mix-row">
+      <a class="mix-row" href="${escHtml(href)}" title="Open ${escHtml(label)} logs">
         <span class="mix-row-label"><span class="mix-dot" style="background:${color}"></span><span>${escHtml(label)}</span></span>
         <span class="mix-row-vol">${escHtml(volBits.join(' · ') || `${item.logs} logs`)}</span>
         <span class="mix-row-pct">${fmtNum(item.share_pct, 1)}%</span>
-      </div>
+      </a>
     `;
   }).join('');
 }
@@ -1984,13 +2441,28 @@ function renderActiveWorks(s) {
         title: w.display_title || '',
         content_type: w.content_type || 'anime',
         series_key: w.series_key || '',
+        auto_next: true,
       };
-      if (w.season_number != null) prefill.season_number = w.season_number;
+      if (w.last_season != null) prefill.season_number = w.last_season;
+      else if (w.season_number != null) prefill.season_number = w.season_number;
       if (w.next_episode != null) prefill.episode_number = w.next_episode;
       else if (w.episode_number != null) prefill.episode_number = Number(w.episode_number) + 1;
+      if (w.last_amount != null) prefill.amount = w.last_amount;
+      if (w.last_unit) prefill.unit = w.last_unit;
       window.openQuickLog(prefill);
     });
   });
+}
+
+function resolveConsistencyMetric(c) {
+  if (summaryState.consistencyMetric === 'points' || summaryState.consistencyMetric === 'minutes') {
+    return summaryState.consistencyMetric;
+  }
+  const dow = (c && Array.isArray(c.day_of_week)) ? c.day_of_week : [];
+  const hasPts = dow.some(item => Number(item.avg_points || 0) > 0);
+  const hasMins = dow.some(item => Number(item.avg_minutes || 0) > 0);
+  if (!hasPts && hasMins) return 'minutes';
+  return 'points';
 }
 
 function renderConsistencyInsights(s) {
@@ -2004,13 +2476,16 @@ function renderConsistencyInsights(s) {
     return;
   }
 
+  const metric = resolveConsistencyMetric(c);
+  const isMins = metric === 'minutes';
+  const unitShort = isMins ? 'min' : 'pts';
   const winDays = Number(c.window_days || 30);
   const active30 = Number(c.active_days_30d || 0);
   const active7 = Number(c.active_days_7d || 0);
   const rate30 = Number(c.active_rate_30d || 0);
-  const pace7 = Number(c.pace_7d_avg || 0);
-  const pace30 = Number(c.pace_30d_avg || 0);
-  const delta = c.pace_delta_pct;
+  const pace7 = Number(isMins ? (c.pace_7d_minutes_avg || 0) : (c.pace_7d_avg || 0));
+  const pace30 = Number(isMins ? (c.pace_30d_minutes_avg || 0) : (c.pace_30d_avg || 0));
+  const delta = isMins ? c.pace_minutes_delta_pct : c.pace_delta_pct;
 
   if (ratePill) {
     ratePill.textContent = `${active30}/${winDays} days · ${fmtNum(rate30, 0)}%`;
@@ -2036,25 +2511,28 @@ function renderConsistencyInsights(s) {
   }
 
   const dow = Array.isArray(c.day_of_week) ? c.day_of_week : [];
-  const maxAvg = dow.reduce((m, item) => Math.max(m, Number(item.avg_points || 0)), 0);
-  const ariaParts = dow.map(item => `${item.day} ${fmtNum(item.avg_points || 0, 1)} pts`);
+  const bestDay = isMins ? c.best_day_minutes : c.best_day;
+  const slumpDay = isMins ? c.slump_day_minutes : c.slump_day;
+  const avgVal = (item) => Number(isMins ? (item.avg_minutes || 0) : (item.avg_points || 0));
+  const maxAvg = dow.reduce((m, item) => Math.max(m, avgVal(item)), 0);
+  const ariaParts = dow.map(item => `${item.day} ${fmtNum(avgVal(item), 1)} ${unitShort}`);
   let ariaSummary = ariaParts.length
-    ? `Day-of-week average points over the last 28 days: ${ariaParts.join(', ')}.`
+    ? `Day-of-week average ${isMins ? 'minutes' : 'points'} over the last 28 days: ${ariaParts.join(', ')}.`
     : 'Day-of-week pattern over the last 28 days: no activity yet.';
-  if (c.best_day) ariaSummary += ` Highest on ${c.best_day}.`;
-  if (c.slump_day) ariaSummary += ` Lightest on ${c.slump_day}.`;
+  if (bestDay) ariaSummary += ` Highest on ${bestDay}.`;
+  if (slumpDay) ariaSummary += ` Lightest on ${slumpDay}.`;
 
   const dowTags = [];
-  if (c.best_day) dowTags.push(`Best: ${c.best_day}`);
-  if (c.slump_day) dowTags.push(`Lightest: ${c.slump_day}`);
+  if (bestDay) dowTags.push(`Best: ${bestDay}`);
+  if (slumpDay) dowTags.push(`Lightest: ${slumpDay}`);
 
   const barsHtml = dow.map(item => {
-    const avg = Number(item.avg_points || 0);
+    const avg = avgVal(item);
     const pct = maxAvg > 0 ? Math.max(avg > 0 ? 8 : 0, Math.round((avg / maxAvg) * 100)) : 0;
-    const isBest = c.best_day && item.day === c.best_day;
-    const isSlump = c.slump_day && item.day === c.slump_day;
+    const isBest = bestDay && item.day === bestDay;
+    const isSlump = slumpDay && item.day === slumpDay;
     const colCls = isBest ? 'dow-col best' : (isSlump ? 'dow-col slump' : 'dow-col');
-    const tip = `${item.day}: ${fmtNum(avg, 1)} pts/day avg · active ${item.active_weeks || 0}/${item.total_weeks || 4} weeks`;
+    const tip = `${item.day}: ${fmtNum(avg, 1)} ${unitShort}/day avg · active ${item.active_weeks || 0}/${item.total_weeks || 4} weeks`;
     const valTxt = avg > 0 ? fmtNum(avg, avg >= 10 ? 0 : 1) : '0';
     return `
       <div class="${colCls}" title="${escHtml(tip)}">
@@ -2076,11 +2554,11 @@ function renderConsistencyInsights(s) {
         <div class="consistency-stat">
           <div class="ck">Last 7d</div>
           <div class="cv">${active7}/7d</div>
-          <div class="cs">${fmtNum(pace7, 1)} pts/day avg</div>
+          <div class="cs">${fmtNum(pace7, 1)} ${unitShort}/day avg</div>
         </div>
         <div class="consistency-stat">
           <div class="ck">30d Baseline</div>
-          <div class="cv">${fmtNum(pace30, 1)} pts/d</div>
+          <div class="cv">${fmtNum(pace30, 1)} ${unitShort}/d</div>
           <div class="cs">${delta == null ? 'no baseline yet' : `${delta >= 0 ? '+' : ''}${fmtNum(delta, 1)}% 7d delta`}</div>
         </div>
       </div>
@@ -2089,62 +2567,180 @@ function renderConsistencyInsights(s) {
     <div class="consistency-dow-wrap">
       <div class="consistency-dow-head">
         <span>Day-of-Week Pattern (28d avg)</span>
-        <span class="consistency-dow-tags">${escHtml(dowTags.join(' · ') || '4-week sample')}</span>
+        <span class="consistency-dow-controls">
+          <span class="consistency-dow-tags">${escHtml(dowTags.join(' · ') || '4-week sample')}</span>
+          <span class="mix-chip-group" id="consistency-metric-chips" role="group" aria-label="Consistency metric">
+            <button type="button" class="mix-chip${!isMins ? ' active' : ''}" data-cmetric="points" aria-pressed="${!isMins ? 'true' : 'false'}">Points</button>
+            <button type="button" class="mix-chip${isMins ? ' active' : ''}" data-cmetric="minutes" aria-pressed="${isMins ? 'true' : 'false'}">Minutes</button>
+          </span>
+        </span>
       </div>
       <div class="dow-bars" id="consistency-dow-bars" role="img" aria-label="${escHtml(ariaSummary)}">
         ${barsHtml}
       </div>
     </div>
   `;
+
+  body.querySelectorAll('#consistency-metric-chips .mix-chip').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const nextMetric = btn.dataset.cmetric === 'minutes' ? 'minutes' : 'points';
+      if (resolveConsistencyMetric(c) === nextMetric && summaryState.consistencyMetric === nextMetric) return;
+      summaryState.consistencyMetric = nextMetric;
+      renderConsistencyInsights(summaryState.data || s);
+    });
+  });
 }
 
-async function refreshDashboardSummary() {
+async function refreshDashboardSummary(opts) {
+  const isBg = Boolean(opts && opts.background);
+  const forceRender = Boolean(opts && opts.forceRender);
   try {
     const r = await fetch('/api/dashboard/summary');
     if (!r.ok) throw new Error('summary ' + r.status);
     const data = await r.json();
-    summaryState.data = data;
-    renderRollupsAndStreak(data);
-    renderGoalsProgress(data);
-    renderConsistencyInsights(data);
-    renderImmersionMix();
-    renderActiveWorks(data);
-  } catch (e) {
-    const g = document.getElementById('dash-goals-bars');
-    if (g && !summaryState.data) g.innerHTML = '<div class="dash-empty-note">Summary unavailable</div>';
-    const c = document.getElementById('dash-consistency-body');
-    if (c && !summaryState.data) {
-      c.innerHTML = `
-        <div class="timeline-error-banner" id="summary-error" role="alert">
-          <span>Consistency insights unavailable.</span>
-          <button type="button" class="secondary" id="btn-summary-retry">Retry</button>
-        </div>
-      `;
-      const retryBtn = document.getElementById('btn-summary-retry');
-      if (retryBtn) {
-        retryBtn.addEventListener('click', () => {
-          retryBtn.disabled = true;
-          retryBtn.textContent = 'Retrying…';
-          refreshDashboardSummary();
-        });
-      }
+    const digest = JSON.stringify(data);
+    if (!forceRender && digest === summaryState.lastDigest) {
+      return false;
     }
+    if (isBg && isDashboardDomRebuildDeferred('summary')) {
+      summaryState.pendingData = data;
+      summaryState.pendingDigest = digest;
+      return 'deferred';
+    }
+    applySummaryPayload(data, digest);
+    return true;
+  } catch (e) {
+    if (!summaryState.data) {
+      const rHost = document.getElementById('dash-rollups');
+      if (rHost) {
+        rHost.innerHTML = `
+          <div class="rollup-card"><div class="rk">Today</div><div class="rv">—</div><div class="rs">unavailable</div></div>
+          <div class="rollup-card"><div class="rk">Last 7 days</div><div class="rv">—</div><div class="rs">unavailable</div></div>
+          <div class="rollup-card"><div class="rk">Last 30 days</div><div class="rv">—</div><div class="rs">unavailable</div></div>
+          <div class="rollup-card streak-card"><div class="rk">Streak</div><div class="rv">—</div><div class="rs">unavailable</div></div>
+        `;
+      }
+      const g = document.getElementById('dash-goals-bars');
+      if (g) g.innerHTML = '<div class="dash-empty-note">Summary unavailable</div>';
+      const c = document.getElementById('dash-consistency-body');
+      if (c) {
+        c.innerHTML = `
+          <div class="timeline-error-banner" id="summary-error" role="alert">
+            <span>Dashboard summary unavailable.</span>
+            <button type="button" class="secondary" id="btn-summary-retry">Retry</button>
+          </div>
+        `;
+        const retryBtn = document.getElementById('btn-summary-retry');
+        if (retryBtn) {
+          retryBtn.addEventListener('click', () => {
+            retryBtn.disabled = true;
+            retryBtn.textContent = 'Retrying…';
+            refreshDashboardSummary();
+          });
+        }
+      }
+      const mStack = document.getElementById('mix-bar-stack');
+      if (mStack) mStack.innerHTML = '';
+      const mList = document.getElementById('mix-list');
+      if (mList) mList.innerHTML = '<div class="dash-empty-note">Immersion mix unavailable.</div>';
+      const wList = document.getElementById('active-works-list');
+      if (wList) wList.innerHTML = '<div class="dash-empty-note">Active works unavailable.</div>';
+    }
+    return false;
   }
 }
 
 /* ── Edit Goals modal ── */
+const GOAL_FIELD_SPECS = [
+  { id: 'goal-daily-minutes', key: 'daily_minutes', label: 'Daily minutes' },
+  { id: 'goal-daily-characters', key: 'daily_characters', label: 'Daily characters' },
+  { id: 'goal-daily-score', key: 'daily_score', label: 'Daily Tadoku score' },
+  { id: 'goal-monthly-score', key: 'monthly_score', label: 'Monthly Tadoku score' },
+  { id: 'goal-monthly-minutes', key: 'monthly_minutes', label: 'Monthly minutes' },
+  { id: 'goal-monthly-characters', key: 'monthly_characters', label: 'Monthly characters' },
+];
+
 function setGoalInputValue(id, val) {
   const el = document.getElementById(id);
-  if (el) el.value = (val != null && val !== '') ? String(val) : '';
+  if (el) {
+    el.value = (val != null && val !== '') ? String(val) : '';
+    el.removeAttribute('aria-invalid');
+  }
 }
 
 function parseGoalInputValue(id) {
-  const el = document.getElementById(id);
-  if (!el) return null;
-  const raw = String(el.value || '').trim();
-  if (!raw) return null;
+  const el = typeof id === 'string' ? document.getElementById(id) : id;
+  if (!el) return { ok: true, value: null };
+  if (el.validity && el.validity.badInput) {
+    return { ok: false, value: null, error: 'Enter a valid positive number (leave blank to clear).' };
+  }
+  const raw = String(el.value == null ? '' : el.value).trim();
+  if (!raw) return { ok: true, value: null };
   const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  if (!Number.isFinite(n)) {
+    return { ok: false, value: null, error: 'Enter a valid number without letters or commas.' };
+  }
+  if (n <= 0) {
+    return { ok: false, value: null, error: 'Goal must be greater than 0 (leave blank to clear).' };
+  }
+  return { ok: true, value: n };
+}
+
+function validateGoalTimezone(tzRaw) {
+  const tz = String(tzRaw == null ? '' : tzRaw).trim();
+  if (!tz) return { ok: true, value: null };
+  if (/\\s/.test(tz) || /^-?\\d+(\\.\\d+)?$/.test(tz)) {
+    return { ok: false, value: null, error: 'Enter a valid IANA timezone (e.g. America/Los_Angeles or UTC).' };
+  }
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: tz });
+    return { ok: true, value: tz };
+  } catch (e) {
+    return { ok: false, value: null, error: `Unknown IANA timezone "${tz}" (e.g. America/Los_Angeles, Asia/Tokyo, UTC).` };
+  }
+}
+
+function apply30dAvgGoals() {
+  const msg = document.getElementById('goals-modal-msg');
+  const b30 = summaryState.data && summaryState.data.last_30d;
+  if (!b30) {
+    if (msg) {
+      msg.textContent = '30-day history is not loaded yet.';
+      msg.classList.remove('err');
+    }
+    return false;
+  }
+  const mins30 = Number(b30.minutes || 0);
+  const chars30 = Number(b30.characters || 0);
+  const score30 = Number(b30.score || 0);
+  let filled = 0;
+  if (mins30 > 0) {
+    setGoalInputValue('goal-daily-minutes', Math.max(1, Math.round(mins30 / 30)));
+    setGoalInputValue('goal-monthly-minutes', Math.max(1, Math.round(mins30)));
+    filled += 1;
+  }
+  if (chars30 > 0) {
+    const dailyC = chars30 / 30;
+    const dailyRounded = dailyC >= 1000 ? Math.round(dailyC / 100) * 100 : Math.max(1, Math.round(dailyC));
+    const monthRounded = chars30 >= 10000 ? Math.round(chars30 / 1000) * 1000 : Math.max(1, Math.round(chars30));
+    setGoalInputValue('goal-daily-characters', dailyRounded);
+    setGoalInputValue('goal-monthly-characters', monthRounded);
+    filled += 1;
+  }
+  if (score30 > 0) {
+    const dailyS = Math.max(0.5, Math.round((score30 / 30) * 10) / 10);
+    const monthS = Math.max(1, Math.round(score30));
+    setGoalInputValue('goal-daily-score', dailyS);
+    setGoalInputValue('goal-monthly-score', monthS);
+    filled += 1;
+  }
+  if (msg) {
+    msg.classList.remove('err');
+    msg.textContent = filled > 0
+      ? 'Filled from your last 30 days average — adjust and save.'
+      : 'No activity in the last 30 days yet — enter custom targets above.';
+  }
+  return filled > 0;
 }
 
 let _goalsModalReturnFocus = null;
@@ -2186,6 +2782,7 @@ function closeGoalsModal() {
   if (returnEl && typeof returnEl.focus === 'function' && returnEl.isConnected) {
     returnEl.focus();
   }
+  setTimeout(flushDeferredDashboardUpdates, 0);
 }
 
 function bindGoalsAndMixUI() {
@@ -2207,16 +2804,25 @@ function bindGoalsAndMixUI() {
   const openBtn = document.getElementById('btn-edit-goals');
   const closeBtn = document.getElementById('goals-modal-close');
   const cancelBtn = document.getElementById('goals-modal-cancel');
+  const use30dBtn = document.getElementById('btn-goals-use-30d');
   const modal = document.getElementById('goals-modal');
   const form = document.getElementById('goals-form');
   if (openBtn) openBtn.addEventListener('click', openGoalsModal);
   if (closeBtn) closeBtn.addEventListener('click', closeGoalsModal);
   if (cancelBtn) cancelBtn.addEventListener('click', closeGoalsModal);
+  if (use30dBtn) use30dBtn.addEventListener('click', apply30dAvgGoals);
   if (modal) {
     modal.addEventListener('click', (ev) => {
       if (ev.target === modal) closeGoalsModal();
     });
   }
+  GOAL_FIELD_SPECS.forEach(spec => {
+    const el = document.getElementById(spec.id);
+    if (el) el.addEventListener('input', () => el.removeAttribute('aria-invalid'));
+  });
+  const tzInput = document.getElementById('goal-timezone');
+  if (tzInput) tzInput.addEventListener('input', () => tzInput.removeAttribute('aria-invalid'));
+
   document.addEventListener('keydown', (ev) => {
     if (!modal || modal.hidden) return;
     if (ev.key === 'Escape') {
@@ -2230,18 +2836,51 @@ function bindGoalsAndMixUI() {
       ev.preventDefault();
       const msg = document.getElementById('goals-modal-msg');
       const saveBtn = document.getElementById('goals-modal-save');
+      const payload = {};
+      let firstInvalidEl = null;
+      let firstErrorMsg = '';
+
+      for (const spec of GOAL_FIELD_SPECS) {
+        const el = document.getElementById(spec.id);
+        if (el) el.removeAttribute('aria-invalid');
+        const parsed = parseGoalInputValue(spec.id);
+        if (!parsed.ok) {
+          if (el) el.setAttribute('aria-invalid', 'true');
+          if (!firstInvalidEl) {
+            firstInvalidEl = el;
+            firstErrorMsg = `${spec.label}: ${parsed.error}`;
+          }
+        } else {
+          payload[spec.key] = parsed.value;
+        }
+      }
+
+      const tzEl = document.getElementById('goal-timezone');
+      if (tzEl) tzEl.removeAttribute('aria-invalid');
+      const tzRes = validateGoalTimezone(tzEl ? tzEl.value : '');
+      if (!tzRes.ok) {
+        if (tzEl) tzEl.setAttribute('aria-invalid', 'true');
+        if (!firstInvalidEl) {
+          firstInvalidEl = tzEl;
+          firstErrorMsg = tzRes.error;
+        }
+      } else {
+        payload.timezone = tzRes.value;
+      }
+
+      if (firstErrorMsg) {
+        if (msg) {
+          msg.textContent = firstErrorMsg;
+          msg.classList.add('err');
+        }
+        if (firstInvalidEl && typeof firstInvalidEl.focus === 'function') {
+          firstInvalidEl.focus();
+        }
+        return;
+      }
+
       if (msg) { msg.textContent = 'Saving…'; msg.classList.remove('err'); }
       if (saveBtn) saveBtn.disabled = true;
-      const tzVal = String((document.getElementById('goal-timezone') || {}).value || '').trim();
-      const payload = {
-        daily_minutes: parseGoalInputValue('goal-daily-minutes'),
-        daily_characters: parseGoalInputValue('goal-daily-characters'),
-        daily_score: parseGoalInputValue('goal-daily-score'),
-        monthly_score: parseGoalInputValue('goal-monthly-score'),
-        monthly_minutes: parseGoalInputValue('goal-monthly-minutes'),
-        monthly_characters: parseGoalInputValue('goal-monthly-characters'),
-        timezone: tzVal || null,
-      };
       try {
         const r = await fetch('/api/goals', {
           method: 'PUT',
@@ -2257,7 +2896,13 @@ function bindGoalsAndMixUI() {
           throw new Error(detail);
         }
         closeGoalsModal();
-        await Promise.all([refreshDashboardSummary(), refreshImmersionVisuals(true)]);
+        if (typeof window.showAppToast === 'function') {
+          window.showAppToast('Goals saved');
+        }
+        await Promise.all([
+          refreshDashboardSummary({ forceRender: true }),
+          refreshImmersionVisuals(true, { forceRender: true }),
+        ]);
       } catch (e) {
         if (msg) {
           msg.textContent = e && e.message ? e.message : 'Save failed';
@@ -2290,6 +2935,9 @@ const HEAT_METRICS = [
 ];
 const chartState = {
   data: null,
+  lastDigest: null,
+  pendingData: null,
+  pendingDigest: null,
   selectedYear: null,
   enabled: { hours: true, characters: true, pages: true, comic_pages: true },
   loaded: false,
@@ -2298,6 +2946,8 @@ const chartState = {
 const heatState = {
   metric: 'score',
   activeDate: null,
+  selectedDate: null,
+  lastPointerType: '',
 };
 
 function loadChartPrefs() {
@@ -2368,9 +3018,12 @@ function renderTimelineYearSwitcher() {
     btn.addEventListener('click', async () => {
       if (chartState.selectedYear === y && chartState.data && chartState.data.year === y) return;
       chartState.selectedYear = y;
+      heatState.selectedDate = null;
+      const selBar = document.getElementById('heat-selected-bar');
+      if (selBar) { selBar.hidden = true; selBar.innerHTML = ''; }
       const wrapEl = document.querySelector('.immersion-heat-wrap');
       if (wrapEl) wrapEl._scrolledLatest = false;
-      await refreshImmersionVisuals(true);
+      await refreshImmersionVisuals(true, { forceRender: true });
     });
     host.appendChild(btn);
   }
@@ -2391,7 +3044,10 @@ function renderSeriesChips() {
     btn.className = 'series-chip ' + (on ? 'on' : 'off');
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     btn.dataset.key = s.key;
-    btn.innerHTML = `<span class="dot" style="background:${s.color}"></span>${s.label}`;
+    const ytdHtml = chartState.loaded
+      ? ` <span class="series-chip-ytd">${escHtml(s.fmt(total))}</span>`
+      : '';
+    btn.innerHTML = `<span class="dot" style="background:${s.color}"></span><span>${escHtml(s.label)}</span>${ytdHtml}`;
     if (total > 0) btn.title = s.fmt(total) + ' in ' + ((chartState.data && chartState.data.year) || '');
     btn.addEventListener('click', () => {
       chartState.enabled[s.key] = !chartState.enabled[s.key];
@@ -2414,7 +3070,10 @@ function updateTimelineSubs(data) {
   if (titleEl && data.year) titleEl.textContent = `${data.year} Activity`;
   const tzHint = document.getElementById('timeline-tz-hint');
   if (tzHint) {
-    tzHint.textContent = (data.timezone ? `${data.timezone} · ` : '') + 'click any day cell to view logs';
+    const actionHint = isCoarsePointer()
+      ? 'tap a day to inspect, tap again to open logs'
+      : 'click any day cell to view logs';
+    tzHint.textContent = (data.timezone ? `${data.timezone} · ` : '') + actionHint;
   }
   const chartSub = document.getElementById('chart-year-sub');
   if (chartSub) {
@@ -2452,14 +3111,36 @@ function renderTimelineError() {
   }
 }
 
-async function ensureTimeline(force) {
-  if (!force && chartState.loaded && chartState.data) return chartState.data;
+async function ensureTimeline(force, opts) {
+  const isBg = Boolean(opts && opts.background);
+  const forceRender = Boolean(opts && opts.forceRender);
+  if (!force && chartState.loaded && chartState.data) {
+    return { data: chartState.data, changed: false, deferred: false };
+  }
   try {
     const qs = chartState.selectedYear ? ('?year=' + encodeURIComponent(chartState.selectedYear)) : '';
     const r = await fetch('/api/metrics/timeline' + qs);
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    chartState.data = await r.json();
-    chartState.selectedYear = chartState.data.year;
+    const nextData = await r.json();
+    const digest = JSON.stringify(nextData);
+    const unchanged = chartState.loaded && digest === chartState.lastDigest;
+    if (unchanged && !forceRender) {
+      if (chartState.error) {
+        chartState.error = null;
+        renderTimelineError();
+      }
+      return { data: chartState.data, changed: false, deferred: false };
+    }
+    if (isBg && isDashboardDomRebuildDeferred('visuals')) {
+      chartState.pendingData = nextData;
+      chartState.pendingDigest = digest;
+      return { data: chartState.data, changed: false, deferred: true };
+    }
+    chartState.data = nextData;
+    chartState.lastDigest = digest;
+    chartState.pendingData = null;
+    chartState.pendingDigest = null;
+    chartState.selectedYear = nextData.year;
     chartState.loaded = true;
     chartState.error = null;
     renderTimelineError();
@@ -2467,13 +3148,18 @@ async function ensureTimeline(force) {
     renderTimelineYearSwitcher();
     renderSeriesChips();
     renderHeatMetricChips();
-    return chartState.data;
+    renderChartAccessibleSummary(chartState.data);
+    return { data: chartState.data, changed: true, deferred: false };
   } catch (e) {
-    chartState.loaded = false;
-    chartState.data = null;
-    chartState.error = (e && e.message) ? String(e.message) : 'Network error';
-    renderTimelineError();
-    return null;
+    if (!isBg || !chartState.data) {
+      chartState.loaded = false;
+      chartState.data = null;
+      chartState.lastDigest = null;
+      chartState.error = (e && e.message) ? String(e.message) : 'Network error';
+      renderTimelineError();
+      renderChartAccessibleSummary(null);
+    }
+    return { data: null, changed: false, deferred: false };
   }
 }
 
@@ -2522,6 +3208,31 @@ function activeTodayDateStr() {
   if (summaryState.data && summaryState.data.today_date) return summaryState.data.today_date;
   const today = new Date();
   return new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())).toISOString().slice(0, 10);
+}
+
+function renderHeatSelectedBar(ds, row) {
+  const bar = document.getElementById('heat-selected-bar');
+  if (!bar) return;
+  if (!ds) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  const pts = row ? Number(row.score || 0) : 0;
+  const mins = row ? Math.round(Number(row.hours || 0) * 60) : 0;
+  const bits = [`${fmtNum(pts, 1)} pts`, `${fmtNum(mins, 0)} min`];
+  if (row && Number(row.characters || 0) > 0) bits.push(`${fmtNum(row.characters, 0)} chars`);
+  if (row && Number(row.pages || 0) > 0) bits.push(`${fmtNum(row.pages, 1)} pages`);
+  if (row && Number(row.comic_pages || 0) > 0) bits.push(`${fmtNum(row.comic_pages, 0)} comic`);
+  const logsHref = '/logs?date=' + encodeURIComponent(ds);
+  bar.innerHTML = `
+    <span class="heat-sel-info">
+      <span class="heat-sel-date">${escHtml(ds)}</span>
+      <span>· ${escHtml(bits.join(' · '))}</span>
+    </span>
+    <a class="heat-sel-link" href="${escHtml(logsHref)}">Open logs →</a>
+  `;
+  bar.hidden = false;
 }
 
 function drawImmersionHeatmap() {
@@ -2668,7 +3379,16 @@ function drawImmersionHeatmap() {
   }
   if (!host._rovingBound) {
     host._rovingBound = true;
+    host.addEventListener('mouseenter', () => { pollGuardState.heatHovered = true; });
+    host.addEventListener('mouseleave', () => {
+      pollGuardState.heatHovered = false;
+      setTimeout(flushDeferredDashboardUpdates, 0);
+    });
+    host.addEventListener('focusout', () => {
+      setTimeout(flushDeferredDashboardUpdates, 0);
+    });
     host.addEventListener('keydown', (ev) => {
+      heatState.lastPointerType = '';
       const target = ev.target && ev.target.closest ? ev.target.closest('.heat-cell[data-date]') : null;
       if (!target) return;
       const all = Array.from(host.querySelectorAll('.heat-cell[data-date]'));
@@ -2692,6 +3412,17 @@ function drawImmersionHeatmap() {
     });
   }
 
+  if (heatState.selectedDate) {
+    const selCell = dayCells.find(c => c.dataset.date === heatState.selectedDate);
+    if (selCell) {
+      selCell.classList.add('is-selected');
+      renderHeatSelectedBar(heatState.selectedDate, byDate.get(heatState.selectedDate));
+    } else {
+      heatState.selectedDate = null;
+      renderHeatSelectedBar(null, null);
+    }
+  }
+
   dayCells.forEach(el => {
     const showTip = () => {
       if (!tip) return;
@@ -2709,7 +3440,8 @@ function drawImmersionHeatmap() {
       const body = bits.length
         ? bits.map(b => `<div class="row">${b}</div>`).join('')
         : `<div class="row">No immersion</div>`;
-      tip.innerHTML = `<strong>${ds}</strong>${body}<div class="row" style="opacity:0.75;margin-top:2px">Click to open logs →</div>`;
+      const actionLine = isCoarsePointer() ? 'Tap again to open logs →' : 'Click to open logs →';
+      tip.innerHTML = `<strong>${escHtml(ds)}</strong>${body}<div class="row" style="opacity:0.75;margin-top:2px">${actionLine}</div>`;
       tip.style.display = 'block';
       const wrap = host.closest('.immersion-heat-wrap') || host;
       const wr = wrap.getBoundingClientRect();
@@ -2724,15 +3456,34 @@ function drawImmersionHeatmap() {
       tip.style.left = left + 'px';
       tip.style.top = top + 'px';
     };
-    const hideTip = () => { if (tip) tip.style.display = 'none'; };
-    el.addEventListener('mouseenter', showTip);
+    const hideTip = () => {
+      if (tip) tip.style.display = 'none';
+      setTimeout(flushDeferredDashboardUpdates, 0);
+    };
+    el.addEventListener('pointerdown', (ev) => {
+      heatState.lastPointerType = ev && ev.pointerType ? String(ev.pointerType) : '';
+    });
+    el.addEventListener('mouseenter', () => {
+      if (!isCoarsePointer()) showTip();
+    });
     el.addEventListener('focus', () => {
       setActiveHeatCell(el, false);
-      showTip();
+      if (!isCoarsePointer()) showTip();
     });
-    el.addEventListener('click', () => {
+    el.addEventListener('click', (ev) => {
       const ds = el.dataset.date;
-      if (ds) window.location.href = '/logs?date=' + encodeURIComponent(ds);
+      if (!ds) return;
+      const isKeyboard = ev && ev.detail === 0;
+      const isTouch = !isKeyboard && (isCoarsePointer() || heatState.lastPointerType === 'touch');
+      if (isTouch && heatState.selectedDate !== ds) {
+        heatState.selectedDate = ds;
+        dayCells.forEach(c => c.classList.toggle('is-selected', c === el));
+        setActiveHeatCell(el, false);
+        renderHeatSelectedBar(ds, byDate.get(ds));
+        if (tip) tip.style.display = 'none';
+        return;
+      }
+      window.location.href = '/logs?date=' + encodeURIComponent(ds);
     });
     el.addEventListener('mouseleave', hideTip);
     el.addEventListener('blur', hideTip);
@@ -2773,6 +3524,94 @@ function buildYearAxis(year, sparseDays) {
     cum[k] = daily[k].map(v => { run += v; return run; });
   }
   return { dates, cum, daily };
+}
+
+function renderChartAccessibleSummary(data) {
+  const host = document.getElementById('chart-accessible-table');
+  if (!host) return;
+  if (chartState.error) {
+    host.innerHTML = '<div class="dash-empty-note">Timeline unavailable.</div>';
+    return;
+  }
+  const days = (data && Array.isArray(data.days)) ? data.days : [];
+  const year = (data && data.year) || new Date().getFullYear();
+  if (!days.length) {
+    host.innerHTML = `<div class="dash-empty-note">No logs recorded in ${escHtml(year)}.</div>`;
+    return;
+  }
+  const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const byMonth = new Map();
+  for (const row of days) {
+    const ds = String(row.date || '');
+    if (ds.length < 7) continue;
+    const ym = ds.slice(0, 7);
+    let slot = byMonth.get(ym);
+    if (!slot) {
+      slot = { ym, hours: 0, characters: 0, pages: 0, comic_pages: 0, score: 0, logs: 0 };
+      byMonth.set(ym, slot);
+    }
+    slot.hours += Number(row.hours || 0);
+    slot.characters += Number(row.characters || 0);
+    slot.pages += Number(row.pages || 0);
+    slot.comic_pages += Number(row.comic_pages || 0);
+    slot.score += Number(row.score || 0);
+    slot.logs += Number(row.logs || 0);
+  }
+  const ordered = Array.from(byMonth.values()).sort((a, b) => a.ym.localeCompare(b.ym));
+  const totals = (data && data.totals) || {};
+  const totalLogs = ordered.reduce((acc, m) => acc + m.logs, 0);
+  const totalScore = ordered.reduce((acc, m) => acc + m.score, 0);
+  const showComic = Number(totals.comic_pages || 0) > 0 || ordered.some(m => m.comic_pages > 0);
+
+  const rowsHtml = ordered.map(m => {
+    const mIdx = parseInt(m.ym.slice(5, 7), 10) - 1;
+    const mYear = parseInt(m.ym.slice(0, 4), 10) || year;
+    const lastDay = new Date(Date.UTC(mYear, mIdx + 1, 0)).getUTCDate();
+    const dFrom = `${m.ym}-01`;
+    const dTo = `${m.ym}-${String(lastDay).padStart(2, '0')}`;
+    const href = `/logs?date_from=${encodeURIComponent(dFrom)}&date_to=${encodeURIComponent(dTo)}`;
+    const mLabel = `${monthNames[mIdx] || m.ym.slice(5)} ${mYear}`;
+    return `
+      <tr>
+        <td><a href="${escHtml(href)}">${escHtml(mLabel)}</a></td>
+        <td>${escHtml(fmtNum(m.hours, 1))} h</td>
+        <td>${escHtml(fmtNum(m.characters, 0))}</td>
+        <td>${escHtml(fmtNum(m.pages, 1))}</td>
+        ${showComic ? `<td>${escHtml(fmtNum(m.comic_pages, 0))}</td>` : ''}
+        <td>${escHtml(fmtNum(m.score, 1))}</td>
+        <td>${escHtml(fmtNum(m.logs, 0))}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const ytdHref = `/logs?date_from=${encodeURIComponent(year + '-01-01')}&date_to=${encodeURIComponent(year + '-12-31')}`;
+  host.innerHTML = `
+    <table class="chart-data-table" aria-label="Monthly and year-to-date immersion totals for ${escHtml(year)}">
+      <thead>
+        <tr>
+          <th scope="col">Month</th>
+          <th scope="col">Listening</th>
+          <th scope="col">Characters</th>
+          <th scope="col">Pages</th>
+          ${showComic ? '<th scope="col">Comic</th>' : ''}
+          <th scope="col">Score</th>
+          <th scope="col">Logs</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+      <tfoot>
+        <tr>
+          <td><a href="${escHtml(ytdHref)}">YTD Total</a></td>
+          <td>${escHtml(fmtNum(totals.hours || 0, 1))} h</td>
+          <td>${escHtml(fmtNum(totals.characters || 0, 0))}</td>
+          <td>${escHtml(fmtNum(totals.pages || 0, 1))}</td>
+          ${showComic ? `<td>${escHtml(fmtNum(totals.comic_pages || 0, 0))}</td>` : ''}
+          <td>${escHtml(fmtNum(totals.score != null ? totals.score : totalScore, 1))}</td>
+          <td>${escHtml(fmtNum(totalLogs, 0))}</td>
+        </tr>
+      </tfoot>
+    </table>
+  `;
 }
 
 function drawImmersionChart() {
@@ -2871,7 +3710,7 @@ function drawImmersionChart() {
   ctx.lineTo(pad.l + plotW, pad.t + plotH);
   ctx.stroke();
 
-  seriesDrawn.forEach((s, idx) => {
+  seriesDrawn.forEach((s) => {
     ctx.strokeStyle = s.color;
     ctx.lineWidth = 2.2;
     ctx.lineJoin = 'round';
@@ -2892,23 +3731,24 @@ function drawImmersionChart() {
     ctx.beginPath();
     ctx.arc(x, y, 3.5, 0, Math.PI * 2);
     ctx.fill();
-    const labelText = `${s.label}: ${s.fmt(last)}`;
-    ctx.font = '600 10.5px IBM Plex Mono, monospace';
-    const tw = ctx.measureText(labelText).width;
-    const ly = pad.t + 14 + idx * 17;
-    const lx = Math.max(pad.l + 8, x - 10);
-    ctx.fillStyle = 'rgba(11, 14, 20, 0.78)';
-    ctx.fillRect(lx - tw - 14, ly - 10, tw + 18, 14);
-    ctx.fillStyle = s.color;
-    ctx.beginPath();
-    ctx.arc(lx - tw - 7, ly - 3, 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.textAlign = 'right';
-    ctx.fillText(labelText, lx, ly);
   });
   ctx.globalAlpha = 1;
 
   canvas._plot = { pad, plotW, plotH, dates, seriesDrawn, W, H, xAt, yAt };
+  renderChartAccessibleSummary(data);
+}
+
+function chartHitAtClientX(canvas, clientX) {
+  const plot = canvas && canvas._plot;
+  if (!plot || !plot.seriesDrawn.length) return null;
+  const rect = canvas.getBoundingClientRect();
+  const x = clientX - rect.left;
+  const { pad, plotW, dates } = plot;
+  if (x < pad.l || x > pad.l + plotW) return null;
+  const t = (x - pad.l) / Math.max(plotW, 1);
+  const i = Math.round(t * Math.max(dates.length - 1, 1));
+  const idx = Math.max(0, Math.min(dates.length - 1, i));
+  return { idx, date: dates[idx], x, rect, plot };
 }
 
 function bindImmersionChartHover() {
@@ -2917,21 +3757,17 @@ function bindImmersionChartHover() {
   if (!canvas || !tip || canvas._bound) return;
   canvas._bound = true;
   function showAt(clientX, clientY) {
-    const plot = canvas._plot;
-    if (!plot || !plot.seriesDrawn.length) { tip.style.display = 'none'; return; }
-    const rect = canvas.getBoundingClientRect();
-    const x = clientX - rect.left;
-    const { pad, plotW, dates, seriesDrawn, xAt } = plot;
-    if (x < pad.l || x > pad.l + plotW) { tip.style.display = 'none'; return; }
-    const t = (x - pad.l) / Math.max(plotW, 1);
-    const i = Math.round(t * Math.max(dates.length - 1, 1));
-    const idx = Math.max(0, Math.min(dates.length - 1, i));
-    const d = dates[idx];
+    const hit = chartHitAtClientX(canvas, clientX);
+    if (!hit) { tip.style.display = 'none'; return null; }
+    const { idx, date: d, x, rect, plot } = hit;
+    const { seriesDrawn, xAt } = plot;
+    pollGuardState.chartHovered = true;
     const rows = seriesDrawn.map(s => {
       const v = s.vals[idx] || 0;
-      return `<div class="row"><span class="dot" style="background:${s.color}"></span>${s.label}: ${s.fmt(v)}</div>`;
+      return `<div class="row"><span class="dot" style="background:${s.color}"></span>${escHtml(s.label)}: ${escHtml(s.fmt(v))}</div>`;
     }).join('');
-    tip.innerHTML = `<strong>${d}</strong>${rows}`;
+    const actionLine = isCoarsePointer() ? 'Tap again to open logs →' : 'Click to open logs →';
+    tip.innerHTML = `<strong>${escHtml(d)}</strong>${rows}<div class="row" style="opacity:0.75;margin-top:2px">${actionLine}</div>`;
     tip.style.display = 'block';
     const tipW = tip.offsetWidth || 160;
     const tipH = tip.offsetHeight || 60;
@@ -2955,17 +3791,33 @@ function bindImmersionChartHover() {
     ctx.lineTo(gx, plot.pad.t + plot.plotH);
     ctx.stroke();
     ctx.setLineDash([]);
+    return d;
   }
   function clearTip() {
     tip.style.display = 'none';
+    pollGuardState.chartHovered = false;
+    canvas._lastTapDate = null;
     drawImmersionChart();
+    setTimeout(flushDeferredDashboardUpdates, 0);
   }
   canvas.addEventListener('mousemove', (ev) => showAt(ev.clientX, ev.clientY));
   canvas.addEventListener('pointerdown', (ev) => {
+    canvas._lastPointerType = ev && ev.pointerType ? String(ev.pointerType) : '';
     if (ev.pointerType !== 'mouse') showAt(ev.clientX, ev.clientY);
   });
   canvas.addEventListener('pointermove', (ev) => {
     if (ev.pointerType !== 'mouse' && ev.buttons > 0) showAt(ev.clientX, ev.clientY);
+  });
+  canvas.addEventListener('click', (ev) => {
+    const hit = chartHitAtClientX(canvas, ev.clientX);
+    if (!hit || !hit.date) return;
+    const isTouch = isCoarsePointer() || canvas._lastPointerType === 'touch';
+    if (isTouch && canvas._lastTapDate !== hit.date) {
+      canvas._lastTapDate = hit.date;
+      showAt(ev.clientX, ev.clientY);
+      return;
+    }
+    window.location.href = '/logs?date=' + encodeURIComponent(hit.date);
   });
   canvas.addEventListener('mouseleave', clearTip);
   document.addEventListener('pointerdown', (ev) => {
@@ -2973,14 +3825,17 @@ function bindImmersionChartHover() {
   });
 }
 
-async function refreshImmersionVisuals(force) {
+async function refreshImmersionVisuals(force, opts) {
   const chartFold = document.getElementById('immersion-chart-fold');
   const heatFold = document.getElementById('immersion-heat-fold');
   const needData = (chartFold && chartFold.open) || (heatFold && heatFold.open);
-  if (!needData && !force) return;
-  await ensureTimeline(!!force);
+  if (!needData && !force) return false;
+  const res = await ensureTimeline(!!force, opts);
+  if (!res || res.deferred) return 'deferred';
+  if (!res.changed && !(opts && opts.forceRender)) return false;
   if (!chartFold || chartFold.open) drawImmersionChart();
   if (!heatFold || heatFold.open) drawImmersionHeatmap();
+  return true;
 }
 
 loadChartPrefs();
@@ -2990,13 +3845,16 @@ bindGoalsAndMixUI();
 renderSeriesChips();
 renderHeatMetricChips();
 bindImmersionChartHover();
+document.addEventListener('focusout', () => {
+  setTimeout(flushDeferredDashboardUpdates, 0);
+});
 refreshMetrics();
-refreshDashboardSummary().then(() => refreshImmersionVisuals(true));
+refreshDashboardSummary().then(() => refreshImmersionVisuals(true, { forceRender: true }));
 setInterval(() => {
   if (!document.hidden) {
-    refreshMetrics();
-    refreshDashboardSummary();
-    refreshImmersionVisuals(true);
+    refreshMetrics({ background: true });
+    refreshDashboardSummary({ background: true });
+    refreshImmersionVisuals(true, { background: true });
   }
 }, 30000);
 window.addEventListener('resize', () => {
@@ -3049,7 +3907,7 @@ def queue_page() -> str:
   </details>
   <div class="inbox-split">
     <div class="inbox-split-main">
-      {_queue_chrome(urls, mode="page", full_page_link=True)}
+      {_queue_chrome(urls, mode="page")}
     </div>
     <aside class="inbox-split-side" aria-label="Source feeds">
       {_gsm_fold_html(default_open=False)}
@@ -3193,7 +4051,7 @@ def catalog_page() -> str:
             Relink matching past logs (title, series_key, tadoku mode)
           </label>
           <div class="btn-row">
-            <button type="button" class="primary process" onclick="linkAlias()">Save link</button>
+            <button type="button" class="primary process" id="btn-link-alias" onclick="linkAlias(this)">Save link</button>
             <button type="button" class="secondary" onclick="clearLinkForm()">Clear</button>
           </div>
         </div>
@@ -3227,42 +4085,90 @@ def catalog_page() -> str:
 const CAT_TYPES=['anime','show','movie','youtube','book','audiobook','manga','visual_novel','game','podcast','study'];
 const CAT_UNITS=['','minutes','minutes_high_density','pages','two_column_pages','comic_pages','characters','sentences'];
 let _catalogCache = [];
+let _catalogLoadError = '';
 let _catSort = {{ key: 'series_key', dir: 'asc' }};
 function escapeHtml(s){{return typeof window.litEsc==='function'?window.litEsc(s):String(s??'');}}
 function msg(t, kind){{
   const el=document.getElementById('msg');
+  if(!el) return;
   el.textContent=t||'';
   el.className='form-msg'+(kind?(' '+kind):'');
+  if(kind==='err'){{
+    el.setAttribute('role','alert');
+    el.setAttribute('aria-live','assertive');
+  }}else{{
+    el.setAttribute('role','status');
+    el.setAttribute('aria-live','polite');
+  }}
 }}
-async function loadJellyfinPreference(){{
+async function readApiError(r, fallback){{
+  let detail='';
+  try{{
+    const txt=typeof r.text==='function'?await r.text():'';
+    if(txt){{
+      try{{
+        const j=JSON.parse(txt);
+        if(j&&typeof j.detail==='string') detail=j.detail;
+        else if(j&&j.detail!=null) detail=JSON.stringify(j.detail);
+        else detail=txt;
+      }}catch(_){{ detail=txt; }}
+    }}else if(typeof r.json==='function'){{
+      const j=await r.json();
+      if(j&&typeof j.detail==='string') detail=j.detail;
+      else if(j&&j.detail!=null) detail=JSON.stringify(j.detail);
+    }}
+  }}catch(_){{}}
+  return detail||(fallback+` (HTTP ${{r.status}})`);
+}}
+function setJfPrefMsg(t, kind){{
+  const el=document.getElementById('jf_pref_msg');
+  if(!el) return;
+  el.textContent=t||'';
+  el.className='form-msg'+(kind?(' '+kind):'');
+  if(kind==='err'){{
+    el.setAttribute('role','alert');
+    el.setAttribute('aria-live','assertive');
+  }}else{{
+    el.setAttribute('role','status');
+    el.setAttribute('aria-live','polite');
+  }}
+}}
+async function loadJellyfinPreference(opts){{
   const box=document.getElementById('jf_auto_japanese');
+  if(!box) return false;
   try{{
     const r=await fetch('/api/jellyfin/preferences');
     if(!r.ok) throw new Error();
-    box.checked=(await r.json()).auto_japanese;
+    box.checked=Boolean((await r.json()).auto_japanese);
     box.disabled=false;
+    if(!(opts&&opts.preserveMessage)) setJfPrefMsg('');
+    return true;
   }}catch(e){{
     box.disabled=true;
-    document.getElementById('jf_pref_msg').textContent='Could not load Jellyfin setting. Refresh to try again.';
+    setJfPrefMsg('Could not load Jellyfin setting. Refresh to try again.','err');
+    return false;
   }}
 }}
 async function saveJellyfinPreference(){{
   const box=document.getElementById('jf_auto_japanese');
-  const message=document.getElementById('jf_pref_msg');
+  if(!box) return;
   box.disabled=true;
+  let canEnable=true;
   try{{
     const r=await fetch('/api/jellyfin/preferences',{{
       method:'PATCH',headers:{{'Content-Type':'application/json'}},
       body:JSON.stringify({{auto_japanese:box.checked}})
     }});
     if(!r.ok) throw new Error();
-    message.textContent='Jellyfin setting saved for future watches.';
+    setJfPrefMsg('Jellyfin setting saved for future watches.','ok');
   }}catch(e){{
-    message.textContent='Could not save Jellyfin setting. Please try again.';
-    await loadJellyfinPreference();
-  }}finally{{box.disabled=false;}}
+    setJfPrefMsg('Could not save Jellyfin setting. Please try again.','err');
+    canEnable=await loadJellyfinPreference({{preserveMessage:true}});
+  }}finally{{
+    box.disabled=!canEnable;
+  }}
 }}
-function tadokuSelect(key, selected){{
+function tadokuSelect(key, selected, title){{
   const opts=[
     ['','inherit'],
     ['auto','auto'],
@@ -3270,24 +4176,28 @@ function tadokuSelect(key, selected){{
     ['never','never'],
   ];
   const sel=selected||'';
-  return `<select data-k="${{escapeHtml(key)}}" data-f="tadoku_override">`+
+  const lbl=escapeHtml(title||key||'row');
+  return `<select data-k="${{escapeHtml(key)}}" data-f="tadoku_override" aria-label="Tadoku mode for ${{lbl}}">`+
     opts.map(([v,l])=>`<option value="${{v}}"${{v===sel?' selected':''}}>${{l}}</option>`).join('')+
     `</select>`;
 }}
-function typeSelect(key, selected){{
+function typeSelect(key, selected, title){{
   const sel=selected||'anime';
-  return `<select data-k="${{escapeHtml(key)}}" data-f="content_type">`+
+  const lbl=escapeHtml(title||key||'row');
+  return `<select data-k="${{escapeHtml(key)}}" data-f="content_type" aria-label="Content type for ${{lbl}}">`+
     CAT_TYPES.map(v=>`<option value="${{v}}"${{v===sel?' selected':''}}>${{v}}</option>`).join('')+
     `</select>`;
 }}
-function unitSelect(key, selected){{
+function unitSelect(key, selected, title){{
   const sel=selected||'';
-  return `<select data-k="${{escapeHtml(key)}}" data-f="default_unit">`+
+  const lbl=escapeHtml(title||key||'row');
+  return `<select data-k="${{escapeHtml(key)}}" data-f="default_unit" aria-label="Default unit for ${{lbl}}">`+
     CAT_UNITS.map(v=>`<option value="${{v}}"${{v===sel?' selected':''}}>${{v||'— default —'}}</option>`).join('')+
     `</select>`;
 }}
 function filteredRows(data){{
-  const q=(document.getElementById('cat_filter').value||'').trim().toLowerCase();
+  const filterEl=document.getElementById('cat_filter');
+  const q=(filterEl&&filterEl.value||'').trim().toLowerCase();
   let rows=q?data.filter(c=>{{
     const blob=[c.series_key,c.display_title,c.content_type,c.aliases,c.tadoku_override,c.notes,c.default_unit].join(' ').toLowerCase();
     return blob.includes(q);
@@ -3316,8 +4226,18 @@ function toggleCatSort(key){{
   else {{ _catSort.key=key; _catSort.dir='asc'; }}
   renderList(_catalogCache);
 }}
+function renderCatalogError(errMsg){{
+  const root=document.getElementById('list');
+  if(!root) return;
+  const detail=String(errMsg||'Could not reach server.');
+  root.innerHTML=`<div class="catalog-error" role="alert">`+
+    `<div class="catalog-error-body"><strong>Could not load catalog</strong><span>${{escapeHtml(detail)}}</span></div>`+
+    `<button type="button" class="secondary" id="btn-catalog-retry" onclick="load()">Retry</button>`+
+    `</div>`;
+}}
 function renderList(data){{
   const root=document.getElementById('list');
+  if(!root) return;
   const rows=filteredRows(data);
   if(!data.length){{
     root.innerHTML='<p class="empty-q">No catalog rows yet. Link a title below, or log something so a row is auto-created.</p>';
@@ -3339,38 +4259,64 @@ function renderList(data){{
   </tr></thead><tbody>`;
   for(const c of rows){{
     const id=escapeHtml(c.series_key);
-    const rawKey=JSON.stringify(c.series_key);
+    const labelTitle=(c.display_title||'').trim()||c.series_key;
+    const rawKey=escapeHtml(JSON.stringify(c.series_key));
+    const logsHref=escapeHtml('/logs?series_key='+encodeURIComponent(c.series_key));
     html+=`<tr data-row-key="${{id}}">
       <td class="col-key" data-label="Series key"><code title="${{id}}">${{id}}</code></td>
       <td class="col-title" data-label="Display title"><input data-k="${{id}}" data-f="display_title" value="${{escapeHtml(c.display_title||'')}}" aria-label="display title for ${{id}}"/></td>
-      <td class="col-type" data-label="Type">${{typeSelect(c.series_key, c.content_type||'anime')}}</td>
-      <td class="col-tadoku" data-label="Tadoku">${{tadokuSelect(c.series_key, c.tadoku_override||'')}}</td>
-      <td class="col-unit" data-label="Unit">${{unitSelect(c.series_key, c.default_unit||'')}}</td>
+      <td class="col-type" data-label="Type">${{typeSelect(c.series_key, c.content_type||'anime', labelTitle)}}</td>
+      <td class="col-tadoku" data-label="Tadoku">${{tadokuSelect(c.series_key, c.tadoku_override||'', labelTitle)}}</td>
+      <td class="col-unit" data-label="Unit">${{unitSelect(c.series_key, c.default_unit||'', labelTitle)}}</td>
       <td class="col-aliases" data-label="Aliases (Plex names)"><input data-k="${{id}}" data-f="aliases" value="${{escapeHtml(c.aliases||'')}}" placeholder="Plex Name | Other" aria-label="aliases for ${{id}}"/></td>
       <td class="col-notes" data-label="Notes"><input data-k="${{id}}" data-f="notes" value="${{escapeHtml(c.notes||'')}}" placeholder="—" aria-label="notes for ${{id}}"/></td>
       <td class="col-actions">
-        <button type="button" class="secondary" title="Save row to DB / Sheets" onclick='saveRow(${{rawKey}})'>Save</button>
-        <button type="button" class="process" title="Rewrite matching past logs" onclick='relink(${{rawKey}})'>Relink</button>
+        <a class="cat-logs-link" href="${{logsHref}}" aria-label="View logs for ${{escapeHtml(labelTitle)}}">Logs →</a>
+        <button type="button" class="secondary" data-action="save" title="Save row to DB / Sheets" onclick='saveRow(${{rawKey}}, this)'>Save</button>
+        <button type="button" class="process" data-action="relink" title="Rewrite matching past logs" onclick='relink(${{rawKey}}, this)'>Relink</button>
       </td>
     </tr>`;
   }}
   html+='</tbody></table></div>';
   root.innerHTML=html;
 }}
-function filterCatalog(){{ renderList(_catalogCache); }}
+function filterCatalog(){{
+  if(_catalogLoadError) return;
+  renderList(_catalogCache);
+}}
 async function load(){{
+  const retryBtn=document.getElementById('btn-catalog-retry');
+  if(retryBtn){{
+    retryBtn.disabled=true;
+    retryBtn.setAttribute('aria-busy','true');
+    retryBtn.textContent='Retrying…';
+  }}
   try{{
-    const data=await (await fetch('/api/catalog')).json();
-    _catalogCache=Array.isArray(data)?data:[];
+    const r=await fetch('/api/catalog');
+    if(!r.ok){{
+      throw new Error(await readApiError(r,'Failed to load catalog'));
+    }}
+    const data=await r.json();
+    if(!Array.isArray(data)){{
+      throw new Error('Unexpected catalog response');
+    }}
+    _catalogLoadError='';
+    _catalogCache=data;
     renderList(_catalogCache);
   }}catch(e){{
-    document.getElementById('list').innerHTML='<p class="form-msg err">Failed to load catalog.</p>';
+    _catalogLoadError=(e&&e.message)||'Failed to load catalog.';
+    renderCatalogError(_catalogLoadError);
   }}
 }}
 function field(key,f){{
   const nodes=[...document.querySelectorAll('[data-k][data-f]')];
   const el=nodes.find(e=>e.dataset.k===key&&e.dataset.f===f);
   return el?el.value:'';
+}}
+function findRowActionBtn(key, action){{
+  const rows=[...document.querySelectorAll('tr[data-row-key]')];
+  const tr=rows.find(r=>r.dataset.rowKey===key);
+  return tr?tr.querySelector(`button[data-action="${{action}}"]`):null;
 }}
 function clearLinkForm(){{
   ['lk_key','lk_title','lk_alias','lk_aliases'].forEach(id=>{{document.getElementById(id).value='';}});
@@ -3389,34 +4335,75 @@ function rowBody(key){{
     notes:field(key,'notes')||null,
   }};
 }}
-async function saveRow(key){{
-  const body=rowBody(key);
-  const r=await fetch('/api/catalog/'+encodeURIComponent(key)+'?relink_logs=false',{{
-    method:'PATCH',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
-  if(r.ok){{
+async function saveRow(key, btn){{
+  const targetBtn=btn||findRowActionBtn(key,'save');
+  if(targetBtn&&targetBtn.disabled) return;
+  const origText=(targetBtn&&targetBtn.textContent)||'Save';
+  if(targetBtn){{
+    targetBtn.disabled=true;
+    targetBtn.setAttribute('aria-busy','true');
+    targetBtn.textContent='Saving…';
+  }}
+  try{{
+    const body=rowBody(key);
+    const r=await fetch('/api/catalog/'+encodeURIComponent(key)+'?relink_logs=false',{{
+      method:'PATCH',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
+    if(!r.ok){{
+      msg(await readApiError(r,`Could not save ${{key}}`), 'err');
+      return;
+    }}
     msg(`Saved ${{key}} (row only — use Relink to update past logs)`, 'ok');
-    load();
-  }}else{{
-    msg(await r.text(), 'err');
+    await load();
+  }}catch(e){{
+    msg(`Failed to save ${{key}}: ${{(e&&e.message)||'network error'}}`, 'err');
+  }}finally{{
+    if(targetBtn){{
+      targetBtn.disabled=false;
+      targetBtn.removeAttribute('aria-busy');
+      targetBtn.textContent=origText;
+    }}
   }}
 }}
-async function relink(key){{
-  const body=rowBody(key);
-  const save=await fetch('/api/catalog/'+encodeURIComponent(key)+'?relink_logs=false',{{
-    method:'PATCH',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
-  if(!save.ok){{msg(await save.text(),'err');return;}}
-  const r=await fetch('/api/catalog/'+encodeURIComponent(key)+'/relink',{{method:'POST'}});
-  const j=await r.json().catch(()=>({{}}));
-  if(r.ok){{
+async function relink(key, btn){{
+  const targetBtn=btn||findRowActionBtn(key,'relink');
+  if(targetBtn&&targetBtn.disabled) return;
+  const origText=(targetBtn&&targetBtn.textContent)||'Relink';
+  if(targetBtn){{
+    targetBtn.disabled=true;
+    targetBtn.setAttribute('aria-busy','true');
+    targetBtn.textContent='Relinking…';
+  }}
+  try{{
+    const body=rowBody(key);
+    const save=await fetch('/api/catalog/'+encodeURIComponent(key)+'?relink_logs=false',{{
+      method:'PATCH',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
+    if(!save.ok){{
+      msg(await readApiError(save,`Could not save ${{key}} before relinking`), 'err');
+      return;
+    }}
+    const r=await fetch('/api/catalog/'+encodeURIComponent(key)+'/relink',{{method:'POST'}});
+    if(!r.ok){{
+      msg(await readApiError(r,`Could not relink ${{key}}`), 'err');
+      return;
+    }}
+    const j=await r.json().catch(()=>({{}}));
     const n=j.updated||0;
     const t=j.tadoku_updated||0;
     msg(`Relinked ${{key}}: ${{n}} log(s) updated`+(t?` · tadoku mode on ${{t}}`:'')+' (pushed/skipped left alone)', 'ok');
-    load();
-  }}else{{
-    msg(JSON.stringify(j),'err');
+    await load();
+  }}catch(e){{
+    msg(`Failed to relink ${{key}}: ${{(e&&e.message)||'network error'}}`, 'err');
+  }}finally{{
+    if(targetBtn){{
+      targetBtn.disabled=false;
+      targetBtn.removeAttribute('aria-busy');
+      targetBtn.textContent=origText;
+    }}
   }}
 }}
-async function linkAlias(){{
+async function linkAlias(btn){{
+  const targetBtn=btn||document.getElementById('btn-link-alias');
+  if(targetBtn&&targetBtn.disabled) return;
   const body={{
     series_key:document.getElementById('lk_key').value.trim(),
     display_title:document.getElementById('lk_title').value.trim(),
@@ -3428,9 +4415,19 @@ async function linkAlias(){{
   }};
   if(!body.series_key||!body.display_title){{msg('series_key and display title are required','err');return;}}
   if(!body.alias&&!body.aliases){{msg('Add at least one Plex title alias (or extra aliases)','err');return;}}
-  const r=await fetch('/api/catalog/link',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
-  const j=await r.json().catch(()=>({{}}));
-  if(r.ok){{
+  const origText=(targetBtn&&targetBtn.textContent)||'Save link';
+  if(targetBtn){{
+    targetBtn.disabled=true;
+    targetBtn.setAttribute('aria-busy','true');
+    targetBtn.textContent='Linking…';
+  }}
+  try{{
+    const r=await fetch('/api/catalog/link',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}});
+    if(!r.ok){{
+      msg(await readApiError(r,`Could not link ${{body.series_key}}`), 'err');
+      return;
+    }}
+    const j=await r.json().catch(()=>({{}}));
     const rel=j.relink||{{}};
     const parts=[
       j.created?'created':'updated',
@@ -3438,16 +4435,67 @@ async function linkAlias(){{
     ];
     if(rel.tadoku_updated) parts.push(`tadoku on ${{rel.tadoku_updated}}`);
     msg(`Linked ${{body.series_key}} (${{parts.join(' · ')}})`, 'ok');
-    load();
-  }}else{{
-    msg(typeof j==='object'?JSON.stringify(j):String(j),'err');
+    await load();
+  }}catch(e){{
+    msg(`Failed to link ${{body.series_key}}: ${{(e&&e.message)||'network error'}}`, 'err');
+  }}finally{{
+    if(targetBtn){{
+      targetBtn.disabled=false;
+      targetBtn.removeAttribute('aria-busy');
+      targetBtn.textContent=origText;
+    }}
   }}
 }}
 load();
 loadJellyfinPreference();
 </script>
 """
-    return _shell("Catalog · Immersion Tracker", body, active="catalog")
+    catalog_css = """
+.catalog-table .cat-logs-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0.22rem 0.5rem;
+  margin-right: 0.25rem;
+  border-radius: var(--radius-inner);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--blue);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.catalog-table .cat-logs-link:hover {
+  background: var(--panel-2);
+  text-decoration: underline;
+}
+.catalog-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  border-radius: var(--radius-inner);
+  background: var(--red-bg);
+  color: var(--red);
+}
+.catalog-error-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: var(--text-sm);
+}
+.catalog-error-body strong { font-weight: 700; }
+.catalog-error-body span { color: var(--ink-soft); }
+@media (max-width: 768px), (pointer: coarse) {
+  .catalog-table .cat-logs-link { min-height: var(--hit); }
+}
+"""
+    return _shell("Catalog · Immersion Tracker", body, active="catalog", extra_css=catalog_css)
 
 
 def race_page() -> str:
@@ -3469,7 +4517,7 @@ def race_page() -> str:
     )
     body = f"""
 <main id="main" class="page page-wide page-race" tabindex="-1">
-  <div id="race-error" class="race-error" style="display:none"></div>
+  <div id="race-error" class="race-error" role="alert" style="display:none"></div>
 
   <div class="race-stamp">
     <div class="race-stamp-top">
@@ -3504,8 +4552,41 @@ def race_page() -> str:
         <h2>Scoreboard</h2>
         <span class="hint" id="scoreboard-hint">Top 5 · click a row to highlight on chart</span>
       </div>
+      <div id="race-hl-bar" class="race-hl-bar" role="status" aria-live="polite" hidden></div>
+      <div id="race-local-bar" class="race-local-bar">
+        <label class="race-local-toggle">
+          <input type="checkbox" id="chk-include-unsubmitted"/>
+          <span>Include my unsubmitted local points (<b class="race-local-pts" id="local-unsub-pts">+0.0 pts</b>)</span>
+        </label>
+        <div class="race-local-right">
+          <span class="race-local-breakdown" id="local-unsub-breakdown"></span>
+          <a id="race-inbox-link" class="race-inbox-link" href="/queue" hidden>Open Inbox →</a>
+        </div>
+      </div>
       <div class="race-you-line" id="race-you-line" hidden></div>
       <div id="race-scoreboard" class="race-scoreboard-body"></div>
+    </section>
+
+    <section id="race-target-calc" class="race-target-calc" aria-label="Target Rank Calculator">
+      <div class="target-calc-head">
+        <h2>Target Rank Calculator</h2>
+        <span class="hint">daily pace needed by contest end</span>
+      </div>
+      <div class="target-calc-controls">
+        <label>Target rank <select id="target-rank-select"></select></label>
+        <label>Beat <select id="target-score-mode">
+          <option value="current">Target's current score</option>
+          <option value="projected">Target's projected score (contest end)</option>
+        </select></label>
+        <label>Medium <select id="target-medium-select" aria-label="Immersion medium">
+          <option value="anime" selected>Anime / Listening min</option>
+          <option value="book">Book chars</option>
+          <option value="manga">Manga pages</option>
+          <option value="audiobook">Audiobook min</option>
+        </select></label>
+        <span class="target-calc-days" id="target-calc-days"></span>
+      </div>
+      <div class="target-calc-result" id="target-calc-result"></div>
     </section>
 
     <div class="band-grid band-grid-compact">
@@ -3579,14 +4660,12 @@ def race_page() -> str:
       <div class="fold-inner">
         <section class="chart-panel" style="border:0;margin:0">
           <div class="chart-toolbar">
-            <label>Show
-              <select id="chart-mode">
-                <option value="top5" selected>Top 5</option>
-                <option value="top12">Top 12</option>
-                <option value="heating">Heating pack</option>
-                <option value="all">Everyone with points</option>
-              </select>
-            </label>
+            <div class="chart-mode-group" id="chart-mode-group" role="group" aria-label="Chart runners">
+              <button type="button" class="chart-mode-btn on" data-chart-mode="top5" aria-pressed="true">Top 5</button>
+              <button type="button" class="chart-mode-btn" data-chart-mode="top12" aria-pressed="false">Top 12</button>
+              <button type="button" class="chart-mode-btn" data-chart-mode="heating" aria-pressed="false">Heating pack</button>
+              <button type="button" class="chart-mode-btn" data-chart-mode="all" aria-pressed="false">All</button>
+            </div>
             <span class="spacer"></span>
             <span class="hint" style="font-size:0.75rem;color:var(--muted);font-weight:600">Click legend chips to toggle</span>
           </div>
@@ -3595,6 +4674,24 @@ def race_page() -> str:
             <div class="chart-tip" id="chart-tip"></div>
           </div>
           <div class="chart-legend" id="chart-legend"></div>
+          <details id="race-chart-summary" class="race-chart-summary">
+            <summary>Chart data summary <span class="hint">accessible table of plotted runners</span></summary>
+            <div class="race-chart-summary-wrap">
+              <table class="race-summary-table" aria-label="Plotted runners summary">
+                <thead>
+                  <tr>
+                    <th scope="col">Rank</th>
+                    <th scope="col">Runner</th>
+                    <th scope="col">Current pts</th>
+                    <th scope="col">7d pace</th>
+                    <th scope="col">Gap to ↑</th>
+                    <th scope="col">Projected pts</th>
+                  </tr>
+                </thead>
+                <tbody id="race-chart-summary-body"></tbody>
+              </table>
+            </div>
+          </details>
         </section>
       </div>
     </details>
@@ -3604,7 +4701,7 @@ def race_page() -> str:
       <div class="fold-inner">
         <section class="table-panel" style="border:0;margin:0">
           <div class="table-toolbar">
-            <input type="search" id="race-search" placeholder="Filter runners…" autocomplete="off"/>
+            <input type="search" id="race-search" aria-label="Filter runners" placeholder="Filter runners…" autocomplete="off"/>
           </div>
           <div class="table-scroll">
             <table class="race-table">

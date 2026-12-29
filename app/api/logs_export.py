@@ -70,6 +70,35 @@ _UNIT_GROUPS: dict[str, str] = {
     "sentences": "sentences",
 }
 
+_CONTENT_TYPE_DEFAULT_ACTIVITY: dict[str, str] = {
+    "book": "reading",
+    "manga": "reading",
+    "comic": "reading",
+    "visual_novel": "reading",
+    "game": "reading",
+    "anime": "listening",
+    "show": "listening",
+    "movie": "listening",
+    "film": "listening",
+    "youtube": "listening",
+    "podcast": "listening",
+    "audiobook": "listening",
+    "study": "study",
+}
+
+
+def _default_activity_for_content_type(content_type: str) -> Optional[str]:
+    """Resolve canonical default activity for a content_type (matching Queue inline edit)."""
+    ct = (content_type or "").strip().lower()
+    if not ct:
+        return None
+    from app.core.config import get_settings
+
+    defaults = get_settings().yaml_config.content_type_defaults or {}
+    if ct in defaults and defaults[ct].activity:
+        return str(defaults[ct].activity).strip()
+    return _CONTENT_TYPE_DEFAULT_ACTIVITY.get(ct)
+
 
 def _to_naive_utc(dt: datetime) -> datetime:
     if dt.tzinfo is not None:
@@ -460,10 +489,16 @@ def bulk_logs_action(body: LogBulkActionBody, db: Session = Depends(get_db)):
                 entry.updated_at = now
                 updated += 1
     elif action == "set_type":
+        target_type_key = target_content_type.lower()
+        mapped_activity = _default_activity_for_content_type(target_type_key)
         for entry in entries:
             changed = False
+            type_changed = (entry.content_type or "").strip().lower() != target_type_key
             if entry.content_type != target_content_type:
                 entry.content_type = target_content_type
+                changed = True
+            if type_changed and mapped_activity and entry.activity != mapped_activity:
+                entry.activity = mapped_activity
                 changed = True
             new_score = estimate_score(entry.activity, entry.amount, entry.unit)
             if entry.tadoku_score_estimate != new_score:

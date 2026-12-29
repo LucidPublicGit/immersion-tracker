@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="dark" />
     <title>Lucid Immersion — Activity</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -14,11 +14,17 @@
           <img src="icons/icon-48.png" width="32" height="32" alt="" />
         </div>
         <div class="brand-text">
-          <strong>Lucid Immersion</strong>
+          <h1>Lucid Immersion</h1>
           <span id="pageBrandSub">Activity</span>
         </div>
         <div class="topbar-actions">
-          <div id="serverChip" class="server-chip warn">…</div>
+          <button
+            type="button"
+            id="serverChip"
+            class="server-chip warn"
+            title="Tracker server status: checking — click to refresh"
+            aria-label="Tracker server status: checking — click to refresh"
+          >…</button>
           <button
             type="button"
             id="openSettings"
@@ -47,6 +53,7 @@
             role="tab"
             aria-selected="true"
             aria-controls="panelActivity"
+            tabindex="0"
           >
             Activity
           </button>
@@ -58,6 +65,7 @@
             role="tab"
             aria-selected="false"
             aria-controls="panelImport"
+            tabindex="-1"
           >
             From history
           </button>
@@ -67,10 +75,10 @@
         <div id="panelActivity" class="page-panel" role="tabpanel" aria-labelledby="pageTabActivity">
           <div class="section-card">
             <div class="section-head">
-              <span class="sum-left">
+              <h2 class="sum-left">
                 Local queue + server
                 <span class="sum-hint">full list</span>
-              </span>
+              </h2>
               <span class="header-actions">
                 <button type="button" id="refreshHistory" class="secondary mini">Refresh</button>
                 <button type="button" id="retryAllPending" class="secondary mini" title="Retry all pending / failed local deliveries">Retry queue</button>
@@ -91,13 +99,13 @@
                 <em>accepted</em> (or <em>error</em> with auto-retry). Server rows appear after
                 the tracker accepts the webhook. Sheets still lag a few minutes.
               </p>
-              <div class="links" style="margin-top:0.5rem">
-                <a href="#" id="linkSettings">Settings</a>
-                <a id="linkHome" href="#" target="_blank" rel="noopener">Dashboard</a>
-                <a id="linkQueue" href="#" target="_blank" rel="noopener">Tadoku queue</a>
-                <a id="linkLogs" href="#" target="_blank" rel="noopener">Tracker logs</a>
+              <div class="links links-top">
+                <a href="settings.html" id="linkSettings">Settings</a>
+                <a id="linkHome" href="http://127.0.0.1:8000/" target="_blank" rel="noopener">Dashboard</a>
+                <a id="linkQueue" href="http://127.0.0.1:8000/queue" target="_blank" rel="noopener">Tadoku queue</a>
+                <a id="linkLogs" href="http://127.0.0.1:8000/api/logs?source=youtube&limit=20" target="_blank" rel="noopener">Tracker logs</a>
               </div>
-              <div id="status" class="status-line"></div>
+              <div id="status" class="status-line" role="status" aria-live="polite"></div>
             </div>
           </div>
         </div>
@@ -106,10 +114,10 @@
         <div id="panelImport" class="page-panel" role="tabpanel" aria-labelledby="pageTabImport" hidden>
           <div class="section-card feature-card">
             <div class="section-head">
-              <span class="sum-left">
+              <h2 class="sum-left">
                 Log from history
                 <span class="sum-hint">YouTube watch history → immersion log</span>
-              </span>
+              </h2>
             </div>
             <div class="panel-b">
               <p class="feature-lead">
@@ -150,8 +158,8 @@
               </div>
 
               <div id="scanMeta" class="import-meta" hidden></div>
-              <div id="importStatus" class="status-line"></div>
-              <p class="hint" style="margin-top:0.55rem">
+              <div id="importStatus" class="status-line" role="status" aria-live="polite"></div>
+              <p class="hint hint-top">
                 Lookback, filters, and last scan results are saved in this browser — refresh keeps them.
                 <strong>Ready</strong> needs known progress ≥ threshold.
                 <strong>Unfinished</strong> includes progress unknown (still approvable).
@@ -161,10 +169,10 @@
 
           <div class="section-card" id="reviewCard" hidden>
             <div class="section-head">
-              <span class="sum-left">
+              <h2 class="sum-left">
                 Review candidates
                 <span class="sum-hint" id="reviewCount">0 candidates</span>
-              </span>
+              </h2>
               <span class="header-actions">
                 <button type="button" id="approveAll" class="secondary mini">Approve all</button>
                 <button type="button" id="rejectAll" class="secondary mini">Reject all</button>
@@ -173,46 +181,65 @@
             </div>
             <div class="panel-b">
               <div class="import-tabs" role="tablist" aria-label="Candidate lists">
-                <button type="button" class="import-tab active" id="tabReady" data-tab="ready" role="tab" aria-selected="true">
+                <button
+                  type="button"
+                  class="import-tab active"
+                  id="tabReady"
+                  data-tab="ready"
+                  role="tab"
+                  aria-selected="true"
+                  aria-controls="importPanel"
+                  tabindex="0"
+                >
                   Ready to log
                   <span class="import-tab-count" id="readyCount">0</span>
                 </button>
-                <button type="button" class="import-tab" id="tabUnfinished" data-tab="unfinished" role="tab" aria-selected="false">
+                <button
+                  type="button"
+                  class="import-tab"
+                  id="tabUnfinished"
+                  data-tab="unfinished"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="importPanel"
+                  tabindex="-1"
+                >
                   Unfinished / short
                   <span class="import-tab-count" id="unfinishedCount">0</span>
                 </button>
               </div>
-              <p class="hint" id="tabHint" style="margin-top:0.35rem">
-                Known progress ≥ threshold and ≥ min watched. Approve logs a full watch.
-              </p>
-              <div class="import-search-row" style="display:flex;align-items:center;gap:0.4rem;margin:0.45rem 0 0.35rem">
-                <input
-                  type="search"
-                  id="importSearch"
-                  placeholder="Filter by title or channel…"
-                  aria-label="Filter candidates by title or channel"
-                  autocomplete="off"
-                  style="flex:1;min-width:0;padding:0.35rem 0.55rem;font-size:12px"
-                />
-                <button type="button" id="importSearchClear" class="secondary mini" hidden>Clear</button>
-              </div>
-              <div class="import-batch-bar">
-                <span id="decisionSummary">0 approve · 0 reject · 0 undecided</span>
-                <div class="buttons tight" style="margin:0">
-                  <button type="button" id="batchLog" disabled>Log approved</button>
-                  <button type="button" id="saveRejects" class="secondary" disabled>
-                    Save rejects
-                  </button>
+              <div id="importPanel" role="tabpanel" aria-labelledby="tabReady">
+                <p class="hint hint-tight" id="tabHint">
+                  Known progress ≥ threshold and ≥ min watched. Approve logs a full watch.
+                </p>
+                <div class="import-search-row">
+                  <input
+                    type="search"
+                    id="importSearch"
+                    placeholder="Filter by title or channel…"
+                    aria-label="Filter candidates by title or channel"
+                    autocomplete="off"
+                  />
+                  <button type="button" id="importSearchClear" class="secondary mini" hidden>Clear</button>
                 </div>
+                <div class="import-batch-bar">
+                  <span id="decisionSummary">0 approve · 0 reject · 0 undecided</span>
+                  <div class="buttons tight inline">
+                    <button type="button" id="batchLog" disabled>Log approved</button>
+                    <button type="button" id="saveRejects" class="secondary" disabled>
+                      Save rejects
+                    </button>
+                  </div>
+                </div>
+                <ul id="importList" class="import-list">
+                  <li class="empty">Scan history to load candidates.</li>
+                </ul>
+                <p class="hint">
+                  <strong>Approve</strong> = queue a full-length log using real video duration.
+                  <strong>Reject</strong> = hide on future scans (stored in this browser).
+                  <strong>Skip</strong> = leave undecided for now.
+                </p>
               </div>
-              <ul id="importList" class="import-list">
-                <li class="empty">Scan history to load candidates.</li>
-              </ul>
-              <p class="hint">
-                <strong>Approve</strong> = queue a full-length log using real video duration.
-                <strong>Reject</strong> = hide on future scans (stored in this browser).
-                <strong>Skip</strong> = leave undecided for now.
-              </p>
             </div>
           </div>
         </div>

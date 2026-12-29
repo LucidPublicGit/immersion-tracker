@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="dark" />
     <title>Lucid Immersion Tracker</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -13,11 +13,26 @@
         <img src="icons/icon-48.png" width="32" height="32" alt="" />
       </div>
       <div class="brand-text">
-        <strong>Lucid Immersion</strong>
+        <h1>Lucid Immersion</h1>
         <span>YouTube extension</span>
       </div>
       <div class="topbar-actions">
-        <div id="serverChip" class="server-chip warn">…</div>
+        <button
+          type="button"
+          id="serverChip"
+          class="server-chip warn"
+          title="Tracker server status: checking — click to refresh"
+          aria-label="Tracker server status: checking — click to refresh"
+        >…</button>
+        <a
+          id="topbarInbox"
+          class="icon-btn"
+          href="http://127.0.0.1:8000/queue"
+          target="_blank"
+          rel="noopener"
+          title="Open Tadoku /queue Inbox"
+          aria-label="Open Inbox"
+        >Inbox</a>
         <button
           type="button"
           id="openHistory"
@@ -53,7 +68,7 @@
       <div class="section-card" id="secWatch">
         <div class="section-head">
           <span class="sum-left">
-            <span id="watchTabHeading">This tab</span>
+            <h2 id="watchTabHeading">This tab</h2>
             <span id="logStatus" class="log-status idle" role="status" title="Open a YouTube watch page">
               <span class="glyph" id="logStatusGlyph">·</span>
               <span class="label" id="logStatusLabel">idle</span>
@@ -87,7 +102,16 @@
 
           <div id="watchChips" class="chip-row"></div>
 
-          <div class="progress" title="Peak watch progress on this load">
+          <div
+            class="progress"
+            id="watchProgress"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+            aria-label="Video watch progress"
+            title="Peak watch progress on this load"
+          >
             <i id="watchBar"></i>
           </div>
           <div class="progress-meta">
@@ -99,14 +123,15 @@
               type="button"
               id="forceQueueTab"
               class="primary"
-              title="Save this video to the local queue and push to the server now."
+              disabled
+              title="Open a YouTube watch page to queue this video."
             >
               Queue this tab now
             </button>
           </div>
-          <p class="hint" style="margin-top:0.35rem">
+          <p class="hint hint-tight">
             Progress is stored in this browser. Filters &amp; server live in
-            <a href="#" id="linkSettings">Settings</a>.
+            <a href="settings.html" id="linkSettings">Settings</a>.
           </p>
         </div>
       </div>
@@ -114,10 +139,10 @@
       <!-- 2. Delivery (local queue → server) — compact; shown when pending -->
       <div class="section-card" id="secDelivery" hidden>
         <div class="section-head">
-          <span class="sum-left">
+          <h2 class="sum-left">
             Delivery
             <span class="sum-hint">local queue → server</span>
-          </span>
+          </h2>
         </div>
         <div class="panel-b">
           <div id="queueBanner" class="queue-banner" role="status">
@@ -130,20 +155,22 @@
       <!-- 3. Log from history (collapsed by default) -->
       <div class="section-card feature-card collapsible is-collapsed" id="secLogHistory" data-import-compact="1">
         <div class="section-head section-head-toggle" id="logHistoryHead">
-          <button
-            type="button"
-            class="section-collapse-btn"
-            id="toggleLogHistory"
-            aria-expanded="false"
-            aria-controls="logHistoryBody"
-            title="Show or hide Log from history"
-          >
-            <span class="collapse-chevron" aria-hidden="true">▸</span>
-            <span class="sum-left">
-              Log from history
-              <span class="sum-hint" id="importSectionHint">ready only</span>
-            </span>
-          </button>
+          <h2 class="section-heading-toggle">
+            <button
+              type="button"
+              class="section-collapse-btn"
+              id="toggleLogHistory"
+              aria-expanded="false"
+              aria-controls="logHistoryBody"
+              title="Show or hide Log from history"
+            >
+              <span class="collapse-chevron" aria-hidden="true">▸</span>
+              <span class="sum-left">
+                Log from history
+                <span class="sum-hint" id="importSectionHint">ready only</span>
+              </span>
+            </button>
+          </h2>
           <span class="header-actions">
             <button
               type="button"
@@ -175,12 +202,12 @@
               <button type="button" id="scanHistory" class="secondary">Scan</button>
             </div>
           </div>
-          <div id="importStatus" class="status-line import-status-compact"></div>
+          <div id="importStatus" class="status-line import-status-compact" role="status" aria-live="polite"></div>
 
           <div id="reviewCard" class="import-review-inline" hidden>
             <div class="import-batch-bar import-batch-bar-compact">
               <span id="decisionSummary">0 ready</span>
-              <div class="buttons tight" style="margin:0">
+              <div class="buttons tight inline">
                 <button type="button" id="approveAll" class="secondary mini">All</button>
                 <button type="button" id="batchLog" class="primary" disabled>Log</button>
               </div>
@@ -195,10 +222,10 @@
       <!-- 4. Recent activity list only -->
       <div class="section-card" id="secRecent">
         <div class="section-head">
-          <span class="sum-left">
+          <h2 class="sum-left">
             Latest activity
             <span class="sum-hint">most recent only</span>
-          </span>
+          </h2>
           <span class="header-actions">
             <button type="button" id="refreshHistory" class="secondary mini">Refresh</button>
           </span>
@@ -207,15 +234,15 @@
           <ul id="historyList" class="history-list">
             <li class="empty">Loading…</li>
           </ul>
-          <div class="links" style="margin-top:0.5rem">
-            <a href="#" id="linkHistory">View full history</a>
-            <a id="linkHome" href="#" target="_blank" rel="noopener">Dashboard</a>
-            <a id="linkQueue" href="#" target="_blank" rel="noopener">Tadoku queue</a>
+          <div class="links links-top">
+            <a href="history.html#activity" id="linkHistory">View full history</a>
+            <a id="linkHome" href="http://127.0.0.1:8000/" target="_blank" rel="noopener">Dashboard</a>
+            <a id="linkQueue" href="http://127.0.0.1:8000/queue" target="_blank" rel="noopener">Tadoku queue</a>
           </div>
         </div>
       </div>
 
-      <div id="status" class="status-line"></div>
+      <div id="status" class="status-line" role="status" aria-live="polite"></div>
     </main>
     <script src="shared.js"></script>
     <script src="import.js"></script>

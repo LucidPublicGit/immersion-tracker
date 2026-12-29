@@ -43,6 +43,9 @@
         return false;
       }
     }
+    if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
+      return false;
+    }
     return true;
   }
 
