@@ -632,3 +632,109 @@ def test_update_log_normalizes_offset_aware_timestamp_to_utc(contest_api):
         assert reloaded.timestamp.second == 0
     finally:
         db.close()
+
+
+def test_upcoming_contest_deferred_and_auto_switches_at_start_boundary(contest_api, tmp_path):
+    """2026 stays active before 2027-01-01T00:00:00Z; 2027 activates automatically at boundary."""
+    db = _db_session()
+    try:
+        save_active_contests_state(
+            db,
+            registration_ids=["reg-2026", "reg-2027"],
+            race_contest_id="contest-2027",
+            race_contest_name="Deep Weeb Club 2027",
+            contests_meta={
+                "reg-2026": {
+                    "registration_id": "reg-2026",
+                    "contest_id": "contest-2026",
+                    "contest_name": "Deep Weeb Club 2026",
+                    "contest_start": "2026-01-01",
+                    "contest_end": "2026-12-31",
+                },
+                "reg-2027": {
+                    "registration_id": "reg-2027",
+                    "contest_id": "contest-2027",
+                    "contest_name": "Deep Weeb Club 2027",
+                    "contest_start": "2027-01-01",
+                    "contest_end": "2027-12-31",
+                },
+            },
+        )
+
+        # Just before midnight UTC (Dec 31, 2026 23:59:00Z): 2026 active, 2027 upcoming
+        before = datetime(2026, 12, 31, 23, 59, 0, tzinfo=timezone.utc)
+        st_before = load_active_contests_state(db, now=before)
+        assert st_before["active_registration_ids"] == ["reg-2026"]
+        assert st_before["upcoming_registration_ids"] == ["reg-2027"]
+        assert st_before["ended_registration_ids"] == []
+        assert st_before["race_contest_id"] == "contest-2026"
+        assert st_before["race_contest_name"] == "Deep Weeb Club 2026"
+
+        # Exactly at midnight UTC (Jan 1, 2027 00:00:00Z): 2026 ended, 2027 active
+        at_cutover = datetime(2027, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+        st_after = load_active_contests_state(db, now=at_cutover)
+        assert st_after["active_registration_ids"] == ["reg-2027"]
+        assert st_after["upcoming_registration_ids"] == []
+        assert st_after["ended_registration_ids"] == ["reg-2026"]
+        assert st_after["race_contest_id"] == "contest-2027"
+        assert st_after["race_contest_name"] == "Deep Weeb Club 2027"
+    finally:
+        db.close()
+
+
+def test_tadoku_rollover_script_helpers(tmp_path):
+    from scripts.tadoku_rollover import (
+        build_rollover_payload,
+        format_contest_display_name,
+        parse_contest_id,
+        update_settings_yaml,
+    )
+
+    cid = parse_contest_id(
+        "https://tadoku.app/contests/3ca5e00a-f51f-4238-b2f4-bb630ce76019/leaderboard/1"
+    )
+    assert cid == "3ca5e00a-f51f-4238-b2f4-bb630ce76019"
+    assert format_contest_display_name(
+        "KanjiEater's Deep Weeb Club 2027年", "2027-01-01", "2027-12-31"
+    ) == "KanjiEater's Deep Weeb Club 2027年 (Jan 1, 2027 ~ Dec 31, 2027)"
+
+    settings_file = tmp_path / "settings.yaml"
+    settings_file.write_text(
+        "tadoku:\n  contest:\n    name: Old\n    contest_id: old-cid\n    registration_id: old-reg\n",
+        encoding="utf-8",
+    )
+    prev = update_settings_yaml(
+        settings_file,
+        contest_id=cid,
+        registration_id="new-reg",
+        display_name="New 2027",
+    )
+    assert prev["contest_id"] == "old-cid"
+    assert cid in settings_file.read_text(encoding="utf-8")
+
+    payload = build_rollover_payload(
+        new_meta={
+            "contest_id": cid,
+            "title": "Deep Weeb Club 2027",
+            "contest_start": "2027-01-01",
+            "contest_end": "2027-12-31",
+            "official": False,
+            "languages": ["jpn"],
+        },
+        new_registration_id="new-reg",
+        existing_state={
+            "active_registration_ids": ["old-reg"],
+            "contests_meta": {
+                "old-reg": {
+                    "registration_id": "old-reg",
+                    "contest_id": "old-cid",
+                    "contest_name": "Deep Weeb Club 2026",
+                    "contest_start": "2026-01-01",
+                    "contest_end": "2026-12-31",
+                }
+            },
+        },
+    )
+    assert payload["registration_ids"] == ["old-reg", "new-reg"]
+    assert payload["race_contest_id"] == cid
+    assert set(payload["contests_meta"]) == {"old-reg", "new-reg"}

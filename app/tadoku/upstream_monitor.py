@@ -200,9 +200,17 @@ def run_minimal_probes(
     No auth, no POST.
     """
     from app.core.config import get_settings
+    from app.tadoku.contest_cache import resolve_active_contest_id
 
     cfg = get_settings().yaml_config.tadoku
-    cid = (contest_id or (cfg.contest.contest_id if cfg.contest else "") or "").strip()
+    if contest_id is None:
+        cid = (
+            resolve_active_contest_id()
+            or (cfg.contest.contest_id if cfg.contest else "")
+            or ""
+        ).strip()
+    else:
+        cid = (contest_id or (cfg.contest.contest_id if cfg.contest else "") or "").strip()
     base = (api_base or cfg.api_base or up.DEFAULT_API_BASE).rstrip("/")
     checked_at = _utc_now_iso()
 

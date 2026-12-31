@@ -114,6 +114,43 @@ def _is_two_column_pages(unit: Optional[str]) -> bool:
     return norm in _TWO_COLUMN_UNIT_ALIASES
 
 
+def parse_contest_start(value: Any) -> Optional[datetime]:
+    """Parse a Tadoku contest start timestamp/date into timezone-aware UTC."""
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    raw = str(value).strip()
+    if not raw:
+        return None
+    # Bare YYYY-MM-DD date → treat as start of that UTC day.
+    if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
+        try:
+            dt = datetime.fromisoformat(raw + "T00:00:00+00:00")
+            return dt.astimezone(timezone.utc)
+        except ValueError:
+            return None
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def is_contest_upcoming(contest_start: Any, *, now: Optional[datetime] = None) -> bool:
+    start_dt = parse_contest_start(contest_start)
+    if start_dt is None:
+        return False
+    ref = now or datetime.now(timezone.utc)
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=timezone.utc)
+    else:
+        ref = ref.astimezone(timezone.utc)
+    return start_dt > ref
+
+
 def parse_contest_end(value: Any) -> Optional[datetime]:
     """Parse a Tadoku contest end timestamp/date into timezone-aware UTC."""
     if not value:
@@ -280,9 +317,11 @@ def load_active_contests_state(
 
     active_ids: list[str] = []
     ended_ids: list[str] = []
+    upcoming_ids: list[str] = []
     warnings: list[str] = []
     for rid in reg_ids:
         info = meta_by_reg.get(rid) or {}
+        start_val = info.get("contest_start")
         end_val = info.get("contest_end")
         if is_contest_ended(end_val, now=now):
             ended_ids.append(rid)
@@ -290,8 +329,39 @@ def load_active_contests_state(
             warnings.append(
                 f"Contest '{cname}' has ended ({end_val}) and will be excluded from submissions."
             )
+        elif is_contest_upcoming(start_val, now=now):
+            upcoming_ids.append(rid)
+            cname = str(info.get("contest_name") or rid).strip()
+            warnings.append(
+                f"Contest '{cname}' starts on {start_val} and will activate automatically then."
+            )
         else:
             active_ids.append(rid)
+
+    # If the selected race contest has ended or hasn't started yet and another
+    # configured registration is currently active, promote that active contest.
+    if race_contest_id and active_ids:
+        race_meta = next(
+            (
+                info
+                for info in meta_by_reg.values()
+                if str(info.get("contest_id") or "").strip() == race_contest_id
+            ),
+            None,
+        )
+        if race_meta and (
+            is_contest_ended(race_meta.get("contest_end"), now=now)
+            or is_contest_upcoming(race_meta.get("contest_start"), now=now)
+        ):
+            for rid in active_ids:
+                cand = meta_by_reg.get(rid) or {}
+                cand_cid = str(cand.get("contest_id") or "").strip()
+                if cand_cid:
+                    race_contest_id = cand_cid
+                    race_contest_name = str(
+                        cand.get("contest_name") or cand.get("title") or cand_cid
+                    ).strip()
+                    break
 
     selected_meta = {
         rid: meta_by_reg[rid]
@@ -304,6 +374,7 @@ def load_active_contests_state(
         "registration_ids": reg_ids,
         "active_registration_ids": active_ids,
         "ended_registration_ids": ended_ids,
+        "upcoming_registration_ids": upcoming_ids,
         "race_contest_id": race_contest_id,
         "race_contest_name": race_contest_name,
         "contests_meta": selected_meta,
@@ -459,6 +530,7 @@ class TadokuClient:
         cstate = self._resolve_registration_state()
         active_regs = list(cstate.get("active_registration_ids") or [])
         ended_regs = list(cstate.get("ended_registration_ids") or [])
+        upcoming_regs = list(cstate.get("upcoming_registration_ids") or [])
         payload: dict[str, Any] = {
             "activity": entry.activity,
             "language": entry.language or self.cfg.language_code or "jpn",
@@ -479,6 +551,7 @@ class TadokuClient:
                 "registration_id": active_regs[0] if active_regs else (contest.registration_id if contest else None),
                 "registration_ids": active_regs,
                 "skipped_ended_registration_ids": ended_regs,
+                "skipped_upcoming_registration_ids": upcoming_regs,
             },
         }
         if _is_two_column_pages(entry.unit) and self._activity_id(entry) == 1 and entry.amount:
@@ -608,10 +681,16 @@ class TadokuClient:
         cstate = self._resolve_registration_state()
         active_regs = list(cstate.get("active_registration_ids") or [])
         ended_regs = list(cstate.get("ended_registration_ids") or [])
+        upcoming_regs = list(cstate.get("upcoming_registration_ids") or [])
         if ended_regs:
             logger.warning(
                 "Tadoku submit excluding ended contest registration(s): %s",
                 ended_regs,
+            )
+        if upcoming_regs:
+            logger.info(
+                "Tadoku submit deferring upcoming contest registration(s): %s",
+                upcoming_regs,
             )
         if active_regs:
             body["registration_ids"] = active_regs

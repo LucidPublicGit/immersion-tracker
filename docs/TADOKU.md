@@ -280,3 +280,29 @@ Still works without live cookie if `live_submit: false` (export-only).
 | content_type | title | season | episode | amount | unit | series_key | activity |
 |--------------|-------|--------|---------|--------|------|------------|----------|
 | anime | KonoSuba | 1 | 2 | 24 | minutes | anime:konosuba | listening |
+
+---
+
+## Annual Contest Rollover (Timed UTC Cutover)
+
+When a new yearly contest is created on tadoku.app:
+
+1. **Join the new contest** on https://tadoku.app first so your account has a `registration_id`.
+2. **Preview the rollover** (fetches contest metadata and your new `registration_id` automatically):
+
+```bash
+docker exec immersion-tracker python scripts/tadoku_rollover.py \
+  --contest-url https://tadoku.app/contests/<NEW_CONTEST_UUID>/leaderboard/1
+```
+
+3. **Apply the timed cutover** (updates `config/settings.yaml` and persists both the outgoing and incoming registrations in SQLite):
+
+```bash
+docker exec immersion-tracker python scripts/tadoku_rollover.py \
+  --contest-url https://tadoku.app/contests/<NEW_CONTEST_UUID>/leaderboard/1 --apply
+```
+
+4. **How the cutover behaves:**
+   - Before `contest_start` (`YYYY-01-01T00:00:00Z`), the incoming contest stays in `upcoming_registration_ids` and is excluded from live submissions; the outgoing contest remains active for submissions, `/race`, and the upstream monitor.
+   - At `YYYY-01-01T00:00:00Z`, the outgoing contest automatically moves to `ended_registration_ids` and the new contest becomes active across submissions, `/race`, contest cache, and the upstream monitor with no manual midnight intervention.
+   - Restart the container after updating `config/settings.yaml` so in-memory YAML fallback settings match disk.

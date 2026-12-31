@@ -15,6 +15,7 @@ from app.core.config import get_settings
 from app.db.session import get_db
 from app.tadoku.client import (
     is_contest_ended,
+    is_contest_upcoming,
     live_submit_blocked,
     load_active_contests_state,
     load_cached_registrations,
@@ -95,6 +96,7 @@ def _normalize_registration(
                 languages.append(str(item).strip())
 
     ended = is_contest_ended(contest_end, now=now)
+    upcoming = is_contest_upcoming(contest_start, now=now)
     return {
         "registration_id": rid,
         "contest_id": cid,
@@ -102,6 +104,7 @@ def _normalize_registration(
         "contest_start": str(contest_start or ""),
         "contest_end": str(contest_end or ""),
         "ended": ended,
+        "upcoming": upcoming,
         "selected": rid in selected_ids,
         "official": official,
         "languages": languages,
